@@ -10,6 +10,9 @@ import resultadosValuacionRoutes from './resultadosValuacion.routes.js';
 import valuarRoutes from './valuar.routes.js';
 import ivRoutes from './iv.routes.js';
 import healthRoutes from './health.routes.js';
+import ratioSpreadRoutes from './ratioSpread.routes.js';
+import metricsRoutes from './metrics.routes.js';
+import payoffMatrixRoutes from './payoffMatrix.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
@@ -23,12 +26,18 @@ const routerAPI = (app) => {
   router.use("/posiciones", posicionRoutes);
 
   //Supabase
+ // Las rutas de cada estrategia van ANTES de /estrategias (si no, Express toma el nombre como :id)
+ router.use('/estrategias/ratio-spread', ratioSpreadRoutes);
  router.use('/estrategias', estrategiaRoutes);
  router.use('/usuarios', usuariosRoutes);
  router.use('/resultados-valuacion', resultadosValuacionRoutes);
 //
  router.use('/quant/valuar', valuarRoutes);
  router.use('/quant/iv', ivRoutes);
+
+  // Métricas y matriz de P/L de posiciones multi-pierna [G]
+  router.use('/metrics', metricsRoutes);
+  router.use('/payoff-matrix', payoffMatrixRoutes);
 
   // Return Router
   return router;

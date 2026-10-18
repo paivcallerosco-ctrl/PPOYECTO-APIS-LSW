@@ -395,6 +395,70 @@ export const escenarios = (piernas, mercado) => {
     return { precio: porPrecio, volatilidad: porVolatilidad };
 };
 
+// Matriz de P/L (por acción) lista para graficar. Filas = precios (de `desde` a `hasta` veces S).
+// eje 'DIAS': columnas = tiempo transcurrido, de hoy (0) hasta el vencimiento más cercano; cada pata se
+//   valúa con el tiempo que le resta (la última columna coincide con el P/L al vencimiento).
+// eje 'VOLATILIDAD': columnas = cambios de volatilidad (en puntos decimales, ej. 0.10 = +10 puntos) con
+//   P/L de hoy; piso de 0.01 en la volatilidad aplicada. Las primas pagadas/cobradas no cambian.
+export const matrizPL = (
+    piernas,
+    mercado,
+    { eje = 'DIAS', desde = 0.6, hasta = 1.4, puntos = 21, columnas = 5, cambios = [-0.10, -0.05, 0, 0.10, 0.20] } = {}
+) => {
+    const ejeNormal = String(eje).trim().toUpperCase();
+    if (!['DIAS', 'VOLATILIDAD'].includes(ejeNormal)) throw new RangeError('eje debe ser DIAS o VOLATILIDAD.');
+    if (!(desde > 0) || !(hasta > desde)) throw new RangeError('desde y hasta deben cumplir 0 < desde < hasta.');
+    if (!Number.isInteger(puntos) || puntos < 2 || puntos > 201) {
+        throw new RangeError('puntos debe ser un entero entre 2 y 201.');
+    }
+    const { legs, m } = preparar(piernas, mercado);
+    const Tmin = menorT(legs);
+    const precios = Array.from({ length: puntos }, (_, i) => m.S * (desde + ((hasta - desde) * i) / (puntos - 1)));
+
+    if (ejeNormal === 'DIAS') {
+        if (!Number.isInteger(columnas) || columnas < 2 || columnas > 60) {
+            throw new RangeError('columnas debe ser un entero entre 2 y 60.');
+        }
+        const transcurridos = Array.from({ length: columnas }, (_, i) => (Tmin * i) / (columnas - 1));
+        const valores = precios.map((S) =>
+            transcurridos.map((tr) =>
+                legs.reduce(
+                    (acc, p) =>
+                        acc + p.signo * p.cantidad * (valorPata(p.tipo, S, p.strike, p.T - tr, m.r, p.volatilidad, m.q) - p.prima),
+                    0
+                )
+            )
+        );
+        return {
+            eje: 'DIAS',
+            T_referencia: Tmin,
+            precios,
+            columnas: transcurridos.map((tr) => ({ dias: tr * 365 })),
+            valores,
+        };
+    }
+
+    if (!Array.isArray(cambios) || cambios.length < 1 || cambios.length > 30 || !cambios.every((c) => Number.isFinite(c))) {
+        throw new RangeError('cambios debe ser un arreglo de 1 a 30 números (ej. [-0.1, 0, 0.2]).');
+    }
+    const valores = precios.map((S) =>
+        cambios.map((c) =>
+            plHoy(
+                legs.map((p) => ({ ...p, volatilidad: Math.max(p.volatilidad + c, 0.01) })),
+                m,
+                S
+            )
+        )
+    );
+    return {
+        eje: 'VOLATILIDAD',
+        T_referencia: Tmin,
+        precios,
+        columnas: cambios.map((c) => ({ cambio_volatilidad: c })),
+        valores,
+    };
+};
+
 // ---------- Ratio Spread / Backspread (reglas de CLAUDE.md) ----------
 
 // Traduce variante, tipo, K1, K2 y ratio a piernas.

@@ -8,6 +8,7 @@ import {
     analizarPosicion,
     curvaPL,
     escenarios,
+    matrizPL,
     construirPiernasRatio,
 } from '../src/api/v1/quant/multipierna.js';
 import { precioBS } from '../src/api/v1/quant/valuar.js';
@@ -274,6 +275,35 @@ probar('escenarios: 5 de precio y 2 de volatilidad; el backspread (vega > 0) gan
     cerca(e.precio[2].pl_hoy, 0, 1e-9, 'escenario 0% (hoy)');
     afirmar(e.volatilidad[0].cambio_volatilidad === 0.20 && e.volatilidad[0].pl_hoy > 0, 'con +20 puntos de volatilidad debía ganar');
     afirmar(e.volatilidad[1].cambio_volatilidad === -0.10 && e.volatilidad[1].pl_hoy < 0, 'con −10 puntos de volatilidad debía perder');
+});
+
+probar('matrizPL (eje DIAS): primera columna = P/L de hoy, última = P/L al vencimiento', () => {
+    const mx = matrizPL(casos[0].piernas, mercado, { puntos: 41, columnas: 5 });
+    afirmar(mx.eje === 'DIAS' && mx.precios.length === 41 && mx.valores.length === 41, 'dimensiones de filas incorrectas');
+    afirmar(mx.columnas.length === 5 && mx.valores.every((f) => f.length === 5), 'dimensiones de columnas incorrectas');
+    cerca(mx.columnas[0].dias, 0, 1e-9, 'primera columna (días)');
+    cerca(mx.columnas[4].dias, 0.25 * 365, 1e-6, 'última columna (días)');
+    const c = curvaPL(casos[0].piernas, mercado);
+    mx.precios.forEach((precio, i) => {
+        cerca(mx.valores[i][0], c[i].pl_hoy, 1e-9, `hoy en S = ${precio.toFixed(2)}`);
+        cerca(mx.valores[i][4], c[i].pl_vencimiento, 1e-9, `vencimiento en S = ${precio.toFixed(2)}`);
+    });
+});
+
+probar('matrizPL (eje VOLATILIDAD): la columna de cambio 0 coincide con el P/L de hoy', () => {
+    const mx = matrizPL(casos[0].piernas, mercado, { eje: 'VOLATILIDAD', puntos: 41, cambios: [-0.1, 0, 0.2] });
+    afirmar(mx.valores.every((f) => f.length === 3), 'dimensiones de columnas incorrectas');
+    const c = curvaPL(casos[0].piernas, mercado);
+    mx.precios.forEach((precio, i) => cerca(mx.valores[i][1], c[i].pl_hoy, 1e-9, `S = ${precio.toFixed(2)}`));
+    afirmar(mx.valores[20][2] > mx.valores[20][0], 'con más volatilidad el backspread debía valer más');
+});
+
+probar('matrizPL con parámetros inválidos lanza RangeError', () => {
+    lanza(() => matrizPL(casos[0].piernas, mercado, { eje: 'OTRO' }), 'eje', 'eje inválido');
+    lanza(() => matrizPL(casos[0].piernas, mercado, { puntos: 1 }), 'puntos', 'puntos inválidos');
+    lanza(() => matrizPL(casos[0].piernas, mercado, { columnas: 1 }), 'columnas', 'columnas inválidas');
+    lanza(() => matrizPL(casos[0].piernas, mercado, { eje: 'VOLATILIDAD', cambios: [] }), 'cambios', 'cambios vacíos');
+    lanza(() => matrizPL(casos[0].piernas, mercado, { desde: 1.5, hasta: 1.2 }), 'desde', 'rango inválido');
 });
 
 // ---------- Resumen ----------
