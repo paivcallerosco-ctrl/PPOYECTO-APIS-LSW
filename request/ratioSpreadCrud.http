@@ -1,0 +1,301 @@
+@api = http://localhost:3020/api/v1
+@rs = {{api}}/estrategias/ratio-spread
+
+# Fase 3 - CRUD de posiciones Ratio Spread / Backspread, patas y /legs
+# Ejecuta los bloques EN ORDEN: cada uno guarda su respuesta con "# @name" y los siguientes la reutilizan.
+# Ids inexistentes: 000000000000000000000000 (ObjectId) y 11111111-1111-4111-8111-111111111111 (UUID).
+
+############################################################
+### 0. DATOS BASE (para probar las referencias del punto 3.4)
+############################################################
+
+# @name estrategia
+POST {{api}}/estrategias
+Content-Type: application/json
+
+{ "nombre": "Ratio Spread CRUD", "descripcion": "Prueba Fase 3", "fase": "F1", "tipo": "RATIO", "direccion": "NEUTRAL", "num_piernas": 2, "activa": true }
+
+###
+# @name cadena
+POST {{api}}/cadenas-opciones
+Content-Type: application/json
+
+{
+    "activo_subyacente": { "ticker": "AAPL", "nombre": "Apple Inc.", "precio_actual": 100 },
+    "fecha_consulta": "2026-09-18T00:00:00.000Z",
+    "contratos": [ { "tipo": "CALL", "strike": 105, "fecha_vencimiento": "2027-03-18", "prima": 5.99 } ]
+}
+
+###
+# @name usuario
+POST {{api}}/usuarios
+Content-Type: application/json
+
+{ "nombre": "Ivan", "email": "ivan.crud@mail.com", "password": "secreto1" }
+
+############################################################
+### 1. POSICIONES (3.1 / 3.2 / 3.4)
+############################################################
+
+### 1.1 Crear (queda en BORRADOR con su análisis). Esperado: 201, crédito 0.8943
+# @name crear
+POST {{rs}}
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "variante": "BACKSPREAD",
+    "tipo": "CALL",
+    "k1": 100,
+    "k2": 110,
+    "ratio": { "corto": 1, "largo": 2 },
+    "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+    "estrategia_id": "{{estrategia.response.body.$.data.id}}",
+    "cadena_id": "{{cadena.response.body.$.data._id}}",
+    "usuario_id": "{{usuario.response.body.$.data.id}}"
+}
+
+### 1.2 Crear una segunda posición (RATIO de puts sobre MSFT)
+# @name crearRatio
+POST {{rs}}
+Content-Type: application/json
+
+{
+    "ticker": "MSFT",
+    "variante": "RATIO",
+    "tipo": "PUT",
+    "k1": 100,
+    "k2": 90,
+    "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+}
+
+### 1.3 Listar todas
+GET {{rs}}
+
+### 1.4 Listar con filtros (ticker, variante, estado)
+GET {{rs}}?ticker=aapl&variante=BACKSPREAD&estado=BORRADOR
+
+### 1.5 Consultar una
+GET {{rs}}/{{crear.response.body.$.data._id}}
+
+### 1.6 Actualizar y recalcular: cambia la volatilidad (T y strikes se conservan)
+PUT {{rs}}/{{crear.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "mercado": { "volatilidad": 0.35 } }
+
+### 1.7 Actualizar strikes y ratio (reconstruye las patas)
+PUT {{rs}}/{{crear.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "k2": 115, "ratio": { "corto": 2, "largo": 3 } }
+
+### 1.8 Actualizar con primas de mercado
+PUT {{rs}}/{{crear.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "k2": 110, "ratio": { "corto": 1, "largo": 2 }, "primas": { "k1": 6.60, "k2": 2.80 } }
+
+### 1.9 Volver a primas del modelo
+PUT {{rs}}/{{crear.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "primas": null }
+
+### 1.10 Cambiar T por fecha_vencimiento (la T anterior se elimina)
+PUT {{rs}}/{{crear.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "mercado": { "fecha_vencimiento": "2027-12-17" } }
+
+############################################################
+### 2. ERRORES DE POSICIONES
+############################################################
+
+### 2.1 id inválido → 400
+GET {{rs}}/abc
+
+### 2.2 id inexistente → 404
+GET {{rs}}/000000000000000000000000
+
+### 2.3 Filtro inválido → 400
+GET {{rs}}?variante=CONDOR
+
+### 2.4 Referencia inexistente (estrategia) → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "estrategia_id": "11111111-1111-4111-8111-111111111111" }
+
+### 2.5 Referencia inexistente (cadena) → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "cadena_id": "000000000000000000000000" }
+
+### 2.6 Referencia inexistente (usuario) → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "usuario_id": "11111111-1111-4111-8111-111111111111" }
+
+### 2.7 Referencia mal formada → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "estrategia_id": "no-es-uuid" }
+
+### 2.8 Sin ticker → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 } }
+
+### 2.9 PUT sin campos → 400
+PUT {{rs}}/{{crear.response.body.$.data._id}}
+Content-Type: application/json
+
+{}
+
+### 2.10 PUT con strikes iguales → 400
+PUT {{rs}}/{{crear.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "k1": 110, "k2": 110 }
+
+### 2.11 PUT inexistente → 404
+PUT {{rs}}/000000000000000000000000
+Content-Type: application/json
+
+{ "k1": 90 }
+
+# NOTA 409: editar o borrar una posición que NO está en BORRADOR responde 409.
+# Hoy ninguna ruta cambia el estado (llega en la Fase 5), así que se prueba cambiando "estado" a mano en MongoDB.
+
+############################################################
+### 3. PATAS DE UNA POSICIÓN (3.3)
+############################################################
+
+### 3.1 Listar patas
+GET {{rs}}/{{crear.response.body.$.data._id}}/piernas
+
+### 3.2 Consultar una pata
+GET {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{crear.response.body.$.data.piernas[0]._id}}
+
+### 3.3 Agregar una pata y recalcular. Esperado: 201 con 3 patas
+# @name nuevaPata
+POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Content-Type: application/json
+
+{ "accion": "COMPRA", "tipo": "CALL", "strike": 120, "cantidad": 1 }
+
+### 3.4 Modificar la cantidad de esa pata
+PUT {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{nuevaPata.response.body.$.data.pierna._id}}
+Content-Type: application/json
+
+{ "cantidad": 3 }
+
+### 3.5 Fijarle una prima de mercado
+PUT {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{nuevaPata.response.body.$.data.pierna._id}}
+Content-Type: application/json
+
+{ "prima": 1.50 }
+
+### 3.6 Eliminar la pata y recalcular
+DELETE {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{nuevaPata.response.body.$.data.pierna._id}}
+
+### 3.7 INVÁLIDO (400): pata PUT en una posición CALL
+POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Content-Type: application/json
+
+{ "accion": "COMPRA", "tipo": "PUT", "strike": 90, "cantidad": 1 }
+
+### 3.8 INVÁLIDO (400): cantidad decimal
+POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Content-Type: application/json
+
+{ "accion": "COMPRA", "tipo": "CALL", "strike": 120, "cantidad": 1.5 }
+
+### 3.9 INVÁLIDO (400): vencimiento distinto al de las demás patas
+POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Content-Type: application/json
+
+{ "accion": "COMPRA", "tipo": "CALL", "strike": 120, "cantidad": 1, "fecha_vencimiento": "2030-01-01" }
+
+### 3.10 INVÁLIDO (400): id de pata mal formado
+PUT {{rs}}/{{crear.response.body.$.data._id}}/piernas/abc
+Content-Type: application/json
+
+{ "cantidad": 2 }
+
+### 3.11 INEXISTENTE (404): pata que no existe
+DELETE {{rs}}/{{crear.response.body.$.data._id}}/piernas/000000000000000000000000
+
+############################################################
+### 4. [G] /legs (patas de una posición, por id de pata)
+############################################################
+
+### 4.1 Listar las patas de una posición
+GET {{api}}/legs?posicion_id={{crear.response.body.$.data._id}}
+
+### 4.2 Consultar una pata por su id
+GET {{api}}/legs/{{crear.response.body.$.data.piernas[0]._id}}
+
+### 4.3 Agregar una pata
+# @name legNueva
+POST {{api}}/legs
+Content-Type: application/json
+
+{ "posicion_id": "{{crear.response.body.$.data._id}}", "accion": "VENTA", "tipo": "CALL", "strike": 130, "cantidad": 1 }
+
+### 4.4 Modificar la pata
+PUT {{api}}/legs/{{legNueva.response.body.$.data.pierna._id}}
+Content-Type: application/json
+
+{ "cantidad": 2 }
+
+### 4.5 Eliminar la pata
+DELETE {{api}}/legs/{{legNueva.response.body.$.data.pierna._id}}
+
+### 4.6 INVÁLIDO (400): sin posicion_id
+GET {{api}}/legs
+
+### 4.7 INVÁLIDO (400): POST sin posicion_id
+POST {{api}}/legs
+Content-Type: application/json
+
+{ "accion": "VENTA", "tipo": "CALL", "strike": 130, "cantidad": 1 }
+
+### 4.8 INEXISTENTE (404): posición que no existe
+POST {{api}}/legs
+Content-Type: application/json
+
+{ "posicion_id": "000000000000000000000000", "accion": "VENTA", "tipo": "CALL", "strike": 130, "cantidad": 1 }
+
+### 4.9 INVÁLIDO (400): posicion_id que no corresponde a la pata
+PUT {{api}}/legs/{{crear.response.body.$.data.piernas[0]._id}}
+Content-Type: application/json
+
+{ "posicion_id": "{{crearRatio.response.body.$.data._id}}", "cantidad": 3 }
+
+############################################################
+### 5. ELIMINAR POSICIONES (solo BORRADOR)
+############################################################
+
+### 5.1 Eliminar la segunda posición → 200 con el documento eliminado
+DELETE {{rs}}/{{crearRatio.response.body.$.data._id}}
+
+### 5.2 Eliminarla otra vez → 404
+DELETE {{rs}}/{{crearRatio.response.body.$.data._id}}
+
+### 5.3 id inválido → 400
+DELETE {{rs}}/abc

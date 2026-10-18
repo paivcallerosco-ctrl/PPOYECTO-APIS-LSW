@@ -43,3 +43,29 @@ export const createResultado = async (req, res, next) => {
     next(traducirError(error));
   }
 };
+
+//PUT - actualizar resultado (mismas validaciones que el POST)
+export const updateResultado = async (req, res, next) => {
+  try {
+    const actualizado = await resultadosService.actualizar(req.params.id, req.body);
+    if (!actualizado) {
+      throw boom.notFound('No se encontró el resultado de valuación requerido.');
+    }
+    res.status(200).json(OK('Resultado de valuación actualizado.', actualizado));
+  } catch (error) {
+    next(traducirError(error));
+  }
+};
+
+//DELETE - eliminar resultado
+export const deleteResultado = async (req, res, next) => {
+  try {
+    const eliminado = await resultadosService.eliminar(req.params.id);
+    if (!eliminado) {
+      throw boom.notFound('No se encontró el resultado de valuación requerido.');
+    }
+    res.status(200).json(OK('Resultado de valuación eliminado.', eliminado));
+  } catch (error) {
+    next(traducirError(error));
+  }
+};

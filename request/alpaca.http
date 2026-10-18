@@ -1,0 +1,43 @@
+@api = http://localhost:3020/api/v1
+
+### 4.4 Cuenta (paper)
+GET {{api}}/account
+
+### 4.5 Órdenes
+GET {{api}}/orders?status=all&limit=10
+
+### 4.3 Cadena de AAPL (vencimiento concreto)
+GET {{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-12-18&tipo=CALL
+
+### 4.6 Underlyings - listar con spot
+GET {{api}}/underlyings?spot=true
+
+### 4.6 Underlyings - crear
+POST {{api}}/underlyings
+Content-Type: application/json
+
+{ "ticker": "AAPL", "nombre": "Apple Inc.", "sector": "TECH", "activo": true }
+
+### 4.6 Underlyings - carga masiva
+POST {{api}}/underlyings/bulk
+Content-Type: application/json
+
+[
+  { "ticker": "MSFT", "nombre": "Microsoft Corp.", "sector": "TECH" },
+  { "ticker": "NVDA", "nombre": "NVIDIA Corp.", "sector": "SEMICONDUCTORS" }
+]
+
+### 4.7 Etiquetas - listar
+GET {{api}}/etiquetas
+
+### 4.7 Etiquetas - crear
+POST {{api}}/etiquetas
+Content-Type: application/json
+
+{ "clave": "brokers_activos", "valor": ["alpaca"], "descripcion": "Brokers disponibles en esta instancia" }
+
+### 4.7 Etiquetas - ejemplo PROHIBIDO (debe dar 400)
+POST {{api}}/etiquetas
+Content-Type: application/json
+
+{ "clave": "api_key", "valor": "sk-xxxx" }

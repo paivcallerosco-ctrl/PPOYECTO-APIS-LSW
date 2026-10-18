@@ -9,4 +9,10 @@ router.get('/:id', UsuariosController.getUsuarioItem);
 // POST
 router.post('/', UsuariosController.createUsuario);
 
+// PUT
+router.put('/:id', UsuariosController.updateUsuario);
+
+// DELETE
+router.delete('/:id', UsuariosController.deleteUsuario);
+
 export default router;

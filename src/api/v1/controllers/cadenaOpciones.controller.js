@@ -34,3 +34,29 @@ export const createCadena = async (req, res, next) => {
     next(error);
   }
 };
+
+//PUT - reemplazar cadena (con los validadores del esquema)
+export const updateCadena = async (req, res, next) => {
+  try {
+    const cadena = await CadenaOpcionesServices.updateCadena(req.params.id, req.body);
+    if (!cadena) {
+      throw boom.notFound('No se encontró la cadena de opciones requerida.');
+    }
+    res.status(200).json(OK('Cadena de opciones actualizada.', cadena));
+  } catch (error) {
+    next(error);
+  }
+};
+
+//DELETE - eliminar cadena
+export const deleteCadena = async (req, res, next) => {
+  try {
+    const cadena = await CadenaOpcionesServices.deleteCadena(req.params.id);
+    if (!cadena) {
+      throw boom.notFound('No se encontró la cadena de opciones requerida.');
+    }
+    res.status(200).json(OK('Cadena de opciones eliminada.', cadena));
+  } catch (error) {
+    next(error);
+  }
+};

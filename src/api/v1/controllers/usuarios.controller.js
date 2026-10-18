@@ -6,6 +6,7 @@ import { OK } from '../../../middlewares/resp.handler.js';
 const traducirError = (error) => {
   if (error.isBoom) return error;
   if (error.code === '23505') return boom.conflict('Ya existe un usuario con ese email.');
+  if (error.code === '23503') return boom.conflict('El usuario está referenciado por otros registros y no se puede eliminar.');
   if (['23502', '23514', '22P02', 'PGRST204'].includes(error.code)) {
     return boom.badRequest(error.message);
   }
@@ -40,6 +41,32 @@ export const createUsuario = async (req, res, next) => {
   try {
     const nuevo = await usuariosService.crear(req.body);
     res.status(201).json(OK('Usuario creado.', nuevo));
+  } catch (error) {
+    next(traducirError(error));
+  }
+};
+
+//PUT - actualizar usuario (nombre, email y/o password)
+export const updateUsuario = async (req, res, next) => {
+  try {
+    const actualizado = await usuariosService.actualizar(req.params.id, req.body);
+    if (!actualizado) {
+      throw boom.notFound('No se encontró el usuario requerido.');
+    }
+    res.status(200).json(OK('Usuario actualizado.', actualizado));
+  } catch (error) {
+    next(traducirError(error));
+  }
+};
+
+//DELETE - eliminar usuario
+export const deleteUsuario = async (req, res, next) => {
+  try {
+    const eliminado = await usuariosService.eliminar(req.params.id);
+    if (!eliminado) {
+      throw boom.notFound('No se encontró el usuario requerido.');
+    }
+    res.status(200).json(OK('Usuario eliminado.', eliminado));
   } catch (error) {
     next(traducirError(error));
   }

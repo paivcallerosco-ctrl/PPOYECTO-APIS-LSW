@@ -9,4 +9,10 @@ router.get('/:id', ResultadosController.getResultadoItem);
 // POST
 router.post('/', ResultadosController.createResultado);
 
+// PUT
+router.put('/:id', ResultadosController.updateResultado);
+
+// DELETE
+router.delete('/:id', ResultadosController.deleteResultado);
+
 export default router;

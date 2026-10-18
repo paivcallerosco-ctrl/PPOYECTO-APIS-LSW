@@ -13,6 +13,11 @@ import healthRoutes from './health.routes.js';
 import ratioSpreadRoutes from './ratioSpread.routes.js';
 import metricsRoutes from './metrics.routes.js';
 import payoffMatrixRoutes from './payoffMatrix.routes.js';
+import legsRoutes from './legs.routes.js';
+import accountRoutes from './account.routes.js';
+import ordersRoutes from './orders.routes.js';
+import underlyingsRoutes from './underlyings.routes.js';
+import etiquetasRoutes from './etiquetas.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
@@ -38,6 +43,15 @@ const routerAPI = (app) => {
   // Métricas y matriz de P/L de posiciones multi-pierna [G]
   router.use('/metrics', metricsRoutes);
   router.use('/payoff-matrix', payoffMatrixRoutes);
+
+  // Patas embebidas de una posición (CRUD con recálculo) [G]
+  router.use('/legs', legsRoutes);
+  
+  // Fase 4 — Alpaca y catálogos
+  router.use('/account', accountRoutes);
+  router.use('/orders', ordersRoutes);
+  router.use('/underlyings', underlyingsRoutes);
+  router.use('/etiquetas', etiquetasRoutes);
 
   // Return Router
   return router;

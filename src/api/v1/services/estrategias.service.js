@@ -1,4 +1,6 @@
 import { getSupabase } from '../../../config/supabase.config.js';
+import boom from '@hapi/boom';
+import { validarUuid } from './referencias.service.js';
 
 const TABLA = 'estrategias';
 
@@ -47,6 +49,36 @@ export default {
             .insert(filtrarCampos(body))
             .select()
             .single();
+        if (error) throw error;
+        return data;
+    },
+
+    // PUT /estrategias/:id  (solo los campos permitidos; null si no existe)
+    actualizar: async (id, body) => {
+        validarUuid(id);
+        const datos = filtrarCampos(body ?? {});
+        if (Object.keys(datos).length === 0) {
+            throw boom.badRequest(`No hay campos para actualizar. Campos permitidos: ${CAMPOS.join(', ')}.`);
+        }
+        const { data, error } = await getSupabase()
+            .from(TABLA)
+            .update(datos)
+            .eq('id', id)
+            .select()
+            .maybeSingle();
+        if (error) throw error;
+        return data; // null si no existe
+    },
+
+    // DELETE /estrategias/:id  (devuelve la fila eliminada; null si no existe)
+    eliminar: async (id) => {
+        validarUuid(id);
+        const { data, error } = await getSupabase()
+            .from(TABLA)
+            .delete()
+            .eq('id', id)
+            .select()
+            .maybeSingle();
         if (error) throw error;
         return data;
     },

@@ -2,10 +2,10 @@ import boom from '@hapi/boom';
 import { analizarPosicion, curvaPL, escenarios, construirPiernasRatio } from '../quant/multipierna.js';
 import { conMotor, redondear, formatearAnalisis, formatearPiernas } from './multipierna.service.js';
 
-const esObjeto = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+export const esObjeto = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 // primas de mercado opcionales: { k1, k2 } (por acción); lo que no venga se calcula con el F0
-const aplicarPrimas = (piernas, primas) => {
+export const aplicarPrimas = (piernas, primas) => {
     if (primas === undefined || primas === null) return;
     if (!esObjeto(primas)) throw boom.badRequest('primas debe ser null o un objeto { k1, k2 }.');
     [['k1', 0], ['k2', 1]].forEach(([clave, i]) => {
