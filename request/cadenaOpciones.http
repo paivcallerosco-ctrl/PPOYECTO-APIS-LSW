@@ -1,0 +1,40 @@
+//Cadena de Opciones
+@api = http://localhost:3020/api/v1/cadenas-opciones
+
+### GET - Todas las cadenas de opciones
+GET {{api}}
+
+### GET ITEM - Por _id (reemplaza con el _id que te devuelva el POST)
+GET {{api}}/6ac6fec23b646bb972e17d59
+
+//POST
+### Agregar una cadena de opciones
+POST {{api}}
+Content-Type: application/json
+
+{
+    "activo_subyacente": {
+        "ticker": "AAPL",
+        "nombre": "Apple Inc.",
+        "precio_actual": 100
+    },
+    "fecha_consulta": "2026-09-18T00:00:00.000Z",
+    "contratos": [
+        {
+            "tipo": "CALL",
+            "strike": 105,
+            "fecha_vencimiento": "2027-03-18",
+            "prima": 5.99,
+            "volumen": 1250,
+            "iv": 0.2536
+        },
+        {
+            "tipo": "PUT",
+            "strike": 105,
+            "fecha_vencimiento": "2027-03-18",
+            "prima": 8.4,
+            "volumen": 890,
+            "iv": 0.2536
+        }
+    ]
+}

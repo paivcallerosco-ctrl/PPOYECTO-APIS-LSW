@@ -1,0 +1,16 @@
+node_modules/
+
+# Variables de entorno (credenciales): NUNCA subir al repositorio.
+.env
+.env.*
+!.env.example
+
+# Build y archivos del sistema
+dist/
+.DS_Store
+Thumbs.db
+*.log
+
+# Editor y herramientas locales
+.vscode/
+.claude/settings.local.json

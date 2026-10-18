@@ -1,0 +1,43 @@
+@api = http://localhost:3020/api/v1/quant
+
+### 1. IV del CALL (debe dar 200, iv ≈ 0.20)
+POST {{api}}/iv
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo": "CALL",
+    "precio_subyacente": 100,
+    "strike": 100,
+    "T": 1,
+    "tasa_libre_riesgo": 0.05,
+    "precio_mercado": 10.4506
+}
+
+### 2. IV del PUT (debe dar 200, iv ≈ 0.20)
+POST {{api}}/iv
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo": "PUT",
+    "precio_subyacente": 100,
+    "strike": 100,
+    "T": 1,
+    "tasa_libre_riesgo": 0.05,
+    "precio_mercado": 5.5735
+}
+
+### 3. IV del PUT fuera del dinero (debe dar 200, iv ≈ 0.30)
+POST {{api}}/iv
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo": "PUT",
+    "precio_subyacente": 100,
+    "strike": 95,
+    "T": 0.5,
+    "tasa_libre_riesgo": 0.05,
+    "precio_mercado": 4.9824
+}

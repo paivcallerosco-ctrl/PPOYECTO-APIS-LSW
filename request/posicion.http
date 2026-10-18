@@ -1,0 +1,22 @@
+//Posiciones
+@api = http://localhost:3020/api/v1/posiciones
+
+### GET - Todas las posiciones
+GET {{api}}
+
+### GET ITEM - Por _id (reemplaza con el _id que te devuelva el POST)
+GET {{api}}/6ac99f97cbd4719f8c1903be
+
+### POST - Put vendido (primer paso de The Wheel)
+POST {{api}}
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo_operacion": "CASH_SECURED_PUT",
+    "strike": 95,
+    "fecha_vencimiento": "2027-03-18",
+    "prima_cobrada": 3.2,
+    "contratos": 1,
+    "fecha_apertura": "2026-10-09"
+}

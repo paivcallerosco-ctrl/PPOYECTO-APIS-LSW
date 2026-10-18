@@ -1,0 +1,17 @@
+@api = http://localhost:3020/api/v1/usuarios
+
+### GET - Todos
+GET {{api}}
+
+### GET ITEM - Por id (copia uno de la lista)
+GET {{api}}/d9ce2755-b14d-4b28-9acf-90cf6736deb4
+
+### POST - Nuevo usuario
+POST {{api}}
+Content-Type: application/json
+
+{
+    "nombre": "kevin",
+    "email": "kevin@correo.com",
+    "password": "12345678"
+}

@@ -1,0 +1,31 @@
+@api = http://localhost:3020/api/v1/resultados-valuacion
+
+### GET - Todos
+GET {{api}}
+
+### GET ITEM - Por id (copia uno de la lista)
+GET {{api}}/PEGA_AQUI_EL_ID
+
+### POST - Guardar una valuación (datos de ejemplo)
+POST {{api}}
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo": "PUT",
+    "modelo": "BLACK_SCHOLES",
+    "precio_subyacente": 100,
+    "strike": 95,
+    "fecha_vencimiento": "2027-03-18",
+    "tasa_libre_riesgo": 0.045,
+    "volatilidad": 0.25,
+    "precio_teorico": 3.2,
+    "delta": -0.3,
+    "gamma": 0.02,
+    "theta": -0.03,
+    "vega": 0.15,
+    "rho": -0.1,
+    "iv_calculada": 0.2536,
+    "estrategia_id": "872c05a6-9fba-4556-a2f0-ccf770c5996a",
+    "cadena_id": "6269a046-6cbd-4a9a-8034-fc9c816e6252"
+}

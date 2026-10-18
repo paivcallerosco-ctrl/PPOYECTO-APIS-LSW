@@ -1,0 +1,44 @@
+@api = http://localhost:3020/api/v1/quant
+
+### 1. VALUAR - Call (debe dar precio_black_scholes ≈ 10.4506 y delta ≈ 0.6368)
+POST {{api}}/valuar
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo": "CALL",
+    "precio_subyacente": 100,
+    "strike": 100,
+    "T": 1,
+    "tasa_libre_riesgo": 0.05,
+    "volatilidad": 0.20
+}
+
+### 2. VALUAR - Put con fecha de vencimiento
+POST {{api}}/valuar
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo": "PUT",
+    "precio_subyacente": 100,
+    "strike": 95,
+    "fecha_vencimiento": "2027-03-18",
+    "tasa_libre_riesgo": 0.045,
+    "volatilidad": 0.25
+}
+
+### 3. VALUAR - Put americano (el binomial sale más caro que Black-Scholes)
+POST {{api}}/valuar
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "tipo": "PUT",
+    "precio_subyacente": 100,
+    "strike": 100,
+    "T": 1,
+    "tasa_libre_riesgo": 0.05,
+    "volatilidad": 0.20,
+    "americana": true
+}

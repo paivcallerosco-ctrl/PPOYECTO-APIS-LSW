@@ -1,0 +1,22 @@
+@api = http://localhost:3020/api/v1/estrategias
+
+### GET - Todas (query 1)
+GET {{api}}
+
+### GET ITEM - Por id (query 2, copia un id de la lista)
+GET {{api}}/PEGA_AQUI_EL_ID
+
+### POST - Nueva estrategia (query 3)
+POST {{api}}
+Content-Type: application/json
+
+{
+    "nombre": "Covered Call",
+    "descripcion": "Tener 100 acciones y vender un call",
+    "fase": "F2",
+    "tipo": "CON_SUBYACENTE",
+    "direccion": "ALCISTA",
+    "num_piernas": 2,
+    "riesgo_max": "Caída de la acción menos la prima",
+    "beneficio_max": "Prima más apreciación hasta el strike"
+}
