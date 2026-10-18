@@ -9,12 +9,15 @@ import usuariosRoutes from './usuarios.routes.js';
 import resultadosValuacionRoutes from './resultadosValuacion.routes.js';
 import valuarRoutes from './valuar.routes.js';
 import ivRoutes from './iv.routes.js';
+import healthRoutes from './health.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
   const api = config.API_URL;
   app.use(api, router);
   //FIC: Routes
+  // Salud del servicio [G]
+  router.use('/health', healthRoutes);
   //MongoDB
   router.use("/cadenas-opciones", cadenaOpcionesRoutes);
   router.use("/posiciones", posicionRoutes);
