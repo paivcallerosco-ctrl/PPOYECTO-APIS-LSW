@@ -1,3 +1,5 @@
+//"Test de Integración de Punta a Punta" diseñado exclusivamente para demostrar que la estrategia estrella funciona de principio a fin.
+
 @api = http://localhost:3020/api/v1
 
 ### 1. Health Check
