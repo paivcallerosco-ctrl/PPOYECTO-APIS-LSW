@@ -23,6 +23,7 @@ import recommendSymbolRoutes from './recommendSymbol.routes.js';
 import preseleccionRoutes from './preseleccion.routes.js';
 
 import coberturasRoutes from './coberturas.routes.js';
+import systemRoutes from './system.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
@@ -62,6 +63,12 @@ const routerAPI = (app) => {
   router.use('/orders', ordersRoutes);
   router.use('/underlyings', underlyingsRoutes);
   router.use('/etiquetas', etiquetasRoutes);
+
+    // Fase 8 — Documentación y Sistema
+  router.use('/sp', systemRoutes);
+
+  // Fase 6 — Coberturas
+  router.use('/', coberturasRoutes); 
 
   // Return Router
   return router;

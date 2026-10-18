@@ -2,17 +2,92 @@ import { Router } from 'express';
 import * as UsuariosController from '../controllers/usuarios.controller.js';
 const router = Router();
 
-// GET
+/**
+ * @openapi
+ * /usuarios:
+ *   get:
+ *     tags: [Usuarios]
+ *     summary: Obtiene todos los usuarios
+ *     responses:
+ *       200:
+ *         description: Lista de usuarios obtenida con éxito
+ */
 router.get('/', UsuariosController.getUsuariosList);
+
+/**
+ * @openapi
+ * /usuarios/{id}:
+ *   get:
+ *     tags: [Usuarios]
+ *     summary: Obtiene un usuario por su ID
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Usuario encontrado
+ *       404:
+ *         description: Usuario no encontrado
+ */
 router.get('/:id', UsuariosController.getUsuarioItem);
 
-// POST
+/**
+ * @openapi
+ * /usuarios:
+ *   post:
+ *     tags: [Usuarios]
+ *     summary: Crea un nuevo usuario
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               nombre: { type: string }
+ *               email: { type: string }
+ *               password: { type: string }
+ *     responses:
+ *       201:
+ *         description: Usuario creado
+ */
 router.post('/', UsuariosController.createUsuario);
 
-// PUT
+/**
+ * @openapi
+ * /usuarios/{id}:
+ *   put:
+ *     tags: [Usuarios]
+ *     summary: Actualiza un usuario
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Usuario actualizado
+ */
 router.put('/:id', UsuariosController.updateUsuario);
 
-// DELETE
+/**
+ * @openapi
+ * /usuarios/{id}:
+ *   delete:
+ *     tags: [Usuarios]
+ *     summary: Elimina un usuario
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Usuario eliminado
+ */
 router.delete('/:id', UsuariosController.deleteUsuario);
 
 export default router;

@@ -1,0 +1,54 @@
+@api = http://localhost:3020/api/v1
+
+### 1. Health Check
+GET {{api}}/health
+
+### 2. Cadena Real (Alpaca)
+# Obtenemos la cadena real para ver qué opciones hay
+GET {{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-12-18&tipo=CALL
+
+### 3. Sugerencia de Strikes (Fase 5)
+# El sistema busca los mejores deltas (0.50 y 0.25-0.30) en la cadena
+POST {{api}}/estrategias/ratio-spread/sugerir
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "CALL",
+  "variante": "BACKSPREAD",
+  "vencimiento": "2026-12-18",
+  "top": 3
+}
+
+### 4. Análisis Puro (Fase 2)
+# Analizamos la combinación sugerida (esto lo hace el motor F0 sin guardar)
+POST {{api}}/estrategias/ratio-spread/analizar
+Content-Type: application/json
+
+{
+  "variante": "BACKSPREAD", "tipo": "CALL", "k1": 150, "k2": 160,
+  "ratio": { "corto": 1, "largo": 2 },
+  "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+}
+
+### 5. Guardar Posición (Fase 3)
+# Guardamos en Mongo en estado BORRADOR (Copia el _id que devuelva)
+POST {{api}}/estrategias/ratio-spread
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "variante": "BACKSPREAD",
+  "tipo": "CALL",
+  "k1": 150,
+  "k2": 160,
+  "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+}
+
+### 6. Ejecutar en Alpaca (Fase 6)
+# Reemplaza ID_AQUI con el ID del paso 5. Requiere horario de mercado.
+POST {{api}}/estrategias/ratio-spread/ID_AQUI/ejecutar
+
+### 7. Seguimiento (Fase 6)
+# Reemplaza ID_AQUI con el ID del paso 5
+GET {{api}}/estrategias/ratio-spread/ID_AQUI/seguimiento

@@ -8,6 +8,9 @@ import config from './config/config.js';
 import './config/database.config.js';
 //FIC: imports Routes
 import routeAPI from "./api/v1/routes/index.js";
+//Swagger
+import swaggerUi from 'swagger-ui-express';
+import { swaggerSpec } from './api/v1/docs/swagger.js';
 
 //FIC: Declaramos la constante app igualandola a express
 const app = express();
@@ -20,6 +23,8 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 //FIC: Routes
 const api = config.API_URL;
+// Fase 8 - Swagger UI
+app.use(`${api}/api-docs`, swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 app.get(`${api}`, (req,res)=>{
     res.send(
         `<h1>RESTful running in root</h1> <p> options_pwa: <b>${api}/api-docs</b> for more information.</p>`
