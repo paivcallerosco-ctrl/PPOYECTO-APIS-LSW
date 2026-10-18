@@ -19,6 +19,9 @@ import ordersRoutes from './orders.routes.js';
 import underlyingsRoutes from './underlyings.routes.js';
 import etiquetasRoutes from './etiquetas.routes.js';
 
+import recommendSymbolRoutes from './recommendSymbol.routes.js';
+import preseleccionRoutes from './preseleccion.routes.js';
+
 const routerAPI = (app) => {
   const router = Router();
   const api = config.API_URL;
@@ -46,6 +49,9 @@ const routerAPI = (app) => {
 
   // Patas embebidas de una posición (CRUD con recálculo) [G]
   router.use('/legs', legsRoutes);
+  // Fase 5 — Sugerencia, recomendación y preselección
+  router.use('/recommend-option-symbol', recommendSymbolRoutes);
+  router.use('/analisis/preseleccion', preseleccionRoutes);
   
   // Fase 4 — Alpaca y catálogos
   router.use('/account', accountRoutes);

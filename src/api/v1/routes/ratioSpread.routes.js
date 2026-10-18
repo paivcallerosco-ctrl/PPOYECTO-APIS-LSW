@@ -7,6 +7,9 @@ const router = Router();
 // OJO: las rutas fijas (/analizar y las futuras como /cadena/:ticker) van ANTES de las que usan /:id
 router.post('/analizar', RatioSpreadController.analizar);
 
+// POST /estrategias/ratio-spread/sugerir  (sugerencia de strikes)  // ← NUEVO (Fase 5)
+router.post('/sugerir', RatioSpreadController.sugerir);              // ← NUEVO (Fase 5)
+
 // CRUD de posiciones
 router.get('/', PosicionesController.listar);
 router.post('/', PosicionesController.crear);

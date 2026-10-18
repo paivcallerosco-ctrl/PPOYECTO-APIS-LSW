@@ -1,0 +1,148 @@
+@api = http://localhost:3020/api/v1
+
+##############################################################################
+# FASE 5 — Sugerencia de strikes, recomendación y preselección
+# Requiere: Servidor encendido y .env con llaves de Alpaca (feed indicative)
+##############################################################################
+
+### 1. SANITY CHECK (Debe dar 200 OK)
+GET {{api}}/health
+
+##############################################################################
+# 5.1 SUGERIR STRIKES
+##############################################################################
+
+### 2. Sugerir para CALL (Esperado: 200, 5 candidatos, K1 delta ≈ 0.50, K2 delta ≈ 0.25-0.30)
+POST {{api}}/estrategias/ratio-spread/sugerir
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "CALL",
+  "variante": "BACKSPREAD",
+  "vencimiento": "2026-12-18",
+  "top": 5
+}
+
+### 3. Sugerir para PUT (Esperado: 200, 5 candidatos, K1 strike > K2 strike)
+POST {{api}}/estrategias/ratio-spread/sugerir
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "PUT",
+  "variante": "RATIO",
+  "vencimiento": "2026-12-18",
+  "top": 5
+}
+
+### 4. Sugerir usando cadena de MongoDB (Esperado: 200, fuente: "mongo")
+# NOTA: Reemplaza PEGA_UN_ID_AQUI con un _id real de tu colección cadenas_opciones
+POST {{api}}/estrategias/ratio-spread/sugerir
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "CALL",
+  "vencimiento": "2026-12-18",
+  "cadena_id": "6ad53423e115279ff7463582"
+}
+
+### 5. Sugerir Inválido (Esperado: 400 Bad Request)
+POST {{api}}/estrategias/ratio-spread/sugerir
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "FUTURO",
+  "vencimiento": "2026-12-18"
+}
+
+##############################################################################
+# 5.2 RECOMMEND OPTION SYMBOL
+##############################################################################
+
+### 6. Recomendar CALL con Delta 0.30 (Esperado: 200, devuelve OCC y valuacion_bs)
+POST {{api}}/recommend-option-symbol
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "CALL",
+  "delta_objetivo": 0.30,
+  "vencimiento": "2026-12-18"
+}
+
+### 7. Recomendar PUT con Delta 0.40 (Esperado: 200, devuelve OCC y valuacion_bs)
+POST {{api}}/recommend-option-symbol
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "PUT",
+  "delta_objetivo": 0.40,
+  "vencimiento": "2026-12-18"
+}
+
+### 8. Recomendar Inválido (Esperado: 400 Bad Request)
+POST {{api}}/recommend-option-symbol
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo": "CALL",
+  "delta_objetivo": 1.5,
+  "vencimiento": "2026-12-18"
+}
+
+##############################################################################
+# 5.3 PRESELECCIÓN
+##############################################################################
+
+### 9. Preselección Top 5 (Esperado: 200, array con 5 acciones y sus métricas)
+GET {{api}}/analisis/preseleccion?criterio=mixed&top=5&limite_universo=20
+
+### 10. Preselección solo Momentum (Esperado: 200)
+GET {{api}}/analisis/preseleccion?criterio=momentum&top=3
+
+### 11. Preselección Inválida (Esperado: 400 Bad Request)
+GET {{api}}/analisis/preseleccion?criterio=basura
+
+##############################################################################
+# REGRESIÓN (Para asegurar que no rompimos Fases anteriores)
+##############################################################################
+
+### 12. Análisis puro F0 (Esperado: 200 OK, credito_neto: 0.8943)
+POST {{api}}/estrategias/ratio-spread/analizar
+Content-Type: application/json
+
+{
+  "variante": "BACKSPREAD",
+  "tipo": "CALL",
+  "k1": 100,
+  "k2": 110,
+  "ratio": { "corto": 1, "largo": 2 },
+  "mercado": { "precio_subyacente": 100, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+}
+
+### 13. Cuenta de Alpaca Fase 4 (Esperado: 200 OK, estado: ACTIVE)
+GET {{api}}/account
+
+### 14. Cadena de Alpaca Fase 4 (Esperado: 200 OK, contratos con alpaca.iv)
+# NOTA: Ahora debería funcionar gracias al feed: 'indicative'
+GET {{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-12-18&tipo=CALL
+
+
+### CREAR CADENA CON DELTAS PARA PROBAR
+POST http://localhost:3020/api/v1/cadenas-opciones
+Content-Type: application/json
+
+{
+  "activo_subyacente": { "ticker": "AAPL", "nombre": "Apple", "precio_actual": 100 },
+  "fecha_consulta": "2026-10-18T00:00:00.000Z",
+  "contratos": [
+    { "tipo": "CALL", "strike": 100, "fecha_vencimiento": "2026-12-18", "prima": 5.0, "delta": 0.52 },
+    { "tipo": "CALL", "strike": 105, "fecha_vencimiento": "2026-12-18", "prima": 3.0, "delta": 0.28 },
+    { "tipo": "CALL", "strike": 110, "fecha_vencimiento": "2026-12-18", "prima": 1.5, "delta": 0.15 }
+  ]
+}

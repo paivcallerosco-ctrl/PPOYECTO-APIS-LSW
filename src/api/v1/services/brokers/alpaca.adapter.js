@@ -85,7 +85,9 @@ export const obtenerCadena = async (ticker, { vencimiento, tipo, strike_gte, str
     llaves();
     const t = String(ticker).toUpperCase().trim();
     if (!t) throw boom.badRequest('ticker es obligatorio.');
-    const params = new URLSearchParams({ feed: 'opra' });
+    
+    // 👇 CAMBIO: feed 'indicative' para plan gratuito
+    const params = new URLSearchParams({ feed: 'indicative' });
     if (tipo) params.set('type', String(tipo).toLowerCase());
     if (vencimiento) {
         params.set('expiration_date_gte', vencimiento);
@@ -111,4 +113,45 @@ export const obtenerSpot = async (tickers) => {
         out[sym] = p != null ? Number(p) : null;
     }
     return out;
+};
+
+// Histórico de barras en batch (5d, 20d, etc.). Usado por /analisis/preseleccion.
+export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, feed = 'iex', adjustment = 'split', dias = 40 } = {}) => {
+    llaves();
+    const lista = (Array.isArray(symbols) ? symbols : [symbols])
+        .map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+    if (lista.length === 0) return {};
+
+    // Rango de fechas: últimos `dias` días (Alpaca exige start)
+    const end = new Date();
+    end.setMinutes(end.getMinutes() - 15); // Restamos 15 min por el delay del feed
+    const start = new Date();
+    start.setDate(start.getDate() - dias);
+    const startStr = start.toISOString().slice(0, 10);
+    const endStr = end.toISOString().slice(0, 10);
+
+    // Batch en grupos de 100 para no exceder el largo de URL
+    const grupos = [];
+    for (let i = 0; i < lista.length; i += 100) grupos.push(lista.slice(i, i + 100));
+
+    const salida = {};
+    for (const grupo of grupos) {
+        const params = new URLSearchParams({
+            symbols: grupo.join(','),
+            timeframe,
+            start: startStr,
+            end: endStr,
+            limit: String(limit),
+            feed,
+            adjustment,
+        });
+        try {
+            const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/bars?${params}`);
+            Object.assign(salida, data?.bars ?? {});
+        } catch (error) {
+            // No abortar: si un grupo falla (ej. un ticker sin datos), se omite y sigue con los demás
+            console.warn(`obtenerBars: fallo al pedir barras, se omite el grupo: ${error.message}`);
+        }
+    }
+    return salida;
 };

@@ -5,6 +5,7 @@ import { getBroker } from '../services/brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';
 import { ivNewtonRaphson } from '../quant/iv.js';
 import { leerOCC } from '../utils/occ.js';
+import * as SugerirService from '../services/sugerirStrikes.service.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 
@@ -99,6 +100,16 @@ export const getCadena = async (req, res, next) => {
             total: contratos.length,
             contratos,
         }));
+    } catch (error) {
+        next(error);
+    }
+};
+
+// POST /estrategias/ratio-spread/sugerir
+export const sugerir = async (req, res, next) => {
+    try {
+        const resultado = await SugerirService.sugerir(req.body);
+        res.status(200).json(OK('Candidatos sugeridos.', resultado));
     } catch (error) {
         next(error);
     }
