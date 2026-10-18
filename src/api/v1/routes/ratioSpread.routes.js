@@ -13,6 +13,8 @@ router.post('/sugerir', RatioSpreadController.sugerir);              // ← NUEV
 // CRUD de posiciones
 router.get('/', PosicionesController.listar);
 router.post('/', PosicionesController.crear);
+router.post('/:id/ejecutar', PosicionesController.ejecutar);
+router.get('/:id/seguimiento', PosicionesController.seguimiento);
 // GET /estrategias/ratio-spread/cadena/:ticker?broker=&vencimiento=&tipo=
 // OJO: ruta fija, debe ir ANTES de /:id
 router.get('/cadena/:ticker', RatioSpreadController.getCadena);

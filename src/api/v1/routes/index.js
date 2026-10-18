@@ -22,6 +22,8 @@ import etiquetasRoutes from './etiquetas.routes.js';
 import recommendSymbolRoutes from './recommendSymbol.routes.js';
 import preseleccionRoutes from './preseleccion.routes.js';
 
+import coberturasRoutes from './coberturas.routes.js';
+
 const routerAPI = (app) => {
   const router = Router();
   const api = config.API_URL;
@@ -52,6 +54,8 @@ const routerAPI = (app) => {
   // Fase 5 — Sugerencia, recomendación y preselección
   router.use('/recommend-option-symbol', recommendSymbolRoutes);
   router.use('/analisis/preseleccion', preseleccionRoutes);
+    // Fase 6 — Coberturas
+  router.use('/', coberturasRoutes); // monta /protective-put y /collar-spread
   
   // Fase 4 — Alpaca y catálogos
   router.use('/account', accountRoutes);

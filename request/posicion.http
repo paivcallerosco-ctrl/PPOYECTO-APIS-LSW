@@ -20,3 +20,43 @@ Content-Type: application/json
     "contratos": 1,
     "fecha_apertura": "2026-10-09"
 }
+
+
+@api = http://localhost:3020/api/v1
+
+### 1. Crear posición (necesitamos el _id que devuelva)
+POST {{api}}/estrategias/ratio-spread
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "variante": "BACKSPREAD",
+  "tipo": "CALL",
+  "k1": 150,
+  "k2": 160,
+  "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+}
+
+### Actualizar pata 1 (Venta)
+PUT http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/piernas/6ad53a36433ea927ff6aa0f8
+Content-Type: application/json
+
+{
+  "simbolo_occ": "AAPL261218C00150000"
+}
+
+### Actualizar pata 2 (Compra)
+PUT http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/piernas/6ad53a36433ea927ff6aa0f9
+Content-Type: application/json
+
+{
+  "simbolo_occ": "AAPL261218C00160000"
+}
+
+
+### 3. Ejecutar orden en Alpaca
+POST http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/ejecutar
+
+
+### 4. Consultar seguimiento
+GET http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/seguimiento

@@ -1,5 +1,6 @@
 import * as PosicionesServices from '../services/ratioSpreadPosiciones.service.js';
 import { OK } from '../../../middlewares/resp.handler.js';
+import * as EjecucionService from '../services/ejecucion.service.js';
 
 //GET - listar posiciones (?ticker=&variante=&estado=)
 export const listar = async (req, res, next) => {
@@ -99,4 +100,21 @@ export const eliminarPierna = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+
+// POST /:id/ejecutar
+export const ejecutar = async (req, res, next) => {
+    try {
+        const resultado = await EjecucionService.ejecutar(req.params.id);
+        res.status(200).json(OK('Orden enviada al broker.', resultado));
+    } catch (error) { next(error); }
+};
+
+// GET /:id/seguimiento
+export const seguimiento = async (req, res, next) => {
+    try {
+        const resultado = await EjecucionService.seguimiento(req.params.id);
+        res.status(200).json(OK('Seguimiento obtenido.', resultado));
+    } catch (error) { next(error); }
 };
