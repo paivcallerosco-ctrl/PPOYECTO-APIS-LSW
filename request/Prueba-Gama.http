@@ -1,0 +1,28 @@
+@api = http://localhost:3020/api/v1
+
+### 1. Analizar Gamma Scalping (Comprar 1 Call ATM)
+POST {{api}}/estrategias/gamma-scalping/analizar
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_opcion": "CALL",
+  "strike": 150,
+  "fecha_vencimiento": "2026-12-18",
+  "cantidad_contratos": 1,
+  "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+}
+
+### 2. Guardar la posición
+POST {{api}}/estrategias/gamma-scalping
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_opcion": "CALL",
+  "strike": 150,
+  "fecha_vencimiento": "2026-12-18",
+  "cantidad_contratos": 1,
+  "accion_inicial": "COMPRA",
+  "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+}
