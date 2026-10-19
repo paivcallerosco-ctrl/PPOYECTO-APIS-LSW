@@ -35,29 +35,27 @@ import preseleccionRoutes from './preseleccion.routes.js';
 // Fase 6 — Ejecución y coberturas
 import coberturasRoutes from './coberturas.routes.js';
 
-// Fase 8 — Sistema y Docs
+// Fase 7 — The Wheel
+import wheelRoutes from './wheel.routes.js';
+
+// Fase 8 — Documentación y Sistema
 import systemRoutes from './system.routes.js';
-
-// NUEVO: Importamos las rutas de Gamma Scalping
-import gammaScalpingRoutes from './gammaScalping.routes.js';
-
 
 const routerAPI = (app) => {
   const router = Router();
   const api = config.API_URL;
   app.use(api, router);
 
-  // 1. Salud del servicio
+  // 1. Salud del servicio y Sistema
   router.use('/health', healthRoutes);
+  router.use('/sp', systemRoutes);
 
   // 2. Rutas Core (MongoDB y Supabase)
   router.use("/cadenas-opciones", cadenaOpcionesRoutes);
   router.use("/posiciones", posicionRoutes);
   
-  // NUEVO: Montamos Gamma Scalping ANTES de /estrategias (igual que el ratio-spread)
-  router.use('/estrategias/gamma-scalping', gammaScalpingRoutes);
-  
-  // Las rutas de estrategias van ANTES de /estrategias (si no, Express toma el nombre como un :id)
+  // OJO: Las rutas de cada estrategia van ANTES de /estrategias
+  router.use('/estrategias/wheel', wheelRoutes);
   router.use('/estrategias/ratio-spread', ratioSpreadRoutes);
   router.use('/estrategias', estrategiaRoutes);
   
@@ -82,11 +80,8 @@ const routerAPI = (app) => {
   router.use('/recommend-option-symbol', recommendSymbolRoutes);
   router.use('/analisis/preseleccion', preseleccionRoutes);
 
-  // 6. Fase 6 — Coberturas (Monta /protective-put y /collar-spread en la raíz)
+  // 6. Fase 6 — Coberturas
   router.use('/', coberturasRoutes); 
-
-  // 7. Fase 8 — Sistema y Docs
-  router.use('/sp', systemRoutes);
 
   // Return Router
   return router;

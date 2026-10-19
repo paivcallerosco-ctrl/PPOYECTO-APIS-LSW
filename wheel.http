@@ -1,0 +1,79 @@
+@api = http://localhost:3020/api/v1
+
+##############################################################################
+# THE WHEEL - CICLO COMPLETO
+##############################################################################
+
+### 1. Analizar un Cash-Secured Put (CSP)
+# Esto es solo cálculo, no guarda en la base de datos.
+POST {{api}}/estrategias/wheel/analizar
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_operacion": "CASH_SECURED_PUT",
+  "strike": 150,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 3.50,
+  "contratos": 1,
+  "precio_subyacente": 155,
+  "volatilidad": 0.25
+}
+
+### 2. Guardar el CSP en MongoDB (Paso 1 del ciclo)
+# COPIA EL ID QUE TE DEVUELVA ESTA RESPUESTA.
+POST {{api}}/estrategias/wheel
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_operacion": "CASH_SECURED_PUT",
+  "strike": 150,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 3.50,
+  "contratos": 1,
+  "fecha_apertura": "2026-10-18"
+}
+###6ad5b50aedc0061a0687022e
+### 3. Simular asignación (Paso 2 del ciclo: CSP -> Acciones)
+# PEGA EL ID DEL PASO 2 AQUÍ ABAJO. (Recuerda que es un método PUT, no GET).
+PUT {{api}}/estrategias/wheel/6ad5b50aedc0061a0687022e/avanzar
+
+### 4. Analizar un Covered Call (CC)
+# Simulamos que ya tienes las 100 acciones y quieres vender un Call.
+POST {{api}}/estrategias/wheel/analizar
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_operacion": "COVERED_CALL",
+  "strike": 160,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 2.00,
+  "contratos": 1,
+  "precio_subyacente": 155,
+  "volatilidad": 0.25
+}
+
+### 5. Guardar el Covered Call en MongoDB (Paso 3 del ciclo)
+# COPIA EL ID QUE TE DEVUELVA ESTA RESPUESTA.
+POST {{api}}/estrategias/wheel
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_operacion": "COVERED_CALL",
+  "strike": 160,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 2.00,
+  "contratos": 1,
+  "fecha_apertura": "2026-10-19"
+}
+###6ad5b55aedc0061a06870230
+### 6. Simular que te compran las acciones (Paso 4 del ciclo: Cierre del CC)
+# PEGA EL ID DEL PASO 5 AQUÍ ABAJO. (Ojo: NO uses el ID de las Acciones, usa el del Covered Call que acabas de crear).
+PUT {{api}}/estrategias/wheel/6ad5b55aedc0061a06870230/avanzar
+
+### 7. Ver el historial completo
+# Aquí verás todos los registros: el Put asignado, las Acciones, el Covered Call cerrado, etc.
+GET {{api}}/estrategias/wheel
