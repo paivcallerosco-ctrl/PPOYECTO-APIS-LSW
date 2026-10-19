@@ -1,0 +1,62 @@
+import mongoose from 'mongoose';
+
+const numero = { type: Number };
+const griegasSchema = {
+    delta: numero,
+    gamma: numero,
+    theta: numero,
+    vega : numero,
+    rho  : numero,
+};
+
+const piernaSchema = new mongoose.Schema({
+    accion           : { type: String, enum: ['COMPRA', 'VENTA'], required: true },
+    tipo             : { type: String, enum: ['CALL'], required: true }, // PMCC solo usa CALLs
+    strike           : { type: Number, required: true, min: 0 },
+    cantidad         : { type: Number, required: true, min: 1 },
+    fecha_vencimiento: { type: Date },
+    prima            : { type: Number, min: 0 },
+    prima_origen     : { type: String, enum: ['MERCADO', 'MODELO'], default: 'MODELO' },
+    simbolo_occ      : { type: String, uppercase: true, trim: true },
+    griegas          : griegasSchema,
+});
+
+const pmccSchema = new mongoose.Schema(
+    {
+        ticker: { type: String, required: true, uppercase: true, trim: true },
+        estado: {
+            type: String,
+            enum: ['BORRADOR', 'ENVIADA', 'ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA'],
+            default: 'BORRADOR',
+        },
+        mercado: {
+            precio_subyacente: { type: Number, required: true, min: 0 },
+            T_leaps: { type: Number, required: true, min: 0 },
+            T_short: { type: Number, required: true, min: 0 },
+            tasa_libre_riesgo: { type: Number, required: true },
+            volatilidad: { type: Number, required: true, min: 0 },
+            dividendos: { type: Number, default: 0 },
+        },
+        piernas: [piernaSchema],
+        analisis: {
+            costo_neto: numero,
+            max_ganancia: numero,
+            max_perdida: numero,
+            breakevens: [Number],
+            griegas_netas: griegasSchema,
+        },
+        broker: {
+            nombre: { type: String, default: 'ALPACA' },
+            orden_id: String,
+            estado_orden: String,
+            precio_ejecucion: numero,
+            enviada_en: Date,
+        },
+        estrategia_id: { type: String },
+        cadena_id: { type: mongoose.Schema.Types.ObjectId, ref: 'cadenas_opciones' },
+        usuario_id: { type: String },
+    },
+    { timestamps: true, versionKey: false }
+);
+
+export default mongoose.model('pmccs', pmccSchema, 'pmccs');

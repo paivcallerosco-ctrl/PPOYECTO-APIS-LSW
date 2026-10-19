@@ -1,0 +1,22 @@
+import { OK } from '../../../middlewares/resp.handler.js';
+import * as PMCCService from '../services/pmcc.service.js';
+
+export const analizar = (req, res, next) => {
+    try { res.status(200).json(OK('Análisis PMCC', PMCCService.analizar(req.body))); }
+    catch (error) { next(error); }
+};
+
+export const crear = async (req, res, next) => {
+    try { res.status(201).json(OK('PMCC creada', await PMCCService.crear(req.body))); }
+    catch (error) { next(error); }
+};
+
+export const ejecutar = async (req, res, next) => {
+    try { res.status(200).json(OK('Orden enviada', await PMCCService.ejecutar(req.params.id))); }
+    catch (error) { next(error); }
+};
+
+export const seguimiento = async (req, res, next) => {
+    try { res.status(200).json(OK('Seguimiento', await PMCCService.seguimiento(req.params.id))); }
+    catch (error) { next(error); }
+};
