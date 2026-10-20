@@ -50,7 +50,7 @@ Content-Type: application/json
 }
 
 ### 3. Ejecutar (reemplaza el ID con el devuelto en el paso 2)
-POST {{api}}/estrategias/pmcc/6ad6cc0b1970762a6fd4da11/ejecutar
+POST {{api}}/estrategias/pmcc/6ad6d3dfff3242ef8d2cb362/ejecutar
 
 ### 4. Seguimiento
-GET {{api}}/estrategias/pmcc/6ad6cc0b1970762a6fd4da11/seguimiento
+GET {{api}}/estrategias/pmcc/6ad6d3dfff3242ef8d2cb362/seguimiento

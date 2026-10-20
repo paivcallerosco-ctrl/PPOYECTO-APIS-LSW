@@ -3,6 +3,7 @@ import PMCC from '../models/pmcc.js';
 import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from './referencias.service.js';
 import { getBroker } from './brokers/index.js';
+import { precioBS, griegas } from '../quant/valuar.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 
@@ -13,32 +14,11 @@ const cargar = async (id) => {
     return doc;
 };
 
-/* ---------- Black-Scholes (CALL) ---------- */
-const pdf = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
-const cdf = (x) => {
-    const t = 1 / (1 + 0.2316419 * Math.abs(x));
-    const p = pdf(x) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-    return x > 0 ? 1 - p : p;
-};
-const bsCall = (S, K, T, r, v) => {
-    if (T <= 0) return Math.max(S - K, 0);
-    const sq = Math.sqrt(T);
-    const d1 = (Math.log(S / K) + (r + v * v / 2) * T) / (v * sq);
-    return S * cdf(d1) - K * Math.exp(-r * T) * cdf(d1 - v * sq);
-};
-// theta por día, vega y rho por 1 punto porcentual
-const griegasCall = (S, K, T, r, v) => {
-    const sq = Math.sqrt(T);
-    const d1 = (Math.log(S / K) + (r + v * v / 2) * T) / (v * sq);
-    const d2 = d1 - v * sq;
-    return {
-        delta: cdf(d1),
-        gamma: pdf(d1) / (S * v * sq),
-        theta: (-(S * pdf(d1) * v) / (2 * sq) - r * K * Math.exp(-r * T) * cdf(d2)) / 365,
-        vega: (S * pdf(d1) * sq) / 100,
-        rho: (K * T * Math.exp(-r * T) * cdf(d2)) / 100,
-    };
-};
+/* ---------- Valuación (motor F0: quant/valuar.js) ---------- */
+const bsCall = (S, K, T, r, v, q = 0) =>
+    T <= 0 ? Math.max(S - K, 0) : precioBS('CALL', S, K, T, r, v, q);
+const griegasCall = (S, K, T, r, v, q = 0) => griegas('CALL', S, K, T, r, v, q);
+
 const r4 = (x) => Number(x.toFixed(4));
 const r2 = (x) => Number(x.toFixed(2));
 const redondearObj = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Number(v.toFixed(6))]));
@@ -64,9 +44,9 @@ const resolverVencimiento = (fecha, T) => {
 };
 
 /* ---------- P/L al vencimiento de la pata corta, con la LEAPS aún viva ---------- */
-const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, debito }) => {
+const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito }) => {
     const Tr = Tleaps - Tshort;
-    const pl = (S) => bsCall(S, kLeaps, Tr, r, vol) - Math.max(S - kShort, 0) - debito;
+    const pl = (S) => bsCall(S, kLeaps, Tr, r, vol, q) - Math.max(S - kShort, 0) - debito;
 
     let maxG = -Infinity, precioMaxG = 0, breakeven = null, prev = null;
     for (let S = S0 * 0.5; S <= S0 * 1.5; S += 0.25) {
@@ -94,6 +74,7 @@ export const analizar = (body) => {
     const S0 = Number(body.precio_subyacente);
     const r = Number(body.tasa_libre_riesgo ?? 0.05);
     const vol = Number(body.volatilidad ?? 0.30);
+    const q = Number(body.dividendos ?? 0);
     const kLeaps = Number(body.k_leaps);
     const kShort = Number(body.k_short);
     if (!(S0 > 0)) throw boom.badRequest('precio_subyacente debe ser mayor que 0.');
@@ -103,7 +84,7 @@ export const analizar = (body) => {
     if (!(vS.T > 0)) throw boom.badRequest('El vencimiento de la pata corta ya pasó o T_short es inválido.');
     if (!(vL.T > vS.T)) throw boom.badRequest('La LEAPS debe vencer después de la pata corta.');
 
-    // NUEVO: validación de strikes
+    // Validación de strikes
     if (!Number.isFinite(kLeaps) || !Number.isFinite(kShort)) {
         throw boom.badRequest('k_leaps y k_short deben ser números.');
     }
@@ -112,7 +93,7 @@ export const analizar = (body) => {
     }
 
     const armarPierna = (accion, strike, v, primaMercado) => {
-        const modelo = bsCall(S0, strike, v.T, r, vol);
+        const modelo = bsCall(S0, strike, v.T, r, vol, q);
         const hayMercado = primaMercado !== undefined && primaMercado !== null;
         return {
             accion, tipo: 'CALL', strike, cantidad: 1,
@@ -122,7 +103,7 @@ export const analizar = (body) => {
             prima: r4(hayMercado ? Number(primaMercado) : modelo),
             prima_origen: hayMercado ? 'MERCADO' : 'MODELO',
             prima_modelo: r4(modelo),
-            griegas: redondearObj(griegasCall(S0, strike, v.T, r, vol)),
+            griegas: redondearObj(griegasCall(S0, strike, v.T, r, vol, q)),
         };
     };
 
@@ -133,7 +114,7 @@ export const analizar = (body) => {
 
     const debito = piernas[0].prima - piernas[1].prima;
 
-    // NUEVO: regla de CLAUDE.md (el ancho debe superar el débito)
+    // Regla de CLAUDE.md: el ancho debe superar el débito
     const ancho = kShort - kLeaps;
     if (ancho <= debito) {
         throw boom.badData(
@@ -141,9 +122,8 @@ export const analizar = (body) => {
         );
     }
 
-    const analisis = analisisPMCC({ S0, kLeaps, kShort, Tleaps: vL.T, Tshort: vS.T, r, vol, debito });
+    const analisis = analisisPMCC({ S0, kLeaps, kShort, Tleaps: vL.T, Tshort: vS.T, r, vol, q, debito });
 
-    // NUEVO: ancho y margen en la respuesta
     analisis.ancho_strikes = r2(ancho);
     analisis.margen_ancho_debito = r2(ancho - debito);
 
@@ -184,6 +164,7 @@ export const crear = async (body) => {
             T_short: a.piernas[1].T,
             tasa_libre_riesgo: body.tasa_libre_riesgo ?? 0.05,
             volatilidad: body.volatilidad ?? 0.30,
+            dividendos: body.dividendos ?? 0,
         },
         piernas: a.piernas.map((p) => ({
             ...p,
@@ -214,13 +195,15 @@ export const ejecutar = async (id) => {
             position_intent: p.accion === 'COMPRA' ? 'buy_to_open' : 'sell_to_open',
         };
     });
- const primaCompra = doc.piernas.find((p) => p.accion === 'COMPRA')?.prima;
+
+    const primaCompra = doc.piernas.find((p) => p.accion === 'COMPRA')?.prima;
     const primaVenta = doc.piernas.find((p) => p.accion === 'VENTA')?.prima;
     const debito = Number(primaCompra) - Number(primaVenta);
     if (!Number.isFinite(debito) || debito <= 0) {
         throw boom.badRequest('No se pudo calcular el débito neto de la posición.');
     }
-        const ordenPayload = {
+
+    const ordenPayload = {
         order_class: 'mleg',
         qty: '1',
         type: 'limit',
@@ -229,22 +212,18 @@ export const ejecutar = async (id) => {
         legs,
     };
 
-    try {
-        const broker = getBroker('alpaca');
-        const respuesta = await broker.enviarOrden(ordenPayload);
+    const broker = getBroker('alpaca');
+    const respuesta = await broker.enviarOrden(ordenPayload);
 
-        doc.estado = 'ENVIADA';
-        doc.broker = {
-            nombre: 'ALPACA',
-            orden_id: respuesta.id,
-            estado_orden: respuesta.status,
-            enviada_en: new Date(),
-        };
-        await doc.save();
-        return { estado: doc.estado, orden_id: respuesta.id };
-    } catch (error) {
-        throw error; // El error (ej. mercado cerrado) se maneja en el controlador
-    }
+    doc.estado = 'ENVIADA';
+    doc.broker = {
+        nombre: 'ALPACA',
+        orden_id: respuesta.id,
+        estado_orden: respuesta.status,
+        enviada_en: new Date(),
+    };
+    await doc.save();
+    return { estado: doc.estado, orden_id: respuesta.id };
 };
 
 // 4. Seguimiento
