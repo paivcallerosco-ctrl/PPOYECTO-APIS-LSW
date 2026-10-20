@@ -62,6 +62,51 @@ router.post('/analizar', PMCCController.analizar);
 
 /**
  * @openapi
+ * /estrategias/pmcc/optimizar:
+ *   post:
+ *     tags: [PMCC]
+ *     summary: Busca las mejores PMCC con la cadena real de Alpaca
+ *     description: >
+ *       Toma los calls de los dos vencimientos, elige candidatos LEAPS (delta 0.70 a 0.95, dentro del dinero)
+ *       y cortos (delta 0.15 a 0.40, fuera del dinero), analiza cada combinación con el mismo motor de
+ *       /analizar, descarta las que no cumplen ancho > débito y ordena el resto por puntaje (0 a 100):
+ *       35% rendimiento mensual, 25% retorno máximo, 20% colchón de la regla, 10% breakeven, 10% liquidez.
+ *       Cada resultado trae body_para_guardar, listo para POST /estrategias/pmcc.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [ticker, venc_short, venc_leaps]
+ *             properties:
+ *               ticker:            { type: string, example: AAPL }
+ *               venc_short:        { type: string, format: date, example: "2026-11-20" }
+ *               venc_leaps:        { type: string, format: date, example: "2027-12-17" }
+ *               top:               { type: integer, example: 5, description: Cuántas regresar (1 a 20) }
+ *               precio_subyacente: { type: number, description: Si se omite se pide a Alpaca }
+ *               tasa_libre_riesgo: { type: number, example: 0.05 }
+ *               filtros:           { type: object, description: Cambia los rangos de delta o spread_max }
+ *               contratos_short:   { type: array, items: { type: object }, description: Solo para probar sin mercado (strike, bid, ask, delta, iv) }
+ *               contratos_leaps:   { type: array, items: { type: object }, description: Solo para probar sin mercado }
+ *     responses:
+ *       200:
+ *         description: Lista "mejores" ordenada por puntaje, con métricas y body_para_guardar
+ *       400:
+ *         description: Faltan datos o fechas inválidas
+ *         content:
+ *           application/json:
+ *             schema: { : '#/components/schemas/PMCCError' }
+ *       422:
+ *         description: No hay candidatos con precio (mercado cerrado) o ninguna combinación cumple la regla
+ *         content:
+ *           application/json:
+ *             schema: { : '#/components/schemas/PMCCError' }
+ */
+router.post('/optimizar', PMCCController.optimizar);
+
+/**
+ * @openapi
  * /estrategias/pmcc:
  *   post:
  *     tags: [PMCC]

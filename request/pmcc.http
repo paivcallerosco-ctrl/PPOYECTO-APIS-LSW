@@ -54,3 +54,14 @@ POST {{api}}/estrategias/pmcc/6ad6d3dfff3242ef8d2cb362/ejecutar
 
 ### 4. Seguimiento
 GET {{api}}/estrategias/pmcc/6ad6d3dfff3242ef8d2cb362/seguimiento
+
+### 5. Optimizar: las 5 mejores PMCC con la cadena real de Alpaca (correr en horario de mercado)
+POST {{api}}/estrategias/pmcc/optimizar
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "venc_short": "2026-11-20",
+  "venc_leaps": "2027-12-17",
+  "top": 5
+}

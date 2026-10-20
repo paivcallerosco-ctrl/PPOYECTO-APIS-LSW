@@ -1,5 +1,6 @@
 import { OK } from '../../../middlewares/resp.handler.js';
 import * as PMCCService from '../services/pmcc.service.js';
+import { optimizar as optimizarPMCC } from '../services/pmccOptimizar.service.js';
 
 export const analizar = (req, res, next) => {
     try { res.status(200).json(OK('Análisis PMCC', PMCCService.analizar(req.body))); }
@@ -18,5 +19,10 @@ export const ejecutar = async (req, res, next) => {
 
 export const seguimiento = async (req, res, next) => {
     try { res.status(200).json(OK('Seguimiento', await PMCCService.seguimiento(req.params.id))); }
+    catch (error) { next(error); }
+};
+
+export const optimizar = async (req, res, next) => {
+    try { res.status(200).json(OK('Mejores PMCC encontradas', await optimizarPMCC(req.body))); }
     catch (error) { next(error); }
 };

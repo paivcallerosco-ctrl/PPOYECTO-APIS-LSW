@@ -1,0 +1,104 @@
+{
+  "info": {
+    "name": "PMCC - Equipo 2 Balines",
+    "description": "Poor Man's Covered Call con LEAPS. Guía completa en docs/guia-pmcc-postman.md. Las llaves de Alpaca se escriben solo en 'Current value' de las variables; nunca las exportes ni las subas al repositorio.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "api", "value": "http://localhost:3020/api/v1" },
+    { "key": "pmcc_id", "value": "" },
+    { "key": "alpaca_url", "value": "https://paper-api.alpaca.markets" },
+    { "key": "alpaca_key_id", "value": "" },
+    { "key": "alpaca_secret_key", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Salud de la API",
+      "request": { "method": "GET", "url": "{{api}}/health" }
+    },
+    {
+      "name": "1. Cuenta de Alpaca (a través de nuestra API)",
+      "request": { "method": "GET", "url": "{{api}}/account" }
+    },
+    {
+      "name": "2. Cadena de opciones AAPL (para elegir strikes reales)",
+      "request": {
+        "method": "GET",
+        "url": "{{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-11-20&tipo=CALL"
+      }
+    },
+    {
+      "name": "3. Analizar PMCC (no guarda nada)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{api}}/estrategias/pmcc/analizar",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"ticker\": \"AAPL\",\n  \"precio_subyacente\": 343.39,\n  \"k_leaps\": 260,\n  \"k_short\": 370,\n  \"fecha_leaps\": \"2027-12-17\",\n  \"fecha_short\": \"2026-11-20\",\n  \"volatilidad\": 0.27\n}"
+        }
+      }
+    },
+    {
+      "name": "4. Guardar PMCC en BORRADOR",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json();",
+              "if (r.success && r.data && r.data._id) {",
+              "  pm.collectionVariables.set('pmcc_id', r.data._id);",
+              "  console.log('pmcc_id guardado:', r.data._id);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{api}}/estrategias/pmcc",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"ticker\": \"AAPL\",\n  \"precio_subyacente\": 343.39,\n  \"k_leaps\": 260,\n  \"k_short\": 370,\n  \"fecha_leaps\": \"2027-12-17\",\n  \"fecha_short\": \"2026-11-20\",\n  \"volatilidad\": 0.27\n}"
+        }
+      }
+    },
+    {
+      "name": "5. Ejecutar en Alpaca paper (envía la orden)",
+      "request": { "method": "POST", "url": "{{api}}/estrategias/pmcc/{{pmcc_id}}/ejecutar" }
+    },
+    {
+      "name": "6. Seguimiento de la orden",
+      "request": { "method": "GET", "url": "{{api}}/estrategias/pmcc/{{pmcc_id}}/seguimiento" }
+    },
+    {
+      "name": "7. Órdenes recientes (a través de nuestra API)",
+      "request": { "method": "GET", "url": "{{api}}/orders?status=all&limit=10" }
+    },
+    {
+      "name": "Extra: cuenta directo en Alpaca (sin nuestra API)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "APCA-API-KEY-ID", "value": "{{alpaca_key_id}}" },
+          { "key": "APCA-API-SECRET-KEY", "value": "{{alpaca_secret_key}}" }
+        ],
+        "url": "{{alpaca_url}}/v2/account"
+      }
+    },
+    {
+      "name": "Extra: posiciones directo en Alpaca",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "APCA-API-KEY-ID", "value": "{{alpaca_key_id}}" },
+          { "key": "APCA-API-SECRET-KEY", "value": "{{alpaca_secret_key}}" }
+        ],
+        "url": "{{alpaca_url}}/v2/positions"
+      }
+    }
+  ]
+}
