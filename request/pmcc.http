@@ -1,7 +1,23 @@
 @api = http://localhost:3020/api/v1
 
-### 1. Analizar PMCC
-# Compramos LEAPS de AAPL Strike 280 (vence 2027-12-17) y vendemos CALL de 360 (vence 2026-11-20).
+### 1. Analizar PMCC (válido: ancho 140 > débito 136.98)
+# Compramos LEAPS de AAPL Strike 220 (vence 2027-12-17) y vendemos CALL de 360 (vence 2026-11-20).
+POST {{api}}/estrategias/pmcc/analizar
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "precio_subyacente": 343.39,
+  "k_leaps": 220,
+  "k_short": 360,
+  "fecha_leaps": "2027-12-17",
+  "fecha_short": "2026-11-20",
+  "prima_leaps": 142.00,
+  "prima_short": 5.02,
+  "volatilidad": 0.27
+}
+
+### 1b. Caso inválido (debe responder 422: ancho 80 < débito 84.82)
 POST {{api}}/estrategias/pmcc/analizar
 Content-Type: application/json
 
@@ -17,24 +33,24 @@ Content-Type: application/json
   "volatilidad": 0.27
 }
 
-### 2. Guardar PMCC (con vencimientos reales)
+### 2. Guardar PMCC
 POST {{api}}/estrategias/pmcc
 Content-Type: application/json
 
 {
   "ticker": "AAPL",
   "precio_subyacente": 343.39,
-  "k_leaps": 280,
+  "k_leaps": 220,
   "k_short": 360,
   "fecha_leaps": "2027-12-17",
   "fecha_short": "2026-11-20",
-  "prima_leaps": 89.84,
+  "prima_leaps": 142.00,
   "prima_short": 5.02,
   "volatilidad": 0.27
 }
 
 ### 3. Ejecutar (reemplaza el ID con el devuelto en el paso 2)
-POST {{api}}/estrategias/pmcc/6ad56abc615b9abbee85bf53/ejecutar
+POST {{api}}/estrategias/pmcc/6ad6cc0b1970762a6fd4da11/ejecutar
 
 ### 4. Seguimiento
-GET {{api}}/estrategias/pmcc/6ad56abc615b9abbee85bf53/seguimiento
+GET {{api}}/estrategias/pmcc/6ad6cc0b1970762a6fd4da11/seguimiento

@@ -103,6 +103,14 @@ export const analizar = (body) => {
     if (!(vS.T > 0)) throw boom.badRequest('El vencimiento de la pata corta ya pasó o T_short es inválido.');
     if (!(vL.T > vS.T)) throw boom.badRequest('La LEAPS debe vencer después de la pata corta.');
 
+    // NUEVO: validación de strikes
+    if (!Number.isFinite(kLeaps) || !Number.isFinite(kShort)) {
+        throw boom.badRequest('k_leaps y k_short deben ser números.');
+    }
+    if (!(kLeaps < kShort)) {
+        throw boom.badRequest('k_leaps debe ser menor que k_short.');
+    }
+
     const armarPierna = (accion, strike, v, primaMercado) => {
         const modelo = bsCall(S0, strike, v.T, r, vol);
         const hayMercado = primaMercado !== undefined && primaMercado !== null;
@@ -124,7 +132,20 @@ export const analizar = (body) => {
     ];
 
     const debito = piernas[0].prima - piernas[1].prima;
+
+    // NUEVO: regla de CLAUDE.md (el ancho debe superar el débito)
+    const ancho = kShort - kLeaps;
+    if (ancho <= debito) {
+        throw boom.badData(
+            `Estructura inválida: el ancho entre strikes (${r2(ancho)}) debe ser mayor al débito neto (${r2(debito)}).`
+        );
+    }
+
     const analisis = analisisPMCC({ S0, kLeaps, kShort, Tleaps: vL.T, Tshort: vS.T, r, vol, debito });
+
+    // NUEVO: ancho y margen en la respuesta
+    analisis.ancho_strikes = r2(ancho);
+    analisis.margen_ancho_debito = r2(ancho - debito);
 
     const gNeta = {};
     for (const k of Object.keys(piernas[0].griegas)) {
@@ -193,11 +214,17 @@ export const ejecutar = async (id) => {
             position_intent: p.accion === 'COMPRA' ? 'buy_to_open' : 'sell_to_open',
         };
     });
-
-    const ordenPayload = {
+ const primaCompra = doc.piernas.find((p) => p.accion === 'COMPRA')?.prima;
+    const primaVenta = doc.piernas.find((p) => p.accion === 'VENTA')?.prima;
+    const debito = Number(primaCompra) - Number(primaVenta);
+    if (!Number.isFinite(debito) || debito <= 0) {
+        throw boom.badRequest('No se pudo calcular el débito neto de la posición.');
+    }
+        const ordenPayload = {
         order_class: 'mleg',
         qty: '1',
-        type: 'market',
+        type: 'limit',
+        limit_price: debito.toFixed(2),
         time_in_force: 'day',
         legs,
     };

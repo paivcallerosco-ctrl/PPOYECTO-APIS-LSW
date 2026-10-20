@@ -15,8 +15,11 @@ const piernaSchema = new mongoose.Schema({
     strike           : { type: Number, required: true, min: 0 },
     cantidad         : { type: Number, required: true, min: 1 },
     fecha_vencimiento: { type: Date },
+    T                : numero,
+    volatilidad      : numero,
     prima            : { type: Number, min: 0 },
     prima_origen     : { type: String, enum: ['MERCADO', 'MODELO'], default: 'MODELO' },
+    prima_modelo     : numero,
     simbolo_occ      : { type: String, uppercase: true, trim: true },
     griegas          : griegasSchema,
 });
@@ -39,11 +42,19 @@ const pmccSchema = new mongoose.Schema(
         },
         piernas: [piernaSchema],
         analisis: {
-            costo_neto: numero,
+            debito_neto: numero,
             max_ganancia: numero,
             max_perdida: numero,
+            precio_max_ganancia: numero,
             breakevens: [Number],
+            ancho_strikes: numero,
+            margen_ancho_debito: numero,
             griegas_netas: griegasSchema,
+            por_contrato: {
+                debito_neto: numero,
+                max_ganancia: numero,
+                max_perdida: numero,
+            },
         },
         broker: {
             nombre: { type: String, default: 'ALPACA' },

@@ -18,6 +18,8 @@ import ivRoutes from './iv.routes.js';
 
 // Motor Multi-pierna
 import ratioSpreadRoutes from './ratioSpread.routes.js';
+import pmccRoutes from './pmcc.routes.js'; 
+import gammaScalpingRoutes from './gammaScalping.routes.js';
 import metricsRoutes from './metrics.routes.js';
 import payoffMatrixRoutes from './payoffMatrix.routes.js';
 import legsRoutes from './legs.routes.js';
@@ -57,6 +59,8 @@ const routerAPI = (app) => {
   // OJO: Las rutas de cada estrategia van ANTES de /estrategias
   router.use('/estrategias/wheel', wheelRoutes);
   router.use('/estrategias/ratio-spread', ratioSpreadRoutes);
+  router.use('/estrategias/pmcc', pmccRoutes);    
+  router.use('/estrategias/gamma-scalping', gammaScalpingRoutes);
   router.use('/estrategias', estrategiaRoutes);
   
   router.use('/usuarios', usuariosRoutes);
