@@ -23,6 +23,10 @@ const posicionSchema = new mongoose.Schema(
         fecha_cierre  : { type: Date },
 
         // De qué cadena de opciones salió el contrato elegido
+                // Fase 7: Atributos del ciclo de The Wheel
+        ciclo_id: { type: String, index: true }, // Une el Put, las Acciones y el Call
+        primas_totales: { type: Number, default: 0 }, // Lo que llevas ganado en el ciclo
+        costo_base_ajustado: { type: Number }, // Para las acciones: strike - prima
         cadena_id: { type: mongoose.Schema.Types.ObjectId, ref: 'cadenas_opciones' },
     },
     { timestamps: true, versionKey: false }

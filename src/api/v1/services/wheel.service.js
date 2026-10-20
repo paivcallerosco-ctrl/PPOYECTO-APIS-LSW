@@ -12,151 +12,161 @@ const calcularT = (fecha) => {
     return (d.getTime() - Date.now()) / MS_POR_ANIO;
 };
 
-// Analiza matemáticamente una pata de The Wheel (CSP o CC)
+// 1. ANÁLISIS (Ajustado con costo base real)
 export const analizar = (body) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, precio_subyacente, volatilidad } = body;
 
-    if (!['CASH_SECURED_PUT', 'COVERED_CALL'].includes(tipo_operacion)) {
-        throw boom.badRequest('tipo_operacion debe ser CASH_SECURED_PUT o COVERED_CALL.');
-    }
-
+    if (!['CASH_SECURED_PUT', 'COVERED_CALL'].includes(tipo_operacion)) throw boom.badRequest('tipo_operacion inválido.');
     const T = calcularT(fecha_vencimiento);
     if (!(T > 0)) throw boom.badRequest('El vencimiento debe ser futuro.');
 
     const S = Number(precio_subyacente);
-    if (!(S > 0)) throw boom.badRequest('precio_subyacente es obligatorio y debe ser > 0.');
-
     const prima = Number(prima_cobrada);
-    if (!(prima >= 0)) throw boom.badRequest('prima_cobrada debe ser >= 0.');
-
     const cant = Number(contratos) || 1;
-    const r = 0.05; // Tasa de referencia
     const sigma = Number(volatilidad) || 0.30;
 
-    // Griegas teóricas usando el motor F0
     const tipoOpcion = tipo_operacion === 'CASH_SECURED_PUT' ? 'PUT' : 'CALL';
-    const g = griegas(tipoOpcion, S, strike, T, r, sigma, 0);
-    const precioTeorico = precioBS(tipoOpcion, S, strike, T, r, sigma, 0);
+    const g = griegas(tipoOpcion, S, strike, T, 0.05, sigma, 0);
+    
+    let capital_asegurado = tipo_operacion === 'CASH_SECURED_PUT' ? strike * 100 * cant : S * 100 * cant;
+    let rendimientoPeriodo = (prima * 100 * cant) / capital_asegurado;
+    let rendimiento_anualizado = rendimientoPeriodo * (365 / (T * 365));
 
-    let capital_asegurado = 0;
-    let rendimiento_anualizado = 0;
-
-    if (tipo_operacion === 'CASH_SECURED_PUT') {
-        // En un CSP, el capital asegurado es el Strike x 100 x Contratos
-        capital_asegurado = strike * 100 * cant;
-        const rendimientoPeriodo = (prima * 100 * cant) / capital_asegurado;
-        rendimiento_anualizado = rendimientoPeriodo * (365 / (T * 365)); // Anualizado
-    } else {
-        // En un Covered Call, el capital es el precio de la acción
-        capital_asegurado = S * 100 * cant;
-        const rendimientoPeriodo = (prima * 100 * cant) / capital_asegurado;
-        rendimiento_anualizado = rendimientoPeriodo * (365 / (T * 365));
-    }
+    // El punto de equilibrio real (Costo base ajustado)
+    const punto_equilibrio = tipo_operacion === 'CASH_SECURED_PUT' ? strike - prima : S - prima;
 
     return {
-        ticker,
-        tipo_operacion,
-        strike,
-        fecha_vencimiento,
-        precio_subyacente: S,
-        T: Number(T.toFixed(6)),
-        prima_cobrada: prima,
-        contratos: cant,
+        ticker, tipo_operacion, strike, fecha_vencimiento, precio_subyacente: S, T: Number(T.toFixed(6)),
         analisis: {
-            precio_teorico_bs: Number(precioTeorico.toFixed(4)),
-            griegas: {
-                delta: Number(g.delta.toFixed(4)),
-                gamma: Number(g.gamma.toFixed(4)),
-                theta: Number(g.theta.toFixed(4)),
-                vega: Number(g.vega.toFixed(4)),
-            },
+            griegas: { delta: Number(g.delta.toFixed(4)), theta: Number(g.theta.toFixed(4)) },
             capital_asegurado: Number(capital_asegurado.toFixed(2)),
             ingreso_prima_total: Number((prima * 100 * cant).toFixed(2)),
-            rendimiento_anualizado: Number((rendimiento_anualizado * 100).toFixed(2)), // En porcentaje
-            probabilidad_asignacion: Number((Math.abs(g.delta) * 100).toFixed(2)), // Delta es aprox prob.
-            punto_equilibrio: tipo_operacion === 'CASH_SECURED_PUT' ? Number((strike - prima).toFixed(2)) : Number((S - prima).toFixed(2)),
+            rendimiento_anualizado: Number((rendimiento_anualizado * 100).toFixed(2)),
+            probabilidad_asignacion: Number((Math.abs(g.delta) * 100).toFixed(2)),
+            punto_equilibrio: Number(punto_equilibrio.toFixed(2)),
         }
     };
 };
 
-// Crear una posición de The Wheel
+// 2. CREAR (Genera el ciclo_id o usa el que venga en el body)
 export const crear = async (body) => {
-    const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura } = body;
-
-    // Validaciones básicas antes de mandar a Mongoose
-    if (!['CASH_SECURED_PUT', 'COVERED_CALL'].includes(tipo_operacion)) {
-        throw boom.badRequest('tipo_operacion inválido.');
-    }
+    const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura, ciclo_id } = body;
+    
+    // Si no viene ciclo_id, generamos uno nuevo (ej. para el primer Put)
+    const finalCicloId = ciclo_id || new mongoose.Types.ObjectId().toString();
+    
+    // Calculamos el costo base ajustado
+    const costo_base = tipo_operacion === 'CASH_SECURED_PUT' ? strike - prima_cobrada : null;
 
     const doc = new Posicion({
-        ticker,
-        tipo_operacion,
-        strike,
-        fecha_vencimiento,
-        prima_cobrada,
-        contratos,
-        fecha_apertura,
-        estado: 'ABIERTA',
+        ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura,
+        estado: 'ABIERTA', 
+        ciclo_id: finalCicloId,
+        costo_base_ajustado: costo_base,
+        primas_totales: prima_cobrada * 100 * contratos
     });
 
+    try { return await doc.save(); } 
+    catch (error) { throw boom.badRequest(error.message); }
+};
+
+// 3. AVANZAR (Con transacciones y salidas completas)
+export const avanzar = async (id, body) => {
+    validarObjectId(id);
+    const { accion } = body; // 'ASIGNAR', 'EXPIRAR', 'EJERCER'
+    
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
     try {
-        return await doc.save();
+        const doc = await Posicion.findById(id).session(session);
+        if (!doc) throw boom.notFound('Posición no encontrada.');
+        if (doc.estado !== 'ABIERTA') throw boom.badRequest('La posición ya está cerrada.');
+
+        // Salida 1: EXPIRAR (El Put no se ejerció, nos quedamos con la prima)
+        if (accion === 'EXPIRAR') {
+            doc.estado = 'EXPIRADA';
+            await doc.save({ session });
+            await session.commitTransaction();
+            return { mensaje: 'Posición expirada. Prima asegurada.', posicion: doc };
+        }
+
+        // Salida 2: ASIGNAR (El Put se convierte en Acciones)
+        if (accion === 'ASIGNAR' && doc.tipo_operacion === 'CASH_SECURED_PUT') {
+            doc.estado = 'ASIGNADA';
+            await doc.save({ session });
+
+            const acciones = new Posicion({
+                ticker: doc.ticker, tipo_operacion: 'ACCIONES', contratos: doc.contratos,
+                precio_entrada: doc.costo_base_ajustado, // Costo ajustado
+                fecha_apertura: new Date(), estado: 'ABIERTA',
+                ciclo_id: doc.ciclo_id, primas_totales: doc.primas_totales
+            });
+            await acciones.save({ session });
+            await session.commitTransaction();
+            return { mensaje: 'Put asignado. Acciones creadas con costo ajustado.', nueva_posicion: acciones };
+        }
+
+        // Salida 3: EJERCER (El Call se lleva las acciones)
+        if (accion === 'EJERCER' && doc.tipo_operacion === 'COVERED_CALL') {
+            // Buscamos las acciones de este mismo ciclo para cerrarlas
+            const acciones = await Posicion.findOne({ ciclo_id: doc.ciclo_id, tipo_operacion: 'ACCIONES', estado: 'ABIERTA' }).session(session);
+            
+            if (!acciones) throw boom.badRequest('No se encontraron acciones abiertas para este ciclo.');
+            if (doc.strike < acciones.precio_entrada) throw boom.badRequest('El strike del Call debe ser mayor o igual al costo base.');
+
+            doc.estado = 'CERRADA';
+            doc.fecha_cierre = new Date();
+            await doc.save({ session });
+
+            acciones.estado = 'CERRADA';
+            acciones.fecha_cierre = new Date();
+            await acciones.save({ session });
+            
+            await session.commitTransaction();
+            return { mensaje: 'Wheel completado. Acciones llamadas y ciclo cerrado.', posicion: doc };
+        }
+
+        throw boom.badRequest('Acción inválida o no corresponde al tipo de posición.');
+
     } catch (error) {
-        if (error.name === 'ValidationError') throw boom.badRequest(error.message);
-        throw boom.internal(error);
+        await session.abortTransaction();
+        throw error.isBoom ? error : boom.internal(error);
+    } finally {
+        session.endSession();
     }
 };
 
-// Listar posiciones de The Wheel
+// 4. RESUMEN DEL CICLO (P&L, primas y costo base)
+export const resumenCiclo = async (ciclo_id) => {
+    const posiciones = await Posicion.find({ ciclo_id }).sort({ createdAt: 1 });
+    if (posiciones.length === 0) throw boom.notFound('No se encontró el ciclo.');
+
+    let primasTotales = 0;
+    let accionesAbiertas = false;
+
+    posiciones.forEach(p => {
+        if (p.tipo_operacion !== 'ACCIONES') primasTotales += (p.prima_cobrada * 100 * p.contratos) || 0;
+        if (p.tipo_operacion === 'ACCIONES' && p.estado === 'ABIERTA') accionesAbiertas = true;
+    });
+
+    return {
+        ciclo_id,
+        estado_general: accionesAbiertas ? 'EN_PROCESO' : (posiciones.some(p => p.estado === 'CERRADA' || p.estado === 'EXPIRADA') ? 'COMPLETADO' : 'INICIADO'),
+        primas_totales_cobradas: primasTotales,
+        historial: posiciones,
+        nota: 'P&L realizado se calcula formalmente al vender las acciones al Call.'
+    };
+};
+
+// 5. LISTAR TODAS LAS POSICIONES (Faltaba esta función)
 export const listar = async (query = {}) => {
     const filtro = {};
-    // Solo mostramos las operaciones que pertenecen a The Wheel
-    filtro.tipo_operacion = { $in: ['CASH_SECURED_PUT', 'COVERED_CALL', 'ACCIONES'] };
-    
     if (query.ticker) filtro.ticker = String(query.ticker).toUpperCase();
     if (query.estado) filtro.estado = String(query.estado).toUpperCase();
-
+    
+    // Filtramos para traer todo lo relacionado con el Wheel
+    filtro.tipo_operacion = { $in: ['CASH_SECURED_PUT', 'COVERED_CALL', 'ACCIONES'] };
+    
     return await Posicion.find(filtro).sort({ createdAt: -1 });
-};
-
-// Avanzar el estado del Wheel (Pasar de CSP a Acciones, o de Acciones a CC)
-export const avanzar = async (id) => {
-    validarObjectId(id);
-    const doc = await Posicion.findById(id);
-    if (!doc) throw boom.notFound('Posición no encontrada.');
-
-    if (doc.estado !== 'ABIERTA') {
-        throw boom.badRequest(`Solo se pueden avanzar posiciones ABIERTAS (actual: ${doc.estado}).`);
-    }
-
-    if (doc.tipo_operacion === 'CASH_SECURED_PUT') {
-        // Simulamos la asignación: el Put se convierte en 100 acciones
-        doc.estado = 'ASIGNADA';
-        
-        // Creamos una nueva posición en la base de datos para las acciones resultantes
-        const acciones = new Posicion({
-            ticker: doc.ticker,
-            tipo_operacion: 'ACCIONES',
-            contratos: doc.contratos,
-            precio_entrada: doc.strike,
-            fecha_apertura: new Date(),
-            estado: 'ABIERTA'
-        });
-        await acciones.save();
-        await doc.save();
-
-        return { mensaje: 'Put asignado. Se han creado las acciones correspondientes.', nueva_posicion: acciones };
-    }
-
-    if (doc.tipo_operacion === 'ACCIONES') {
-        throw boom.badRequest('Para vender un Covered Call sobre estas acciones, crea una nueva posición con tipo_operacion="COVERED_CALL".');
-    }
-
-    if (doc.tipo_operacion === 'COVERED_CALL') {
-        // Simulamos que las acciones fueron llamadas (Called Away)
-        doc.estado = 'CERRADA';
-        doc.fecha_cierre = new Date();
-        await doc.save();
-        return { mensaje: 'Covered Call ejecutado. Las acciones han sido llamadas y el Wheel se ha completado.', posicion: doc };
-    }
 };

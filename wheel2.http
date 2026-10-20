@@ -1,0 +1,110 @@
+@api = http://localhost:3020/api/v1
+
+##############################################################################
+# THE WHEEL v2 - CICLO COMPLETO AUTOMATIZADO
+# Ejecuta los bloques en orden (de arriba a abajo).
+# Los IDs se pasan automáticamente entre los pasos.
+##############################################################################
+
+### 1. Analizar el Put (Solo cálculo)
+POST {{api}}/estrategias/wheel/analizar
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_operacion": "CASH_SECURED_PUT",
+  "strike": 340,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 1.42,
+  "contratos": 1,
+  "precio_subyacente": 345,
+  "volatilidad": 0.25
+}
+
+### 2. Guardar el Put en MongoDB (Guarda el ID y el CICLO_ID)
+# @name crearPut
+POST {{api}}/estrategias/wheel
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_operacion": "CASH_SECURED_PUT",
+  "strike": 340,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 1.42,
+  "contratos": 1,
+  "fecha_apertura": "2026-10-19"
+}
+
+### 3. Asignar el Put (Se convierte en Acciones con costo ajustado)
+# Usa el _id del paso 2
+PUT {{api}}/estrategias/wheel/{{crearPut.response.body.$.data._id}}/avanzar
+Content-Type: application/json
+
+{
+  "accion": "ASIGNAR"
+}
+
+### 4. Ver el Resumen del Ciclo (Estado: EN_PROCESO)
+# Usa el ciclo_id del paso 2
+GET {{api}}/estrategias/wheel/ciclos/{{crearPut.response.body.$.data.ciclo_id}}/resumen
+
+### 5. Guardar el Covered Call (Usando el mismo ciclo_id)
+# @name crearCall
+POST {{api}}/estrategias/wheel
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "tipo_operacion": "COVERED_CALL",
+  "strike": 345,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 2.00,
+  "contratos": 1,
+  "fecha_apertura": "2026-10-19",
+  "ciclo_id": "{{crearPut.response.body.$.data.ciclo_id}}"
+}
+
+### 6. Ejercer el Covered Call (Cierra el Call y las Acciones a la vez)
+# Usa el _id del paso 5
+PUT {{api}}/estrategias/wheel/{{crearCall.response.body.$.data._id}}/avanzar
+Content-Type: application/json
+
+{
+  "accion": "EJERCER"
+}
+
+### 7. Ver el Resumen Final (Estado: COMPLETADO)
+# Todo debe estar CERRADO en el historial
+GET {{api}}/estrategias/wheel/ciclos/{{crearPut.response.body.$.data.ciclo_id}}/resumen
+
+##############################################################################
+# PRUEBA EXTRA: LA SALIDA "EXPIRAR"
+##############################################################################
+
+### 8. Crear otro Put para probar que expire sin valor
+# @name crearPutExpirado
+POST {{api}}/estrategias/wheel
+Content-Type: application/json
+
+{
+  "ticker": "MSFT",
+  "tipo_operacion": "CASH_SECURED_PUT",
+  "strike": 400,
+  "fecha_vencimiento": "2026-12-18",
+  "prima_cobrada": 2.00,
+  "contratos": 1,
+  "fecha_apertura": "2026-10-19"
+}
+
+### 9. Expirar el Put (Se queda la prima y no hay acciones)
+# Usa el _id del paso 8
+PUT {{api}}/estrategias/wheel/{{crearPutExpirado.response.body.$.data._id}}/avanzar
+Content-Type: application/json
+
+{
+  "accion": "EXPIRAR"
+}
+
+### 10. Ver el historial general
+GET {{api}}/estrategias/wheel
