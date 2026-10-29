@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as PMCCController from '../controllers/pmcc.controller.js';
+
 const router = Router();
 
 /**
@@ -96,12 +97,12 @@ router.post('/analizar', PMCCController.analizar);
  *         description: Faltan datos o fechas inválidas
  *         content:
  *           application/json:
- *             schema: { : '#/components/schemas/PMCCError' }
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
  *       422:
  *         description: No hay candidatos con precio (mercado cerrado) o ninguna combinación cumple la regla
  *         content:
  *           application/json:
- *             schema: { : '#/components/schemas/PMCCError' }
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
  */
 router.post('/optimizar', PMCCController.optimizar);
 

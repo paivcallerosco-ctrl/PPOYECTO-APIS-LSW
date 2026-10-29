@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 const numero = { type: Number };
+
 const griegasSchema = {
     delta: numero,
     gamma: numero,

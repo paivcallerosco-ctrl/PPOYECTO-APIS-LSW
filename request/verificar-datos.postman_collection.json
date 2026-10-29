@@ -1,13 +1,17 @@
 {
   "info": {
     "name": "Verificar datos - Equipo 2 Balines",
-    "description": "Paso 1 antes de la API de lo óptimo: confirma que los datos que llegan de Alpaca son correctos. Correr con el servidor arriba (npm run dev) y en horario de mercado (8:30 a 15:00 hora de CDMX), si no bid/ask llegan en 0. Correr la colección completa con Run collection y tomar captura de la pestaña de resultados de tests. Los requests 3 y 4 eligen solos el call corto (delta ~0.30) y el LEAPS (delta ~0.80) y el 5 los manda a analizar.",
+    "description": "Paso 1 antes de la API de lo óptimo: confirma que los datos que llegan de Alpaca son correctos. Correr con el servidor arriba (npm run dev) y en horario de mercado (8:30 a 15:00 hora de CDMX), si no bid/ask llegan en 0. Correr la colección completa con Run collection y tomar captura de la pestaña de resultados de tests. Los requests 3 y 4 eligen solos el call corto (delta ~0.30) y el LEAPS (delta de 0.80 o más, la regla del PMCC) y el 5 los manda a analizar. Los requests 1 a 7 usan la v1 (/api/v1). El 8 y el 9 usan la v2 (/api/v2): el 8 optimiza sin fechas (la API las elige) y el 9 pide GET /recomendaciones, las 5 mejores empresas para PMCC.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "api",
       "value": "http://localhost:3020/api/v1"
+    },
+    {
+      "key": "api2",
+      "value": "http://localhost:3020/api/v2"
     },
     {
       "key": "ticker",
@@ -180,8 +184,8 @@
               "const cerca = comparables.filter(c => Math.abs(c.diferencias.iv) < 0.05);",
               "pm.test('Nuestro Newton-Raphson coincide con la IV de Alpaca (±5 pts) en 80% de los contratos líquidos', () => pm.expect(cerca.length).to.be.at.least(comparables.length * 0.8));",
               "console.log(`leaps: ${cs.length} contratos, ${conQuote.length} con quote, IV F0 ≈ Alpaca en ${cerca.length}/${comparables.length}`);",
-              "// Elegir el contrato con delta más cercana a 0.8",
-              "const cand = conQuote.filter(c => c.alpaca.delta != null).sort((a, b) => Math.abs(a.alpaca.delta - 0.8) - Math.abs(b.alpaca.delta - 0.8))[0];",
+              "// Elegir el contrato con delta de 0.80 o más, el más cercano a 0.80 (regla del PMCC)",
+              "const cand = conQuote.filter(c => c.alpaca.delta != null && c.alpaca.delta >= 0.8).sort((a, b) => Math.abs(a.alpaca.delta - 0.8) - Math.abs(b.alpaca.delta - 0.8))[0];",
               "if (cand) {",
               "  pm.collectionVariables.set('spot', d.precio_spot);",
               "  pm.collectionVariables.set('k_leaps', cand.strike);",
@@ -189,7 +193,7 @@
               "  pm.collectionVariables.set('iv_leaps', cand.alpaca.iv);",
               "  console.log('Elegido leaps:', cand.occ, 'delta', cand.alpaca.delta, 'mid', ((cand.bid + cand.ask) / 2).toFixed(2));",
               "}",
-              "pm.test('Encontró candidato con delta cerca de 0.8', () => pm.expect(cand, 'sin candidato').to.exist);"
+              "pm.test('Encontró LEAPS con delta de 0.80 o más', () => pm.expect(cand, 'sin candidato').to.exist);"
             ]
           }
         }
@@ -229,14 +233,14 @@
             "type": "text/javascript",
             "exec": [
               "const r = pm.response.json();",
-              "pm.test('Responde 200, o 422 si la regla del ancho no se cumple', () => pm.expect(pm.response.code).to.be.oneOf([200, 422]));",
+              "pm.test('Responde 200, o 422 si no se cumple la regla del ancho o la delta del LEAPS', () => pm.expect(pm.response.code).to.be.oneOf([200, 422]));",
               "if (pm.response.code === 200) {",
               "  const a = r.data.analisis, p = r.data.piernas;",
               "  pm.test('Las primas vienen del MERCADO, no del modelo', () => p.forEach(x => pm.expect(x.prima_origen).to.eql('MERCADO')));",
               "  const esperado = Number(pm.collectionVariables.get('prima_leaps')) - Number(pm.collectionVariables.get('prima_short'));",
               "  pm.test('Débito = prima LEAPS - prima corto', () => pm.expect(a.debito_neto).to.be.closeTo(esperado, 0.01));",
               "  pm.test('Regla de seguridad: ancho > débito', () => pm.expect(a.ancho_strikes).to.be.above(a.debito_neto));",
-              "  pm.test('LEAPS con delta >= 0.70', () => pm.expect(p[0].griegas.delta).to.be.at.least(0.70));",
+              "  pm.test('LEAPS con delta >= 0.80', () => pm.expect(p[0].griegas.delta).to.be.at.least(0.80));",
               "  pm.test('Precio modelo vs mercado del LEAPS a menos de 10%', () => pm.expect(Math.abs(p[0].prima_modelo - p[0].prima) / p[0].prima).to.be.below(0.10));",
               "  console.log('Débito', a.debito_neto, 'ancho', a.ancho_strikes, 'delta neta', a.griegas_netas.delta);",
               "}"
@@ -325,6 +329,70 @@
           "mode": "raw",
           "raw": "{\n  \"ticker\": \"AAPL\",\n  \"precio_subyacente\": 250,\n  \"venc_short\": \"2026-11-20\",\n  \"venc_leaps\": \"2027-12-17\",\n  \"top\": 5,\n  \"contratos_short\": [\n    {\n      \"strike\": 240,\n      \"bid\": 14.4,\n      \"ask\": 14.84,\n      \"delta\": 0.7239,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 245,\n      \"bid\": 11.22,\n      \"ask\": 11.56,\n      \"delta\": 0.6334,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 250,\n      \"bid\": 8.5,\n      \"ask\": 8.76,\n      \"delta\": 0.5369,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 255,\n      \"bid\": 6.27,\n      \"ask\": 6.46,\n      \"delta\": 0.44,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 260,\n      \"bid\": 4.49,\n      \"ask\": 4.62,\n      \"delta\": 0.3484,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 265,\n      \"bid\": 3.12,\n      \"ask\": 3.22,\n      \"delta\": 0.2664,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 270,\n      \"bid\": 2.11,\n      \"ask\": 2.17,\n      \"delta\": 0.1967,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 275,\n      \"bid\": 1.38,\n      \"ask\": 1.43,\n      \"delta\": 0.1403,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 280,\n      \"bid\": 0.87,\n      \"ask\": 0.92,\n      \"delta\": 0.0967,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 285,\n      \"bid\": 0.53,\n      \"ask\": 0.58,\n      \"delta\": 0.0645,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 290,\n      \"bid\": 0.31,\n      \"ask\": 0.36,\n      \"delta\": 0.0416,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 295,\n      \"bid\": 0.17,\n      \"ask\": 0.22,\n      \"delta\": 0.0261,\n      \"iv\": 0.28\n    },\n    {\n      \"strike\": 300,\n      \"bid\": 0.09,\n      \"ask\": 0.14,\n      \"delta\": 0.0158,\n      \"iv\": 0.28\n    }\n  ],\n  \"contratos_leaps\": [\n    {\n      \"strike\": 180,\n      \"bid\": 81.43,\n      \"ask\": 83.91,\n      \"delta\": 0.9299,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 185,\n      \"bid\": 77.38,\n      \"ask\": 79.73,\n      \"delta\": 0.9163,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 190,\n      \"bid\": 73.42,\n      \"ask\": 75.65,\n      \"delta\": 0.9013,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 195,\n      \"bid\": 69.56,\n      \"ask\": 71.68,\n      \"delta\": 0.8849,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 200,\n      \"bid\": 65.81,\n      \"ask\": 67.82,\n      \"delta\": 0.867,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 205,\n      \"bid\": 62.18,\n      \"ask\": 64.07,\n      \"delta\": 0.8479,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 210,\n      \"bid\": 58.66,\n      \"ask\": 60.45,\n      \"delta\": 0.8276,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 215,\n      \"bid\": 55.27,\n      \"ask\": 56.95,\n      \"delta\": 0.8061,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 220,\n      \"bid\": 52,\n      \"ask\": 53.58,\n      \"delta\": 0.7836,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 225,\n      \"bid\": 48.86,\n      \"ask\": 50.35,\n      \"delta\": 0.7603,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 230,\n      \"bid\": 45.85,\n      \"ask\": 47.25,\n      \"delta\": 0.7362,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 235,\n      \"bid\": 42.97,\n      \"ask\": 44.28,\n      \"delta\": 0.7114,\n      \"iv\": 0.27\n    },\n    {\n      \"strike\": 240,\n      \"bid\": 40.22,\n      \"ask\": 41.45,\n      \"delta\": 0.6862,\n      \"iv\": 0.27\n    }\n  ]\n}\n"
         }
+      }
+    },
+    {
+      "name": "8. [v2] Optimizar PMCC sin fechas (la API elige los vencimientos)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "const dias = (f) => Math.round((new Date(f) - Date.now()) / 86400000);",
+              "pm.test('Eligió solo las fechas', () => pm.expect(d.datos.fechas_automaticas).to.eql(true));",
+              "pm.test('Call corto a 30-45 días', () => pm.expect(dias(d.venc_short)).to.be.within(29, 46));",
+              "pm.test('LEAPS a un año o más', () => pm.expect(dias(d.venc_leaps)).to.be.at.least(364));",
+              "pm.test('Regresa al menos una PMCC', () => pm.expect(d.mejores.length).to.be.above(0));",
+              "pm.test('Todas cumplen ancho > débito', () => d.mejores.forEach(m => pm.expect(m.k_short - m.k_leaps).to.be.above(m.debito_por_contrato / 100)));",
+              "console.log('corto', d.venc_short, dias(d.venc_short), 'días | LEAPS', d.venc_leaps, dias(d.venc_leaps), 'días');",
+              "d.mejores.forEach(m => console.log(`#${m.lugar} ${m.k_leaps}/${m.k_short} puntaje ${m.puntaje} débito ${m.debito_por_contrato}`));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api2}}/estrategias/pmcc/optimizar",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"ticker\": \"{{ticker}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "9. [v2] Recomendaciones: las 5 mejores empresas para PMCC",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "const e = d.pmcc.empresas;",
+              "pm.test('Entre 1 y 5 empresas', () => pm.expect(e.length).to.be.within(1, 5));",
+              "pm.test('Ordenadas de mayor a menor puntaje', () => e.forEach((x, i) => { if (i) pm.expect(x.puntaje).to.be.at.most(e[i - 1].puntaje); }));",
+              "pm.test('Cada una trae motivo, contrato y body para guardar', () => e.forEach(x => { pm.expect(x.motivo, x.ticker).to.be.a('string'); pm.expect(x.contrato.leaps.occ, x.ticker).to.be.a('string'); pm.expect(x.body_para_guardar.ticker, x.ticker).to.eql(x.ticker); }));",
+              "pm.test('LEAPS con delta de 0.80 o más', () => e.forEach(x => { if (x.contrato.leaps.delta != null) pm.expect(x.contrato.leaps.delta, x.ticker).to.be.at.least(0.8); }));",
+              "pm.test('Ancho > débito en todas', () => e.forEach(x => pm.expect(x.contrato.corto.strike - x.contrato.leaps.strike, x.ticker).to.be.above(x.contrato.debito_por_contrato / 100)));",
+              "console.log('actualizado', d.actualizado_en, '| mercado abierto', d.mercado_abierto, '| desde memoria', d.desde_memoria, '| cálculo', d.segundos_de_calculo, 's');",
+              "e.forEach(x => console.log(`#${x.lugar} ${x.ticker} ${x.puntaje} | ${x.contrato.leaps.strike}/${x.contrato.corto.strike} | ${x.motivo}`));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{api2}}/recomendaciones"
       }
     }
   ]

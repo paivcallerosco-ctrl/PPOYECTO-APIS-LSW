@@ -79,23 +79,40 @@ export const cancelarOrden = async (id) => {
 
 // ---------- Data API ----------
 
+// Alpaca pagina sus respuestas: el `limit` es el total de la página (no por símbolo) y, si hay más datos,
+// regresa `next_page_token`. MAX_PAGINAS evita un ciclo infinito si Alpaca repitiera el token.
+const MAX_PAGINAS = 20;
+
 // Snapshots de la cadena: greeks, IV, bid/ask, último trade.
 // Filtros soportados por Alpaca: feed, type, strike_price_gte/lte, expiration_date_gte/lte, limit.
-export const obtenerCadena = async (ticker, { vencimiento, tipo, strike_gte, strike_lte } = {}) => {
+// `vencimiento` pide una fecha exacta; `vencimiento_desde` / `vencimiento_hasta` piden un rango (YYYY-MM-DD).
+// Regresa { snapshots } con todas las páginas juntas.
+export const obtenerCadena = async (ticker, { vencimiento, vencimiento_desde, vencimiento_hasta, tipo, strike_gte, strike_lte } = {}) => {
     llaves();
     const t = String(ticker).toUpperCase().trim();
     if (!t) throw boom.badRequest('ticker es obligatorio.');
-    
+
     // 👇 CAMBIO: feed 'indicative' para plan gratuito
-    const params = new URLSearchParams({ feed: 'indicative' });
+    const params = new URLSearchParams({ feed: 'indicative', limit: '1000' });
     if (tipo) params.set('type', String(tipo).toLowerCase());
     if (vencimiento) {
         params.set('expiration_date_gte', vencimiento);
         params.set('expiration_date_lte', vencimiento);
+    } else {
+        if (vencimiento_desde) params.set('expiration_date_gte', vencimiento_desde);
+        if (vencimiento_hasta) params.set('expiration_date_lte', vencimiento_hasta);
     }
     if (strike_gte != null) params.set('strike_price_gte', strike_gte);
     if (strike_lte != null) params.set('strike_price_lte', strike_lte);
-    return fetchJson(`${config.ALPACA_DATA_URL}/v1beta1/options/snapshots/${encodeURIComponent(t)}?${params}`);
+
+    const snapshots = {};
+    for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+        const data = await fetchJson(`${config.ALPACA_DATA_URL}/v1beta1/options/snapshots/${encodeURIComponent(t)}?${params}`);
+        Object.assign(snapshots, data?.snapshots ?? {});
+        if (!data?.next_page_token) break;
+        params.set('page_token', data.next_page_token);
+    }
+    return { snapshots };
 };
 
 // Precio spot de uno o varios tickers (batch).
@@ -115,7 +132,8 @@ export const obtenerSpot = async (tickers) => {
     return out;
 };
 
-// Histórico de barras en batch (5d, 20d, etc.). Usado por /analisis/preseleccion.
+// Histórico de barras en batch (5d, 20d, etc.). Usado por /analisis/preseleccion y /recomendaciones.
+// `limit` = barras por símbolo: se piden todas las páginas del rango y se dejan las últimas `limit` de cada uno.
 export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, feed = 'iex', adjustment = 'split', dias = 40 } = {}) => {
     llaves();
     const lista = (Array.isArray(symbols) ? symbols : [symbols])
@@ -136,22 +154,34 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
 
     const salida = {};
     for (const grupo of grupos) {
+        // El limit de Alpaca cuenta el total de barras de la página, no por símbolo: se pide el máximo (10000)
         const params = new URLSearchParams({
             symbols: grupo.join(','),
             timeframe,
             start: startStr,
             end: endStr,
-            limit: String(limit),
+            limit: '10000',
             feed,
             adjustment,
         });
         try {
-            const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/bars?${params}`);
-            Object.assign(salida, data?.bars ?? {});
+            for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+                const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/bars?${params}`);
+                // Un mismo símbolo puede venir repartido en dos páginas: se juntan sus barras
+                for (const [sym, barras] of Object.entries(data?.bars ?? {})) {
+                    (salida[sym] ??= []).push(...(barras ?? []));
+                }
+                if (!data?.next_page_token) break;
+                params.set('page_token', data.next_page_token);
+            }
         } catch (error) {
             // No abortar: si un grupo falla (ej. un ticker sin datos), se omite y sigue con los demás
             console.warn(`obtenerBars: fallo al pedir barras, se omite el grupo: ${error.message}`);
         }
     }
+
+    // Las últimas `limit` barras de cada símbolo (vienen en orden cronológico)
+    const porSimbolo = Math.max(Number(limit) || 0, 1);
+    for (const sym of Object.keys(salida)) salida[sym] = salida[sym].slice(-porSimbolo);
     return salida;
 };

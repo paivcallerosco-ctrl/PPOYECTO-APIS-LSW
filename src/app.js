@@ -8,9 +8,11 @@ import config from './config/config.js';
 import './config/database.config.js';
 //FIC: imports Routes
 import routeAPI from "./api/v1/routes/index.js";
+import routeAPIv2, { API_URL_V2 } from "./api/v2/routes/index.js";
 //Swagger
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './api/v1/docs/swagger.js';
+import { swaggerSpecV2 } from './api/v2/docs/swagger.js';
 
 //FIC: Declaramos la constante app igualandola a express
 const app = express();
@@ -24,7 +26,8 @@ app.use(express.urlencoded({ extended: false }));
 //FIC: Routes
 const api = config.API_URL;
 // Fase 8 - Swagger UI
-app.use(`${api}/api-docs`, swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.use(`${api}/api-docs`, swaggerUi.serveFiles(swaggerSpec), swaggerUi.setup(swaggerSpec));
+app.use(`${API_URL_V2}/api-docs`, swaggerUi.serveFiles(swaggerSpecV2), swaggerUi.setup(swaggerSpecV2));
 app.get(`${api}`, (req,res)=>{
     res.send(
         `<h1>RESTful running in root</h1> <p> options_pwa: <b>${api}/api-docs</b> for more information.</p>`
@@ -33,6 +36,7 @@ app.get(`${api}`, (req,res)=>{
 
 //FIC: Routes
 routeAPI(app);
+routeAPIv2(app);
 // 404 en JSON para rutas que no existen
 app.use((req, res) => {
   res.status(404).json(FAIL(`Ruta no encontrada: ${req.method} ${req.originalUrl}`));

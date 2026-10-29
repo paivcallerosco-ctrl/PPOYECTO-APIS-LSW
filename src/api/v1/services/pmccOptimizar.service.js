@@ -33,10 +33,12 @@ const PESOS = {
 
 const presente = (v) => v !== undefined && v !== null && v !== '';
 const r4 = (x) => Number(Number(x).toFixed(4));
+
 const fechaValida = (f, campo) => {
     if (!presente(f) || !/^\d{4}-\d{2}-\d{2}$/.test(String(f))) {
         throw boom.badRequest(`${campo} es obligatorio con formato YYYY-MM-DD.`);
     }
+
     return String(f);
 };
 
@@ -55,12 +57,16 @@ const cargarCalls = async ({ broker, ticker, vencimiento, manuales }) => {
             iv: c.iv != null ? Number(c.iv) : null,
         }));
     }
+
     const crudo = await getBroker(broker).obtenerCadena(ticker, { vencimiento, tipo: 'CALL' });
     const snapshots = crudo?.snapshots ?? crudo ?? {};
     const out = [];
+
     for (const [occ, snap] of Object.entries(snapshots)) {
         let meta;
+
         try { meta = leerOCC(occ); } catch { continue; }
+
         if (meta.tipo !== 'CALL' || meta.fecha_vencimiento !== vencimiento) continue;
         out.push({
             occ,
@@ -72,6 +78,7 @@ const cargarCalls = async ({ broker, ticker, vencimiento, manuales }) => {
             iv: snap?.impliedVolatility ?? null,
         });
     }
+
     return out;
 };
 
@@ -88,8 +95,10 @@ const candidatos = (contratos, { min, max, objetivo, spreadMax, limite, filtroEx
 const normalizar = (valores, invertir = false) => {
     const min = Math.min(...valores);
     const max = Math.max(...valores);
+
     return valores.map((v) => {
         const n = max === min ? 1 : (v - min) / (max - min);
+
         return invertir ? 1 - n : n;
     });
 };
@@ -99,17 +108,20 @@ export const optimizar = async (body = {}) => {
     const ticker = String(body.ticker).trim().toUpperCase();
     const vencShort = fechaValida(body.venc_short, 'venc_short');
     const vencLeaps = fechaValida(body.venc_leaps, 'venc_leaps');
+
     if (vencLeaps <= vencShort) throw boom.badRequest('venc_leaps debe ser posterior a venc_short.');
     const broker = body.broker || 'alpaca';
     const top = Math.min(Math.max(Number(body.top) || TOP_DEFAULT, 1), TOP_MAX);
     const r = Number(body.tasa_libre_riesgo ?? 0.05);
-    const f = { ...FILTROS_DEFAULT, ...(body.filtros || {}) };
+    const f = { ...FILTROS_DEFAULT, ...body.filtros };
 
     let spot = presente(body.precio_subyacente) ? Number(body.precio_subyacente) : null;
+
     if (spot == null) {
         const spots = await getBroker(broker).obtenerSpot([ticker]);
         spot = spots[ticker] ?? null;
     }
+
     if (!(spot > 0)) throw boom.badGateway('No se pudo obtener el precio del subyacente; mándalo en precio_subyacente.');
 
     const [callsShort, callsLeaps] = await Promise.all([
@@ -122,6 +134,7 @@ export const optimizar = async (body = {}) => {
         spreadMax: f.spread_max, limite: f.max_leaps,
         filtroExtra: (c) => c.strike < spot, // el LEAPS debe estar dentro del dinero
     });
+
     const cortos = candidatos(callsShort, {
         min: f.corto_delta_min, max: f.corto_delta_max, objetivo: f.corto_delta_objetivo,
         spreadMax: f.spread_max, limite: f.max_cortos,
@@ -134,6 +147,7 @@ export const optimizar = async (body = {}) => {
         candidatos_leaps: leaps.length,
         candidatos_cortos: cortos.length,
     };
+
     if (!leaps.length || !cortos.length) {
         throw boom.badData(
             'No hay candidatos con precio y delta en esos vencimientos (¿mercado cerrado o vencimiento sin contratos?).',
@@ -148,6 +162,7 @@ export const optimizar = async (body = {}) => {
     for (const L of leaps) {
         for (const C of cortos) {
             if (C.strike <= L.strike) continue;
+
             const entrada = {
                 ticker,
                 precio_subyacente: spot,
@@ -160,6 +175,7 @@ export const optimizar = async (body = {}) => {
                 volatilidad: r4(L.iv ?? 0.30),
                 tasa_libre_riesgo: r,
             };
+
             try {
                 const a = analizar(entrada);
                 const deb = a.analisis.debito_neto;
