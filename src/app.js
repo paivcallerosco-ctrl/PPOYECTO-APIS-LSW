@@ -13,6 +13,7 @@ import routeAPIv2, { API_URL_V2 } from "./api/v2/routes/index.js";
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './api/v1/docs/swagger.js';
 import { swaggerSpecV2 } from './api/v2/docs/swagger.js';
+import { iniciarActualizacionesAutomaticas } from './api/v1/services/recomendaciones.service.js';
 
 //FIC: Declaramos la constante app igualandola a express
 const app = express();
@@ -66,5 +67,7 @@ app.use((err, req, res, next) => {
   if (status >= 500) console.error(err);
   res.status(status).json(FAIL(message));
 });
+// Iniciar el servicio de recomendaciones en segundo plano
+iniciarActualizacionesAutomaticas();
 // Export App
 export default app;

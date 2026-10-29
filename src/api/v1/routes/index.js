@@ -1,7 +1,7 @@
 //FIC: Commerce Project
 import { Router } from "express";
 import config from "../../../config/config.js";
-
+import recomendacionesRoutes from './recomendaciones.routes.js';
 //FIC: Import Routes
 import healthRoutes from './health.routes.js';
 
@@ -83,7 +83,8 @@ const routerAPI = (app) => {
   // 5. Fase 5 — Sugerencias
   router.use('/recommend-option-symbol', recommendSymbolRoutes);
   router.use('/analisis/preseleccion', preseleccionRoutes);
-
+  // Recomendaciones automáticas (solo Wheel)
+  router.use('/recomendaciones', recomendacionesRoutes);
   // 6. Fase 6 — Coberturas
   router.use('/', coberturasRoutes); 
 
