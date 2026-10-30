@@ -4,6 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js",
+"test:integracion": "node --require ./tests/setup.cjs --test tests/wheel.test.js",
     "babel-node": "babel-node",
     "dev": "nodemon --exec npm run babel-node -- src/index.js",
     "build": "babel src --out-dir dist",

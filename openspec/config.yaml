@@ -1,0 +1,18 @@
+# OpenSpec - Constitución del Proyecto
+version: "1.0"
+proyecto: "Options Quant API - Estrategias de Inversión"
+metodologia: "Spec-Driven Development (OpenSpec)"
+
+# REGLA CLAVE SOLICITADA POR LA RÚBRICA:
+regla_de_estructura:
+  descripcion: >
+    Si la estructura actual del código (generada por IA) no es óptima
+    o no cumple con los estándares del proyecto, el desarrollador o
+    el agente de IA DEBE generar su propia estructura, refactorizando
+    y documentando el cambio.
+    
+arquitectura:
+  patron: "Clean Architecture (Routes -> Controllers -> Services -> Quant Engine)"
+  bases_de_datos: ["MongoDB Atlas", "PostgreSQL (Supabase)"]
+  broker: "Alpaca (Paper Trading)"
+  motor_matematico: "Quant F0 (Black-Scholes, Griegas, IV, Multipierna)"
