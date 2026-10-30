@@ -21,6 +21,8 @@ import recommendSymbolRoutes from './recommendSymbol.routes.js';
 import preseleccionRoutes from './preseleccion.routes.js';
 import coberturasRoutes from './coberturas.routes.js';
 import wheelRoutes from './wheel.routes.js';
+import pmccRoutes from './pmcc.routes.js';
+import gammaScalpingRoutes from './gammaScalping.routes.js';
 import systemRoutes from './system.routes.js';
 import monitorRoutes from './monitor.routes.js';
 
@@ -40,7 +42,9 @@ const routerAPI = (app) => {
   
   // Estrategias
   router.use('/estrategias/wheel', wheelRoutes);
+  router.use('/estrategias/pmcc', pmccRoutes);
   router.use('/estrategias/ratio-spread', ratioSpreadRoutes);
+  router.use('/estrategias/gamma-scalping', gammaScalpingRoutes);
   router.use('/estrategias', estrategiaRoutes);
   
   router.use('/usuarios', usuariosRoutes);
