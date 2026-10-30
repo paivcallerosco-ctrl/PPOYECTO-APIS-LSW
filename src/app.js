@@ -1,6 +1,7 @@
 import express from 'express';
 import morgan from 'morgan';
 import cors from 'cors';
+import { monitoreo } from './middlewares/monitor.middleware.js';
 //FIC: imports Middlewares
 import { FAIL } from './middlewares/resp.handler.js'; 
 //FIC: Config para variables de entorno
@@ -19,6 +20,7 @@ import { iniciarActualizacionesAutomaticas } from './api/v1/services/recomendaci
 const app = express();
 //FIC: Settings
 app.set('port', config.PORT);
+app.use(monitoreo);
 //FIC: Middlewares generales
 app.use(cors());
 app.use(morgan('dev'));

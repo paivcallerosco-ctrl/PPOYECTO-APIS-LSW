@@ -4,7 +4,7 @@ import config from "../../../config/config.js";
 import recomendacionesRoutes from './recomendaciones.routes.js';
 //FIC: Import Routes
 import healthRoutes from './health.routes.js';
-
+import monitorRoutes from './monitor.routes.js';
 // MongoDB (Core)
 import cadenaOpcionesRoutes from "./cadenaOpciones.routes.js"
 import posicionRoutes from "./posicion.routes.js";
@@ -50,6 +50,7 @@ const routerAPI = (app) => {
 
   // 1. Salud del servicio y Sistema
   router.use('/health', healthRoutes);
+    router.use('/monitor', monitorRoutes);
   router.use('/sp', systemRoutes);
 
   // 2. Rutas Core (MongoDB y Supabase)
