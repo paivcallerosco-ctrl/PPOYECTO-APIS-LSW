@@ -38,7 +38,7 @@ const router = Router();
  *     description: >
  *       Compra una CALL LEAPS (ITM) y vende una CALL de corto plazo. Calcula débito neto,
  *       breakeven, ganancia/pérdida máxima y griegas. Regla de validación: el ancho entre
- *       strikes (k_short - k_leaps) debe ser mayor que el débito neto.
+ *       strikes (k_short - k_leaps) debe ser mayor que el débito neto, y el LEAPS debe tener delta de 0.80 o más.
  *     requestBody:
  *       required: true
  *       content:
@@ -54,7 +54,7 @@ const router = Router();
  *           application/json:
  *             schema: { $ref: '#/components/schemas/PMCCError' }
  *       422:
- *         description: Estructura inválida, el ancho entre strikes no supera el débito neto
+ *         description: Estructura inválida, el ancho entre strikes no supera el débito neto o el LEAPS tiene delta menor a 0.80
  *         content:
  *           application/json:
  *             schema: { $ref: '#/components/schemas/PMCCError' }
@@ -68,22 +68,24 @@ router.post('/analizar', PMCCController.analizar);
  *     tags: [PMCC]
  *     summary: Busca las mejores PMCC con la cadena real de Alpaca
  *     description: >
- *       Toma los calls de los dos vencimientos, elige candidatos LEAPS (delta 0.70 a 0.95, dentro del dinero)
+ *       Toma los calls de los dos vencimientos, elige candidatos LEAPS (delta 0.80 a 0.95, dentro del dinero)
  *       y cortos (delta 0.15 a 0.40, fuera del dinero), analiza cada combinación con el mismo motor de
  *       /analizar, descarta las que no cumplen ancho > débito y ordena el resto por puntaje (0 a 100):
  *       35% rendimiento mensual, 25% retorno máximo, 20% colchón de la regla, 10% breakeven, 10% liquidez.
  *       Cada resultado trae body_para_guardar, listo para POST /estrategias/pmcc.
+ *       Las fechas son opcionales: si faltan, escoge el vencimiento con precio más cercano a 35 días
+ *       (entre 30 y 45) para el corto y el primero a más de 1 año para el LEAPS.
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required: [ticker, venc_short, venc_leaps]
+ *             required: [ticker]
  *             properties:
  *               ticker:            { type: string, example: AAPL }
- *               venc_short:        { type: string, format: date, example: "2026-11-20" }
- *               venc_leaps:        { type: string, format: date, example: "2027-12-17" }
+ *               venc_short:        { type: string, format: date, example: "2026-11-20", description: Opcional; obligatorio con contratos_short }
+ *               venc_leaps:        { type: string, format: date, example: "2027-12-17", description: Opcional; obligatorio con contratos_leaps }
  *               top:               { type: integer, example: 5, description: Cuántas regresar (1 a 20) }
  *               precio_subyacente: { type: number, description: Si se omite se pide a Alpaca }
  *               tasa_libre_riesgo: { type: number, example: 0.05 }
@@ -128,7 +130,7 @@ router.post('/optimizar', PMCCController.optimizar);
  *           application/json:
  *             schema: { $ref: '#/components/schemas/PMCCError' }
  *       422:
- *         description: Estructura inválida, el ancho entre strikes no supera el débito neto
+ *         description: Estructura inválida, el ancho entre strikes no supera el débito neto o el LEAPS tiene delta menor a 0.80
  *         content:
  *           application/json:
  *             schema: { $ref: '#/components/schemas/PMCCError' }

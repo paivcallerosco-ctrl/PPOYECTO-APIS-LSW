@@ -1,17 +1,21 @@
 // Optimizador PMCC: prueba combinaciones LEAPS (Δ ~0.80) × call corto (Δ ~0.30) con la cadena real,
 // analiza cada una con el mismo motor de /pmcc/analizar y regresa las mejores ordenadas por puntaje.
 import boom from '@hapi/boom';
-import { getBroker } from './brokers/index.js';
-import { leerOCC, construirOCC } from '../utils/occ.js';
-import { analizar } from './pmcc.service.js';
+import { getBroker } from '../../v1/services/brokers/index.js';
+import { leerOCC, construirOCC } from '../../v1/utils/occ.js';
+import { analizar, DELTA_MIN_LEAPS } from './pmcc.service.js';
 
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const TOP_DEFAULT = 5;
 const TOP_MAX = 20;
 
+// Si no mandan fechas, se escoge el vencimiento disponible más cercano al objetivo dentro de estas ventanas (días)
+const VENTANA_CORTO = { desde: 30, hasta: 45, objetivo: 35 };
+const VENTANA_LEAPS = { desde: 365, hasta: 900, objetivo: 365 };
+
 // Filtros de candidatos (se pueden cambiar desde el body en "filtros")
 const FILTROS_DEFAULT = {
-    leaps_delta_min: 0.70,
+    leaps_delta_min: DELTA_MIN_LEAPS,
     leaps_delta_max: 0.95,
     leaps_delta_objetivo: 0.80,
     corto_delta_min: 0.15,
@@ -44,31 +48,45 @@ const fechaValida = (f, campo) => {
 
 const mid = (c) => (Number(c.bid) + Number(c.ask)) / 2;
 const spreadRel = (c) => (Number(c.ask) - Number(c.bid)) / mid(c);
+const fechaEnDias = (dias) => new Date(Date.now() + dias * MS_POR_DIA).toISOString().slice(0, 10);
+const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_DIA;
+const conPrecio = (c) => c.bid > 0 && c.ask > 0 && c.ask >= c.bid;
 
-// Contratos CALL de un vencimiento: de Alpaca, o del body (contratos_short / contratos_leaps) para pruebas sin mercado
-const cargarCalls = async ({ broker, ticker, vencimiento, manuales }) => {
+// Contratos CALL de un vencimiento: de Alpaca, o del body (contratos_short / contratos_leaps) para pruebas sin mercado.
+// Con `vencimiento` pide esa fecha; con `ventana` pide el rango de días y se queda con la fecha que tenga contratos
+// con precio y esté más cerca del objetivo. Regresa { fecha, contratos }.
+const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales }) => {
     if (Array.isArray(manuales)) {
-        return manuales.map((c) => ({
-            occ: construirOCC({ ticker, fecha_vencimiento: vencimiento, tipo: 'CALL', strike: c.strike }),
-            strike: Number(c.strike),
-            fecha_vencimiento: vencimiento,
-            bid: Number(c.bid), ask: Number(c.ask),
-            delta: c.delta != null ? Number(c.delta) : null,
-            iv: c.iv != null ? Number(c.iv) : null,
-        }));
+        return {
+            fecha: vencimiento,
+            contratos: manuales.map((c) => ({
+                occ: construirOCC({ ticker, fecha_vencimiento: vencimiento, tipo: 'CALL', strike: c.strike }),
+                strike: Number(c.strike),
+                fecha_vencimiento: vencimiento,
+                bid: Number(c.bid), ask: Number(c.ask),
+                delta: c.delta != null ? Number(c.delta) : null,
+                iv: c.iv != null ? Number(c.iv) : null,
+            })),
+        };
     }
 
-    const crudo = await getBroker(broker).obtenerCadena(ticker, { vencimiento, tipo: 'CALL' });
+    const filtros = vencimiento
+        ? { vencimiento, tipo: 'CALL' }
+        : { vencimiento_desde: fechaEnDias(ventana.desde), vencimiento_hasta: fechaEnDias(ventana.hasta), tipo: 'CALL' };
+
+    const crudo = await getBroker(broker).obtenerCadena(ticker, filtros);
     const snapshots = crudo?.snapshots ?? crudo ?? {};
-    const out = [];
+    const todos = [];
 
     for (const [occ, snap] of Object.entries(snapshots)) {
         let meta;
 
         try { meta = leerOCC(occ); } catch { continue; }
 
-        if (meta.tipo !== 'CALL' || meta.fecha_vencimiento !== vencimiento) continue;
-        out.push({
+        if (meta.tipo !== 'CALL') continue;
+
+        if (vencimiento && meta.fecha_vencimiento !== vencimiento) continue;
+        todos.push({
             occ,
             strike: meta.strike,
             fecha_vencimiento: meta.fecha_vencimiento,
@@ -79,13 +97,20 @@ const cargarCalls = async ({ broker, ticker, vencimiento, manuales }) => {
         });
     }
 
-    return out;
+    if (vencimiento) return { fecha: vencimiento, contratos: todos };
+
+    const fechas = [...new Set(todos.flatMap((c) => (conPrecio(c) ? [c.fecha_vencimiento] : [])))]
+        .sort((a, b) => Math.abs(diasHasta(a) - ventana.objetivo) - Math.abs(diasHasta(b) - ventana.objetivo));
+
+    if (!fechas.length) return { fecha: null, contratos: [] };
+
+    return { fecha: fechas[0], contratos: todos.filter((c) => c.fecha_vencimiento === fechas[0]) };
 };
 
 // Solo contratos con precio real y delta, ordenados por cercanía a la delta objetivo
 const candidatos = (contratos, { min, max, objetivo, spreadMax, limite, filtroExtra = () => true }) =>
     contratos
-        .filter((c) => c.bid > 0 && c.ask > 0 && c.ask >= c.bid && c.delta != null)
+        .filter((c) => conPrecio(c) && c.delta != null)
         .filter((c) => c.delta >= min && c.delta <= max && spreadRel(c) <= spreadMax)
         .filter(filtroExtra)
         .sort((a, b) => Math.abs(a.delta - objetivo) - Math.abs(b.delta - objetivo))
@@ -106,10 +131,13 @@ const normalizar = (valores, invertir = false) => {
 export const optimizar = async (body = {}) => {
     if (!presente(body.ticker)) throw boom.badRequest('ticker es obligatorio.');
     const ticker = String(body.ticker).trim().toUpperCase();
-    const vencShort = fechaValida(body.venc_short, 'venc_short');
-    const vencLeaps = fechaValida(body.venc_leaps, 'venc_leaps');
+    // Fechas opcionales: si faltan, se escogen solas (corto a 30-45 días, LEAPS a más de 1 año).
+    // Con cadenas manuales sí son obligatorias, porque no hay de dónde escogerlas.
+    const manual = Array.isArray(body.contratos_short) || Array.isArray(body.contratos_leaps);
+    const vencShort = presente(body.venc_short) || manual ? fechaValida(body.venc_short, 'venc_short') : null;
+    const vencLeaps = presente(body.venc_leaps) || manual ? fechaValida(body.venc_leaps, 'venc_leaps') : null;
 
-    if (vencLeaps <= vencShort) throw boom.badRequest('venc_leaps debe ser posterior a venc_short.');
+    if (vencShort && vencLeaps && vencLeaps <= vencShort) throw boom.badRequest('venc_leaps debe ser posterior a venc_short.');
     const broker = body.broker || 'alpaca';
     const top = Math.min(Math.max(Number(body.top) || TOP_DEFAULT, 1), TOP_MAX);
     const r = Number(body.tasa_libre_riesgo ?? 0.05);
@@ -124,10 +152,15 @@ export const optimizar = async (body = {}) => {
 
     if (!(spot > 0)) throw boom.badGateway('No se pudo obtener el precio del subyacente; mándalo en precio_subyacente.');
 
-    const [callsShort, callsLeaps] = await Promise.all([
-        cargarCalls({ broker, ticker, vencimiento: vencShort, manuales: body.contratos_short }),
-        cargarCalls({ broker, ticker, vencimiento: vencLeaps, manuales: body.contratos_leaps }),
+    const [cadenaShort, cadenaLeaps] = await Promise.all([
+        cargarCalls({ broker, ticker, vencimiento: vencShort, ventana: VENTANA_CORTO, manuales: body.contratos_short }),
+        cargarCalls({ broker, ticker, vencimiento: vencLeaps, ventana: VENTANA_LEAPS, manuales: body.contratos_leaps }),
     ]);
+
+    const callsShort = cadenaShort.contratos;
+    const callsLeaps = cadenaLeaps.contratos;
+    const fechaShort = cadenaShort.fecha;
+    const fechaLeaps = cadenaLeaps.fecha;
 
     const leaps = candidatos(callsLeaps, {
         min: f.leaps_delta_min, max: f.leaps_delta_max, objetivo: f.leaps_delta_objetivo,
@@ -142,6 +175,9 @@ export const optimizar = async (body = {}) => {
     });
 
     const resumenDatos = {
+        venc_short: fechaShort,
+        venc_leaps: fechaLeaps,
+        fechas_automaticas: !vencShort || !vencLeaps,
         contratos_short: callsShort.length,
         contratos_leaps: callsLeaps.length,
         candidatos_leaps: leaps.length,
@@ -150,12 +186,14 @@ export const optimizar = async (body = {}) => {
 
     if (!leaps.length || !cortos.length) {
         throw boom.badData(
-            'No hay candidatos con precio y delta en esos vencimientos (¿mercado cerrado o vencimiento sin contratos?).',
+            !fechaShort || !fechaLeaps
+                ? 'No hay vencimientos con precio en las ventanas automáticas (corto a 30-45 días, LEAPS a más de 1 año); ¿mercado cerrado?'
+                : 'No hay candidatos con precio y delta en esos vencimientos (¿mercado cerrado o vencimiento sin contratos?).',
             resumenDatos
         );
     }
 
-    const dteShort = Math.max((new Date(vencShort).getTime() - Date.now()) / MS_POR_DIA, 1);
+    const dteShort = Math.max(diasHasta(fechaShort), 1);
     const validas = [];
     const descartadas = [];
 
@@ -168,8 +206,8 @@ export const optimizar = async (body = {}) => {
                 precio_subyacente: spot,
                 k_leaps: L.strike,
                 k_short: C.strike,
-                fecha_leaps: vencLeaps,
-                fecha_short: vencShort,
+                fecha_leaps: fechaLeaps,
+                fecha_short: fechaShort,
                 prima_leaps: r4(mid(L)),
                 prima_short: r4(mid(C)),
                 volatilidad: r4(L.iv ?? 0.30),
@@ -184,6 +222,7 @@ export const optimizar = async (body = {}) => {
                     entrada,
                     occ: { leaps: L.occ, corto: C.occ },
                     delta_alpaca: { leaps: L.delta, corto: C.delta },
+                    iv_alpaca: { leaps: L.iv, corto: C.iv },
                     analisis: a.analisis,
                     metricas: {
                         rendimiento_mensual: r4((entrada.prima_short / deb) * (30 / dteShort)),
@@ -225,8 +264,8 @@ export const optimizar = async (body = {}) => {
     return {
         ticker,
         precio_subyacente: spot,
-        venc_short: vencShort,
-        venc_leaps: vencLeaps,
+        venc_short: fechaShort,
+        venc_leaps: fechaLeaps,
         criterio: PESOS,
         datos: { ...resumenDatos, combinaciones_validas: validas.length, combinaciones_descartadas: descartadas.length },
         mejores: validas.slice(0, top).map((v, i) => ({
@@ -241,6 +280,7 @@ export const optimizar = async (body = {}) => {
             breakeven: v.analisis.breakevens,
             metricas: v.metricas,
             delta_alpaca: v.delta_alpaca,
+            iv_alpaca: v.iv_alpaca,
             // Listo para mandarlo tal cual a POST /estrategias/pmcc y luego ejecutar
             body_para_guardar: v.entrada,
         })),

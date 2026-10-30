@@ -1,176 +1,135 @@
-import boom from '@hapi/boom';
+// GET /recomendaciones: las mejores empresas para cada estrategia, sin parámetros.
+// Todas las estrategias comparten la misma materia prima (universo, precios, barras diarias y poder de compra),
+// que se descarga una sola vez por actualización. El resultado se guarda en memoria:
+//   - cada petición lee la memoria (respuesta instantánea, sin llamadas a Alpaca);
+//   - si los datos ya están viejos, se responde con lo guardado y se actualiza en segundo plano;
+//   - solo la primera petición después de arrancar el servidor espera el cálculo.
+import Etiqueta from '../models/Etiqueta.js';
+import { SP500_FALLBACK } from '../utils/sp500.js';
 import { getBroker } from './brokers/index.js';
-import { leerOCC } from '../utils/occ.js'; // <-- Importante para leer el strike del OCC
+import { recomendarPMCC } from './pmccRecomendar.service.js';
 
-// Caché en memoria
-let cache = {
-    actualizado_en: null,
-    mercado_abierto: false,
-    wheel: [],
-    error: null
+const MINUTO = 60 * 1000;
+const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
+const VIGENCIA_MERCADO_CERRADO = 60 * MINUTO;
+const UNIVERSO_MAX = 60;
+const BARRAS_POR_ACCION = 70;   // ~3 meses de días hábiles (promedio de 50 días y HV de 60)
+const DIAS_CALENDARIO = 110;    // rango que se le pide a Alpaca para juntar esas barras
+
+// Cada estrategia agrega aquí su función: recibe la materia prima y regresa sus empresas.
+const ESTRATEGIAS = {
+    pmcc: recomendarPMCC,
 };
 
-const TICKERS_BASE = ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'META', 'TSLA', 'JPM', 'V', 'JNJ', 'WMT', 'PG', 'HD', 'CVX', 'LLY', 'MRK', 'ABBV', 'PEP', 'KO', 'AVGO'];
+const PENDIENTES = ['wheel', 'ratio_backspread', 'gamma_scalping'];
 
-// Calcula la Volatilidad Histórica (desviación estándar de retornos logarítmicos)
-const calcularHV = (barras, dias = 20) => {
-    if (!barras || barras.length < dias + 1) return null;
-    const cierres = barras.slice(-(dias + 1)).map(b => b.c);
-    const retornos = [];
-    for (let i = 1; i < cierres.length; i++) {
-        retornos.push(Math.log(cierres[i] / cierres[i - 1]));
-    }
-    const media = retornos.reduce((a, b) => a + b, 0) / retornos.length;
-    const varianza = retornos.reduce((a, b) => a + Math.pow(b - media, 2), 0) / (retornos.length - 1);
-    return Math.sqrt(varianza * 252); // Anualizada (252 días de trading)
+let memoria = null;       // último resultado calculado
+let enCurso = null;       // promesa de la actualización que está corriendo, para no lanzar dos a la vez
+let ultimoError = null;
+
+// Horario regular de la bolsa de Nueva York: lunes a viernes de 9:30 a 16:00 (no considera días festivos)
+export const mercadoAbierto = (ahora = new Date()) => {
+    const partes = Object.fromEntries(
+        new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+        }).formatToParts(ahora).map((p) => [p.type, p.value])
+    );
+
+    if (['Sat', 'Sun'].includes(partes.weekday)) return false;
+    const minutos = Number(partes.hour) * 60 + Number(partes.minute);
+
+    return minutos >= 9 * 60 + 30 && minutos < 16 * 60;
 };
 
-// Verifica si el mercado está abierto (hora de Nueva York)
-const esMercadoAbierto = () => {
-    const ahora = new Date();
-    // Convertir a hora de Nueva York (EST/EDT)
-    const ny = new Date(ahora.toLocaleString('en-US', { timeZone: 'America/New_York' }));
-    const dia = ny.getDay();
-    const hora = ny.getHours();
-    const minutos = ny.getMinutes();
-    const horaDecimal = hora + minutos / 60;
-
-    if (dia === 0 || dia === 6) return false; // Fin de semana
-    return horaDecimal >= 9.5 && horaDecimal < 16; // 9:30 a 16:00
-};
-
-// Función principal que se ejecuta en segundo plano
-export const actualizarRecomendaciones = async () => {
-    console.log('🔄 Actualizando recomendaciones de The Wheel...');
+// Mismo universo que /analisis/preseleccion: la etiqueta "sp500_universo" o la lista de respaldo
+const cargarUniverso = async () => {
     try {
-        const broker = getBroker('alpaca');
+        const etiqueta = await Etiqueta.findOne({ clave: 'sp500_universo' }).lean();
 
-        // 1. Obtener poder de compra de la cuenta
-        const cuenta = await broker.obtenerCuenta();
-        const poderCompra = Number(cuenta.buying_power) || 0;
-
-        // 2. Obtener barras diarias (últimos 30 días para HV)
-        const barras = await broker.obtenerBars({ symbols: TICKERS_BASE, timeframe: '1Day', limit: 30, dias: 40 });
-        
-        // 3. Obtener spots
-        const spots = await broker.obtenerSpot(TICKERS_BASE);
-
-        const candidatos = [];
-
-        // 4. Evaluar cada ticker
-        for (const ticker of TICKERS_BASE) {
-            const spot = spots[ticker];
-            const barrasTicker = barras[ticker];
-            if (!spot || !barrasTicker) continue;
-
-            const hv = calcularHV(barrasTicker, 20);
-            if (!hv) continue;
-
-            // Calcular colateral mínimo aproximado (strike ~ spot - 5%)
-            const strikeAprox = Math.floor(spot * 0.95);
-            const colateral = strikeAprox * 100;
-
-            // Solo considerar si puedes pagar el colateral
-            if (colateral > poderCompra) continue;
-
-            candidatos.push({ ticker, spot, hv, strikeAprox, colateral });
+        if (etiqueta && Array.isArray(etiqueta.valor) && etiqueta.valor.length > 0) {
+            return etiqueta.valor.slice(0, UNIVERSO_MAX).map((t) => String(t).trim().toUpperCase());
         }
+    } catch { /* sin Mongo: lista de respaldo */ }
 
-        // 5. Para los candidatos, obtener IV y Delta de sus Puts
-        const recomendaciones = [];
-        for (const c of candidatos.slice(0, 8)) { // Límite de 8 para no saturar
-            try {
-                const cadena = await broker.obtenerCadena(c.ticker, { tipo: 'put' });
-                const snapshots = cadena?.snapshots || {};
-                
-                // Buscar el Put con Delta más cercano a -0.25 (o 0.25 en valor absoluto)
-                let mejorPut = null;
-                let mejorDeltaDist = Infinity;
-
-                for (const [occ, snap] of Object.entries(snapshots)) {
-                    let meta;
-                    // Usamos leerOCC para extraer el strike y el tipo del símbolo OCC
-                    try { meta = leerOCC(occ); } catch { continue; }
-                    if (meta.tipo !== 'PUT') continue;
-
-                    const delta = Math.abs(snap?.greeks?.delta || 0);
-                    const iv = snap?.impliedVolatility;
-                    const dist = Math.abs(delta - 0.25);
-                    
-                    if (dist < mejorDeltaDist && iv) {
-                        mejorDeltaDist = dist;
-                        mejorPut = { occ, delta, iv, strike: meta.strike };
-                    }
-                }
-
-                if (mejorPut) {
-                    const iv = mejorPut.iv;
-                    const ivMayorQueHv = iv > c.hv;
-                    const primaAnualizada = (mejorPut.strike * iv * 0.4); // Aproximación
-                    const score = (iv - c.hv) * 100 + (primaAnualizada / c.colateral) * 100;
-
-                    recomendaciones.push({
-                        ticker: c.ticker,
-                        spot: Number(c.spot.toFixed(2)),
-                        strike_sugerido: mejorPut.strike,
-                        colateral: c.colateral,
-                        hv_20d: Number((c.hv * 100).toFixed(2)),
-                        iv: Number((iv * 100).toFixed(2)),
-                        delta: Number(mejorPut.delta.toFixed(4)),
-                        score: Number(score.toFixed(2)),
-                        motivo: ivMayorQueHv 
-                            ? `IV (${(iv*100).toFixed(1)}%) > HV (${(c.hv*100).toFixed(1)}%) — Buena prima`
-                            : `IV (${(iv*100).toFixed(1)}%) < HV (${(c.hv*100).toFixed(1)}%) — Prima baja`,
-                        occ: mejorPut.occ
-                    });
-                }
-            } catch (err) {
-                // Si falla la cadena de un ticker, lo saltamos
-                continue;
-            }
-        }
-
-        // 6. Ordenar por score descendente y tomar los 5 mejores
-        recomendaciones.sort((a, b) => b.score - a.score);
-        const top5 = recomendaciones.slice(0, 5);
-
-        // 7. Actualizar caché
-        cache = {
-            actualizado_en: new Date().toISOString(),
-            mercado_abierto: esMercadoAbierto(),
-            wheel: top5,
-            poder_compra: poderCompra,
-            error: null
-        };
-
-        console.log(`✅ Recomendaciones actualizadas. ${top5.length} empresas encontradas.`);
-    } catch (error) {
-        console.error('❌ Error al actualizar recomendaciones:', error.message);
-        cache.error = error.message;
-    }
+    return SP500_FALLBACK.slice(0, UNIVERSO_MAX);
 };
 
-// Obtener recomendaciones desde caché
-export const obtenerRecomendaciones = () => {
-    if (!cache.actualizado_en) {
-        // Si nunca se ha ejecutado, forzar una actualización inmediata
-        actualizarRecomendaciones(); 
-        return {
-            actualizado_en: new Date().toISOString(),
-            mercado_abierto: esMercadoAbierto(),
-            wheel: [],
-            mensaje: 'Las recomendaciones se están calculando por primera vez. Intenta de nuevo en 10 segundos.',
-            calculando: true
-        };
+const calcular = async () => {
+    const inicio = Date.now();
+    const broker = getBroker('alpaca');
+    const universo = await cargarUniverso();
+
+    const [spots, barras, cuenta] = await Promise.all([
+        broker.obtenerSpot(universo),
+        broker.obtenerBars({ symbols: universo, timeframe: '1Day', limit: BARRAS_POR_ACCION, dias: DIAS_CALENDARIO, feed: 'iex' }),
+        broker.obtenerCuenta().catch((error) => {
+            console.warn(`recomendaciones: no se pudo leer la cuenta, se omite el filtro de capital: ${error.message}`);
+            return null;
+        }),
+    ]);
+
+    const poderCompra = cuenta ? Number(cuenta.options_buying_power ?? cuenta.buying_power) : null;
+    const datos = { universo, spots, barras, poder_compra: Number.isFinite(poderCompra) ? poderCompra : null };
+
+    const resultado = {};
+
+    for (const [nombre, recomendar] of Object.entries(ESTRATEGIAS)) {
+        try {
+            resultado[nombre] = await recomendar(datos);
+        } catch (error) {
+            console.error(`recomendaciones: falló ${nombre}`, error);
+            resultado[nombre] = { empresas: [], error: 'No se pudo calcular esta estrategia; revisa la consola del servidor.' };
+        }
     }
-    return cache;
+
+    const abierto = mercadoAbierto();
+    const ahora = Date.now();
+
+    return {
+        actualizado_en: new Date(ahora).toISOString(),
+        mercado_abierto: abierto,
+        proxima_actualizacion: new Date(ahora + (abierto ? VIGENCIA_MERCADO_ABIERTO : VIGENCIA_MERCADO_CERRADO)).toISOString(),
+        segundos_de_calculo: Number(((ahora - inicio) / 1000).toFixed(1)),
+        fuente_datos: {
+            acciones: 'Alpaca, feed IEX (plan gratuito: una sola bolsa)',
+            opciones: 'Alpaca, feed indicative (plan gratuito: precios estimados, no cotizaciones OPRA)',
+        },
+        universo: universo.length,
+        poder_compra: datos.poder_compra,
+        ...resultado,
+        pendientes: PENDIENTES,
+    };
 };
 
-// Iniciar el ciclo de actualización (cada 5 minutos)
-export const iniciarActualizacionesAutomaticas = () => {
-    // Primera ejecución inmediata
-    actualizarRecomendaciones();
-    // Actualizar cada 5 minutos
-    setInterval(actualizarRecomendaciones, 5 * 60 * 1000);
-    console.log('⏰ Servicio de recomendaciones iniciado (cada 5 minutos).');
+const actualizar = () => {
+    if (!enCurso) {
+        enCurso = calcular()
+            .then((r) => {
+                memoria = r;
+                ultimoError = null;
+                return r;
+            })
+            .catch((error) => { ultimoError = error; throw error; })
+            .finally(() => { enCurso = null; });
+    }
+
+    return enCurso;
+};
+
+export const obtenerRecomendaciones = async ({ refrescar = false } = {}) => {
+    // Primera vez (o refresco pedido): hay que esperar el cálculo
+    if (!memoria || refrescar) return { ...(await actualizar()), desde_memoria: false };
+
+    const vencida = Date.now() >= new Date(memoria.proxima_actualizacion).getTime();
+
+    if (vencida) {
+        actualizar().catch((error) => console.warn(`recomendaciones: falló la actualización en segundo plano: ${error.message}`));
+    }
+
+    return {
+        ...memoria,
+        desde_memoria: true,
+        actualizando: Boolean(enCurso),
+        ...(ultimoError && { aviso: `La última actualización falló; se muestran los datos de ${memoria.actualizado_en}.` }),
+    };
 };

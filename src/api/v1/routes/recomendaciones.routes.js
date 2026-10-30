@@ -8,32 +8,26 @@ const router = Router();
  * /recomendaciones:
  *   get:
  *     tags: [Recomendaciones]
- *     summary: Las 5 mejores empresas para operar The Wheel ahora mismo
- *     description: |
- *       Devuelve las mejores recomendaciones calculadas en tiempo real.
- *       Usa datos de Alpaca y se actualiza automáticamente cada 5 minutos.
- *       Incluye el poder de compra disponible para filtrar solo opciones que puedas pagar.
+ *     summary: Las 5 mejores empresas para cada estrategia, sin parámetros
+ *     description: >
+ *       Calcula en segundo plano y guarda en memoria las recomendaciones de cada estrategia
+ *       (cada 5 minutos con el mercado abierto y cada hora con el mercado cerrado). Cada petición
+ *       responde con lo guardado; solo la primera después de arrancar el servidor espera el cálculo.
+ *       Hoy incluye PMCC; wheel, ratio_backspread y gamma_scalping aparecen en "pendientes".
+ *       Datos del plan gratuito de Alpaca: acciones del feed IEX y opciones del feed indicative.
+ *     parameters:
+ *       - in: query
+ *         name: refrescar
+ *         required: false
+ *         schema: { type: boolean }
+ *         description: Opcional. true fuerza un cálculo nuevo en vez de usar la memoria.
  *     responses:
  *       200:
- *         description: Lista de recomendaciones
- *         content:
- *           application/json:
- *             example:
- *               message: "Recomendaciones obtenidas."
- *               data:
- *                 actualizado_en: "2026-10-26T18:30:00.000Z"
- *                 mercado_abierto: true
- *                 poder_compra: 100000
- *                 wheel:
- *                   - ticker: AAPL
- *                     spot: 345.20
- *                     strike_sugerido: 340
- *                     colateral: 34000
- *                     hv_20d: 22.5
- *                     iv: 34.1
- *                     delta: -0.2510
- *                     score: 14.5
- *                     motivo: "IV (34.1%) > HV (22.5%) — Buena prima"
+ *         description: >
+ *           actualizado_en, mercado_abierto, proxima_actualizacion y, por estrategia, la lista "empresas"
+ *           (ticker, puntaje, motivo, contrato sugerido y body_para_guardar).
+ *       503:
+ *         description: Faltan las llaves de Alpaca en el .env
  */
 router.get('/', RecomendacionesController.getRecomendaciones);
 

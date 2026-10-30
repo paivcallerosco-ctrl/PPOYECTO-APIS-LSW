@@ -36,12 +36,12 @@ const fetchJson = async (url, options = {}) => {
 
 export const obtenerCuenta = async () => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/account`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/account`);
 };
 
 export const obtenerPosiciones = async () => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/positions`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/positions`);
 };
 
 export const listarOrdenes = async ({ status, after, until, limit } = {}) => {
@@ -52,17 +52,17 @@ export const listarOrdenes = async ({ status, after, until, limit } = {}) => {
     if (until) params.set('until', until);
     if (limit) params.set('limit', limit);
     const qs = params.toString();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders${qs ? `?${qs}` : ''}`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/orders${qs ? `?${qs}` : ''}`);
 };
 
 export const consultarOrden = async (id) => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders/${encodeURIComponent(id)}`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/orders/${encodeURIComponent(id)}`);
 };
 
 export const enviarOrden = async (orden) => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders`, {
+    return fetchJson(`${config.ALPACA_TRADING_URL}/orders`, {
         method: 'POST',
         body: JSON.stringify(orden),
     });
@@ -70,7 +70,7 @@ export const enviarOrden = async (orden) => {
 
 export const cancelarOrden = async (id) => {
     llaves();
-    const url = `${config.ALPACA_TRADING_URL}/v2/orders/${encodeURIComponent(id)}`;
+    const url = `${config.ALPACA_TRADING_URL}/orders/${encodeURIComponent(id)}`;
     const res = await fetch(url, { method: 'DELETE', headers: headers() });
     if (res.status === 204 || res.ok) return { id, cancelada: true };
     const body = await res.json().catch(() => ({}));
@@ -122,7 +122,7 @@ export const obtenerSpot = async (tickers) => {
         .map((x) => String(x).trim().toUpperCase()).filter(Boolean);
     if (!lista.length) return {};
     const params = new URLSearchParams({ symbols: lista.join(','), feed: 'iex' });
-    const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/snapshots?${params}`);
+    const data = await fetchJson(`${config.ALPACA_DATA_URL}/stocks/snapshots?${params}`);
     const mapa = data?.snapshots ?? data ?? {};
     const out = {};
     for (const [sym, snap] of Object.entries(mapa)) {
@@ -166,7 +166,7 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
         });
         try {
             for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
-                const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/bars?${params}`);
+                const data = await fetchJson(`${config.ALPACA_DATA_URL}/stocks/bars?${params}`);
                 // Un mismo símbolo puede venir repartido en dos páginas: se juntan sus barras
                 for (const [sym, barras] of Object.entries(data?.bars ?? {})) {
                     (salida[sym] ??= []).push(...(barras ?? []));

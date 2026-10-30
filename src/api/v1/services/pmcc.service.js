@@ -1,11 +1,14 @@
 import boom from '@hapi/boom';
-import PMCC from '../models/pmcc.js';
-import { construirOCC } from '../utils/occ.js';
-import { validarObjectId } from './referencias.service.js';
-import { getBroker } from './brokers/index.js';
-import { precioBS, griegas } from '../quant/valuar.js';
+import PMCC from '../../v1/models/pmcc.js';
+import { construirOCC } from '../../v1/utils/occ.js';
+import { validarObjectId } from '../../v1/services/referencias.service.js';
+import { getBroker } from '../../v1/services/brokers/index.js';
+import { precioBS, griegas } from '../../v1/quant/valuar.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
+
+// Regla de CLAUDE.md: el LEAPS va en el dinero con delta de 0.80 o más
+export const DELTA_MIN_LEAPS = 0.80;
 
 const cargar = async (id) => {
     validarObjectId(id);
@@ -139,6 +142,15 @@ export const analizar = (body) => {
     if (ancho <= debito) {
         throw boom.badData(
             `Estructura inválida: el ancho entre strikes (${r2(ancho)}) debe ser mayor al débito neto (${r2(debito)}).`
+        );
+    }
+
+    const deltaLeaps = piernas[0].griegas.delta;
+
+    if (deltaLeaps < DELTA_MIN_LEAPS) {
+        throw boom.badData(
+            `El LEAPS debe tener delta de ${DELTA_MIN_LEAPS} o más para sustituir a las acciones (este tiene ${r2(deltaLeaps)}). ` +
+            'Usa un strike más bajo.'
         );
     }
 
