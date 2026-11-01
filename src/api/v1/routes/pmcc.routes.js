@@ -146,6 +146,8 @@ router.post('/', PMCCController.crear);
  *     description: >
  *       Solo funciona si la posición está en BORRADOR. Envía una orden mleg de tipo limit
  *       con limit_price igual al débito neto. Al enviarla, la posición pasa a ENVIADA.
+ *       Si alguna prima proviene del modelo Black-Scholes y no del mercado, se rechaza
+ *       con 422 para no mandar un precio límite alejado del real.
  *     parameters:
  *       - in: path
  *         name: id
@@ -171,6 +173,11 @@ router.post('/', PMCCController.crear);
  *         content:
  *           application/json:
  *             schema: { $ref: '#/components/schemas/PMCCError' }
+ *       422:
+ *         description: Alguna prima viene del modelo y no del mercado (falta prima_leaps o prima_short reales)
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
  */
 router.post('/:id/ejecutar', PMCCController.ejecutar);
 
@@ -180,7 +187,11 @@ router.post('/:id/ejecutar', PMCCController.ejecutar);
  *   get:
  *     tags: [PMCC]
  *     summary: Consulta el estado de la orden en Alpaca
- *     description: Si la orden está filled, la posición pasa a ABIERTA y se guarda el precio de ejecución.
+ *     description: >
+ *       Consulta la orden en Alpaca y actualiza la posición: filled pasa a ABIERTA,
+ *       partially_filled a PARCIAL, canceled a CANCELADA, rejected a RECHAZADA y expired a EXPIRADA.
+ *       Guarda precio y cantidad ejecutada. En estados terminales responde con lo guardado
+ *       (_desdeCache: true) sin volver a consultar Alpaca.
  *     parameters:
  *       - in: path
  *         name: id
