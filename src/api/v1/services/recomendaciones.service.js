@@ -8,6 +8,7 @@ import Etiqueta from '../models/Etiqueta.js';
 import { SP500_FALLBACK } from '../utils/sp500.js';
 import { getBroker } from './brokers/index.js';
 import { recomendarPMCC } from './pmccRecomendar.service.js';
+import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
 
 const MINUTO = 60 * 1000;
 const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
@@ -19,9 +20,10 @@ const DIAS_CALENDARIO = 110;    // rango que se le pide a Alpaca para juntar esa
 // Cada estrategia agrega aquí su función: recibe la materia prima y regresa sus empresas.
 const ESTRATEGIAS = {
     pmcc: recomendarPMCC,
+    gamma_scalping: recomendarGammaScalping,
 };
 
-const PENDIENTES = ['wheel', 'ratio_backspread', 'gamma_scalping'];
+const PENDIENTES = ['wheel', 'ratio_backspread'];
 
 let memoria = null;       // último resultado calculado
 let enCurso = null;       // promesa de la actualización que está corriendo, para no lanzar dos a la vez

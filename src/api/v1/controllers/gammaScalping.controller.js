@@ -18,6 +18,13 @@ export const crear = async (req, res, next) => {
 export const ajustar = async (req, res, next) => {
     try {
         const resultado = await GammaService.ajustar(req.params.id, req.body);
-        res.status(200).json(OK('Posición ajustada (Gamma Scalped).', resultado));
+        res.status(200).json(OK(resultado.rebalanceado ? 'Posición ajustada (Gamma Scalped).' : resultado.mensaje, resultado));
+    } catch (error) { next(error); }
+};
+
+export const seguimiento = async (req, res, next) => {
+    try {
+        const resultado = await GammaService.seguimiento(req.params.id, req.query);
+        res.status(200).json(OK('Seguimiento de la posición de Gamma Scalping.', resultado));
     } catch (error) { next(error); }
 };
