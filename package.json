@@ -10,7 +10,9 @@
     "dev": "nodemon --exec npm run babel-node -- src/index.js",
     "build": "babel src --out-dir dist",
     "start": "node dist/index.js",
-    "test:motor": "babel-node --config-file ./src/.babelrc scripts/probar-multipierna.js"
+    "test:motor": "babel-node --config-file ./src/.babelrc scripts/probar-multipierna.js",
+    "test:gamma": "babel-node --config-file ./src/.babelrc scripts/probar-gamma.js && babel-node --config-file ./src/.babelrc scripts/probar-gamma-recomendacion.js"
+
   },
   "keywords": [],
   "author": "",
