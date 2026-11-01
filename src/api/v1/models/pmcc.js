@@ -29,10 +29,10 @@ const pmccSchema = new mongoose.Schema(
     {
         ticker: { type: String, required: true, uppercase: true, trim: true },
         estado: {
-            type: String,
-            enum: ['BORRADOR', 'ENVIADA', 'ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA'],
-            default: 'BORRADOR',
-        },
+        type: String,
+        enum: ['BORRADOR', 'ENVIADA', 'PARCIAL', 'ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA', 'RECHAZADA'],
+        default: 'BORRADOR',
+    },
         mercado: {
             precio_subyacente: { type: Number, required: true, min: 0 },
             T_leaps: { type: Number, required: true, min: 0 },
@@ -62,6 +62,8 @@ const pmccSchema = new mongoose.Schema(
             orden_id: String,
             estado_orden: String,
             precio_ejecucion: numero,
+            cantidad_ejecutada: numero,   // NUEVO
+            actualizada_en: Date,         // NUEVO
             enviada_en: Date,
         },
         estrategia_id: { type: String },
