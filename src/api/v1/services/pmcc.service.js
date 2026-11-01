@@ -221,6 +221,21 @@ export const ejecutar = async (id) => {
 
     if (doc.estado !== 'BORRADOR') throw boom.conflict('Solo se puede ejecutar en BORRADOR.');
 
+    // Si una prima salió del modelo (Black-Scholes) y no del mercado, el precio límite
+    // puede estar lejos del real: la orden no se llenaría o se llenaría cara.
+    const delModelo = doc.piernas.filter((p) => p.prima_origen !== 'MERCADO');
+
+    if (delModelo.length) {
+        const detalle = delModelo
+            .map((p) => `${p.accion} strike ${p.strike}`)
+            .join(' | ');
+
+        throw boom.badData(
+            `No se puede ejecutar: las primas de ${detalle} vienen del modelo Black-Scholes, no del mercado. ` +
+            'Vuelve a guardar la PMCC enviando prima_leaps y prima_short reales de la cadena de Alpaca.'
+        );
+    }
+
     const legs = doc.piernas.map((p) => {
         if (!p.simbolo_occ) throw boom.badRequest('Las piernas requieren símbolo OCC.');
 
@@ -270,15 +285,54 @@ export const seguimiento = async (id) => {
 
     if (!doc.broker?.orden_id) throw boom.badRequest('No hay orden enviada.');
 
+    // Estados terminales: no volvemos a consultar Alpaca ni sobreescribimos nada
+    const ESTADOS_TERMINALES = ['ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA', 'RECHAZADA'];
+
+    if (ESTADOS_TERMINALES.includes(doc.estado)) {
+        return {
+            estado: doc.estado,
+            orden_alpaca: {
+                id: doc.broker.orden_id,
+                status: doc.broker.estado_orden?.toLowerCase() ?? null,
+                filled_avg_price: doc.broker.precio_ejecucion ?? null,
+                filled_qty: doc.broker.cantidad_ejecutada ?? null,
+                _desdeCache: true,
+            },
+        };
+    }
+
     const broker = getBroker('alpaca');
     const orden = await broker.consultarOrden(doc.broker.orden_id);
 
-    if (orden.status === 'filled' && doc.estado !== 'ABIERTA') {
-        doc.estado = 'ABIERTA';
-        doc.broker.estado_orden = 'FILLED';
-        doc.broker.precio_ejecucion = Number(orden.filled_avg_price);
-        await doc.save();
+    const estadoAlpaca = String(orden.status ?? '').toLowerCase();
+
+    // Mapeo de estados de Alpaca a estados del PMCC
+    const mapa = {
+        filled: 'ABIERTA',
+        partially_filled: 'PARCIAL',
+        canceled: 'CANCELADA',
+        rejected: 'RECHAZADA',
+        expired: 'EXPIRADA',
+    };
+
+    if (mapa[estadoAlpaca]) doc.estado = mapa[estadoAlpaca];
+
+    // Si se canceló o expiró pero ya se había llenado algo, queda PARCIAL (no CANCELADA/EXPIRADA)
+    const llenado = Number(orden.filled_qty ?? 0);
+
+    if ((estadoAlpaca === 'canceled' || estadoAlpaca === 'expired') && llenado > 0) {
+        doc.estado = 'PARCIAL';
     }
+    
+    const precio = Number(orden.filled_avg_price);
+
+    doc.broker.estado_orden = estadoAlpaca.toUpperCase();
+    doc.broker.cantidad_ejecutada = Number(orden.filled_qty ?? 0);
+    doc.broker.actualizada_en = new Date();
+
+    if (Number.isFinite(precio) && precio > 0) doc.broker.precio_ejecucion = precio;
+
+    await doc.save();
 
     return { estado: doc.estado, orden_alpaca: orden };
 };
