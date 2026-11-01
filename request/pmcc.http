@@ -1,11 +1,14 @@
 @api = http://localhost:3020/api/v1
-@api2 = http://localhost:3020/api/v2
+
+###============================================================
+### PMCC: análisis, guardado y ejecución
+### ============================================================
 
 ### 1. Analizar PMCC (válido: ancho 140 > débito 136.98)
 # Compramos LEAPS de AAPL Strike 220 (vence 2027-12-17) y vendemos CALL de 360 (vence 2026-11-20).
 POST {{api}}/estrategias/pmcc/analizar
 Content-Type: application/json
-
+  
 {
   "ticker": "AAPL",
   "precio_subyacente": 343.39,
@@ -51,10 +54,71 @@ Content-Type: application/json
 }
 
 ### 3. Ejecutar (reemplaza el ID con el devuelto en el paso 2)
-POST {{api}}/estrategias/pmcc/6ad6d3dfff3242ef8d2cb362/ejecutar
+POST {{api}}/estrategias/pmcc/REEMPLAZA_ID/ejecutar
 
 ### 4. Seguimiento
-GET {{api}}/estrategias/pmcc/6ad6d3dfff3242ef8d2cb362/seguimiento
+GET {{api}}/estrategias/pmcc/REEMPLAZA_ID/seguimiento
+
+### ============================================================
+### PUNTO 6: No ejecutar si las primas vienen del modelo
+### ============================================================
+
+### P6.1 Guardar PMCC SIN primas (prima_origen = MODELO)
+POST {{api}}/estrategias/pmcc
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "precio_subyacente": 343.39,
+  "k_leaps": 220,
+  "k_short": 360,
+  "fecha_leaps": "2027-12-17",
+  "fecha_short": "2026-11-20",
+  "volatilidad": 0.27
+}
+
+### P6.2 Ejecutar la de arriba: DEBE DAR 422 y NO crear orden
+# Pega el _id que devolvió P6.1
+POST {{api}}/estrategias/pmcc/REEMPLAZA_ID_P61/ejecutar
+
+### ============================================================
+### PUNTO 5: Seguimiento reconoce cancelada/rechazada/expirada/parcial
+### ============================================================
+
+### P5.1 Guardar PMCC CON primas reales
+POST {{api}}/estrategias/pmcc
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "precio_subyacente": 343.39,
+  "k_leaps": 220,
+  "k_short": 360,
+  "fecha_leaps": "2027-12-17",
+  "fecha_short": "2026-11-20",
+  "prima_leaps": 142.00,
+  "prima_short": 5.02,
+  "volatilidad": 0.27
+}
+
+### P5.2 Ejecutar (pega el _id de P5.1 y guarda el orden_id que responde)
+POST {{api}}/estrategias/pmcc/REEMPLAZA_ID_P51/ejecutar
+
+### P5.3 Seguimiento inmediato: debe dar ENVIADA (o PARCIAL)
+GET {{api}}/estrategias/pmcc/REEMPLAZA_ID_P51/seguimiento
+
+### P5.4a Cancelar la orden en Alpaca (usa el orden_id de P5.2)
+DELETE {{api}}/orders/REEMPLAZA_ORDEN_ID
+
+### P5.4b Seguimiento después de cancelar: debe dar CANCELADA
+GET {{api}}/estrategias/pmcc/REEMPLAZA_ID_P51/seguimiento
+
+### P5.5 Repetir: debe seguir CANCELADA y traer _desdeCache: true
+GET {{api}}/estrategias/pmcc/REEMPLAZA_ID_P51/seguimiento
+
+### ============================================================
+### OPTIMIZAR Y RECOMENDACIONES
+### ============================================================
 
 ### 5. Optimizar: las 5 mejores PMCC con la cadena real de Alpaca (correr en horario de mercado)
 POST {{api}}/estrategias/pmcc/optimizar
@@ -67,16 +131,16 @@ Content-Type: application/json
   "top": 5
 }
 
-### 6. [v2] Optimizar sin fechas: la API elige el corto a 30-45 días y el LEAPS a un año o más
-POST {{api2}}/estrategias/pmcc/optimizar
+### 6. Optimizar sin fechas: la API elige el corto a 30-45 días y el LEAPS a un año o más
+POST {{api}}/estrategias/pmcc/optimizar
 Content-Type: application/json
 
 {
   "ticker": "AAPL"
 }
 
-### 7. [v2] Recomendaciones: las 5 mejores empresas para PMCC, sin parámetros
-GET {{api2}}/recomendaciones
+### 7. Recomendaciones: las 5 mejores empresas para PMCC, sin parámetros
+GET {{api}}/recomendaciones
 
-### 8. [v2] Recomendaciones forzando un cálculo nuevo (no usa la memoria)
-GET {{api2}}/recomendaciones?refrescar=true
+### 8. Recomendaciones forzando un cálculo nuevo (no usa la memoria)
+GET {{api}}/recomendaciones?refrescar=true
