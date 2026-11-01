@@ -13,7 +13,7 @@ const router = Router();
  *       Calcula en segundo plano y guarda en memoria las recomendaciones de cada estrategia
  *       (cada 5 minutos con el mercado abierto y cada hora con el mercado cerrado). Cada petición
  *       responde con lo guardado; solo la primera después de arrancar el servidor espera el cálculo.
- *       Hoy incluye PMCC; wheel, ratio_backspread y gamma_scalping aparecen en "pendientes".
+ *       Hoy incluye PMCC y Gamma Scalping; wheel y ratio_backspread aparecen en "pendientes".
  *       Datos del plan gratuito de Alpaca: acciones del feed IEX y opciones del feed indicative.
  *     parameters:
  *       - in: query

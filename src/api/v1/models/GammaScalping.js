@@ -1,44 +1,89 @@
 import mongoose from 'mongoose';
 
+// Pierna de la posición (tal como la valuó el motor al crear la posición)
+const piernaSchema = new mongoose.Schema(
+    {
+        accion: { type: String, enum: ['COMPRA', 'VENTA'], required: true },
+        tipo: { type: String, enum: ['CALL', 'PUT'], required: true },
+        strike: { type: Number, required: true, min: 0 },
+        cantidad: { type: Number, required: true, min: 1 },
+        prima: { type: Number, required: true, min: 0 },     // por acción, la que se pagó/cobró al abrir
+        iv: { type: Number, min: 0 },                         // volatilidad implícita con la que se valuó
+        fecha_vencimiento: { type: Date, required: true },
+    },
+    { _id: false }
+);
+
 const gammaScalpingSchema = new mongoose.Schema(
     {
         ticker: { type: String, required: true, uppercase: true, trim: true },
-        tipo_opcion: { type: String, enum: ['CALL', 'PUT'], required: true },
-        strike: { type: Number, required: true, min: 0 },
+        // LEG = una sola pierna · STRADDLE = call + put en el mismo strike · STRANGLE = call y put en strikes distintos
+        estructura: { type: String, enum: ['LEG', 'STRADDLE', 'STRANGLE'], default: 'LEG' },
+
+        // Campos de la versión anterior (una sola pierna); se conservan por compatibilidad
+        tipo_opcion: { type: String, enum: ['CALL', 'PUT'] },
+        strike: { type: Number, min: 0 },
+        strike_call: { type: Number, min: 0 },
+        strike_put: { type: Number, min: 0 },
+
+        piernas: { type: [piernaSchema], default: [] },
         fecha_vencimiento: { type: Date, required: true },
         cantidad_contratos: { type: Number, required: true, min: 1 },
+        // COMPRA = largo gamma (gamma scalping). VENTA = corto gamma ("reverse gamma scalping"), más riesgoso.
         accion_inicial: { type: String, enum: ['COMPRA', 'VENTA'], required: true },
-        
+
         mercado: {
             precio_subyacente: { type: Number, required: true },
             tasa_libre_riesgo: { type: Number, required: true },
             volatilidad: { type: Number, required: true },
+            dividendos: { type: Number, default: 0 },
         },
 
+        // Reglas de cobertura
+        umbral_delta_acciones: { type: Number, default: 10, min: 0 }, // se rebalancea si |delta total| supera estas acciones
+        costo_por_accion: { type: Number, default: 0.005, min: 0 },   // comisión + deslizamiento por acción operada (USD)
+        costo_por_contrato: { type: Number, default: 0.65, min: 0 },  // comisión por contrato (USD)
+
         estado: { type: String, enum: ['BORRADOR', 'ABIERTA', 'CERRADA'], default: 'BORRADOR' },
-        
-        // Aquí guardaremos la foto de las griegas y el capital inicial
+
+        // Foto de las griegas y de la cobertura inicial
         analisis_inicial: {
             credito_neto: Number,
             delta_neto: Number,
             gamma_neta: Number,
             vega_neta: Number,
             theta_neta: Number,
-            acciones_requeridas: Number, // Para neutralizar el Delta
+            acciones_requeridas: Number,            // para neutralizar la delta (negativo = vender)
+            gamma_dolar_1pct: Number,               // delta en USD que se gana por cada 1% de movimiento
+            movimiento_breakeven_dia: Number,       // USD que debe moverse la acción al día para pagar el theta
+            volatilidad_equilibrio: Number,         // volatilidad realizada anual con la que gamma paga el theta
         },
-        
-        // Historial de ajustes (compras/ventas de acciones para mantener Delta Neutral)
+
+        // Datos de la apertura (se llenan al abrir la posición)
+        apertura: {
+            fecha: Date,
+            precio_subyacente: Number,
+            prima_neta: Number,                     // por acción: Σ signo · cantidad · prima (débito > 0)
+        },
+
+        // Libro de las acciones de cobertura
+        posicion_acciones: { type: Number, default: 0 },   // acciones en cartera (negativo = en corto)
+        caja_acciones: { type: Number, default: 0 },       // flujo de efectivo de las acciones (compras −, ventas +)
+        costos_acumulados: { type: Number, default: 0 },   // comisiones y deslizamiento pagados (USD)
+
+        // Historial de rebalanceos. delta_antes / delta_despues = delta TOTAL en acciones (opciones + acciones).
         ajustes: [
             {
                 fecha: { type: Date, default: Date.now },
                 precio_subyacente: Number,
                 accion: { type: String, enum: ['COMPRA', 'VENTA'] },
                 cantidad_acciones: Number,
+                acciones_totales: Number,           // acciones en cartera después del ajuste
                 delta_antes: Number,
                 delta_despues: Number,
-                pl_acumulado: Number,
-            }
-        ]
+                pl_acumulado: Number,               // P/L total (opciones + acciones − costos) en USD, calculado por el servidor
+            },
+        ],
     },
     { timestamps: true, versionKey: false }
 );
