@@ -25,6 +25,7 @@ import pmccRoutes from './pmcc.routes.js';
 import gammaScalpingRoutes from './gammaScalping.routes.js';
 import systemRoutes from './system.routes.js';
 import monitorRoutes from './monitor.routes.js';
+import recomendacionesRoutes from './recomendaciones.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
@@ -65,6 +66,8 @@ const routerAPI = (app) => {
   router.use('/recommend-option-symbol', recommendSymbolRoutes);
   router.use('/analisis/preseleccion', preseleccionRoutes);
   router.use('/', coberturasRoutes);
+
+  router.use('/recomendaciones', recomendacionesRoutes);
 
   return router;
 };
