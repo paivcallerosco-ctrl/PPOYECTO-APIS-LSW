@@ -1,9 +1,9 @@
 import boom from '@hapi/boom';
-import PMCC from '../../v1/models/pmcc.js';
-import { construirOCC } from '../../v1/utils/occ.js';
-import { validarObjectId } from '../../v1/services/referencias.service.js';
-import { getBroker } from '../../v1/services/brokers/index.js';
-import { precioBS, griegas } from '../../v1/quant/valuar.js';
+import PMCC from '../models/pmcc.js';
+import { construirOCC } from '../utils/occ.js';
+import { validarObjectId } from '../services/referencias.service.js';
+import { getBroker } from '../services/brokers/index.js';
+import { precioBS, griegas } from '../quant/valuar.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 

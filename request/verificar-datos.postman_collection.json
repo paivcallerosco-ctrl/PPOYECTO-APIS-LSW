@@ -1,17 +1,13 @@
 {
   "info": {
     "name": "Verificar datos - Equipo 2 Balines",
-    "description": "Paso 1 antes de la API de lo óptimo: confirma que los datos que llegan de Alpaca son correctos. Correr con el servidor arriba (npm run dev) y en horario de mercado (8:30 a 15:00 hora de CDMX), si no bid/ask llegan en 0. Correr la colección completa con Run collection y tomar captura de la pestaña de resultados de tests. Los requests 3 y 4 eligen solos el call corto (delta ~0.30) y el LEAPS (delta de 0.80 o más, la regla del PMCC) y el 5 los manda a analizar. Los requests 1 a 7 usan la v1 (/api/v1). El 8 y el 9 usan la v2 (/api/v2): el 8 optimiza sin fechas (la API las elige) y el 9 pide GET /recomendaciones, las 5 mejores empresas para PMCC.",
+    "description": "Paso 1 antes de la API de lo óptimo: confirma que los datos que llegan de Alpaca son correctos. Correr con el servidor arriba (npm run dev) y en horario de mercado (8:30 a 15:00 hora de CDMX), si no bid/ask llegan en 0. Correr la colección completa con Run collection y tomar captura de la pestaña de resultados de tests. Los requests 3 y 4 eligen solos el call corto (delta ~0.30) y el LEAPS (delta de 0.80 o más, la regla del PMCC) y el 5 los manda a analizar. Todos usan /api/v1. El 8 optimiza sin fechas (la API las elige) y el 9 pide GET /recomendaciones, las 5 mejores empresas para PMCC.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "api",
       "value": "http://localhost:3020/api/v1"
-    },
-    {
-      "key": "api2",
-      "value": "http://localhost:3020/api/v2"
     },
     {
       "key": "ticker",
@@ -332,7 +328,7 @@
       }
     },
     {
-      "name": "8. [v2] Optimizar PMCC sin fechas (la API elige los vencimientos)",
+      "name": "8. Optimizar PMCC sin fechas (la API elige los vencimientos)",
       "event": [
         {
           "listen": "test",
@@ -361,7 +357,7 @@
             "value": "application/json"
           }
         ],
-        "url": "{{api2}}/estrategias/pmcc/optimizar",
+        "url": "{{api}}/estrategias/pmcc/optimizar",
         "body": {
           "mode": "raw",
           "raw": "{\n  \"ticker\": \"{{ticker}}\"\n}"
@@ -369,7 +365,7 @@
       }
     },
     {
-      "name": "9. [v2] Recomendaciones: las 5 mejores empresas para PMCC",
+      "name": "9. Recomendaciones: las 5 mejores empresas para PMCC",
       "event": [
         {
           "listen": "test",
@@ -392,7 +388,7 @@
       ],
       "request": {
         "method": "GET",
-        "url": "{{api2}}/recomendaciones"
+        "url": "{{api}}/recomendaciones"
       }
     }
   ]

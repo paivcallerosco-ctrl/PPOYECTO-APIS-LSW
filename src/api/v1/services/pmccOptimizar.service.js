@@ -1,8 +1,8 @@
 // Optimizador PMCC: prueba combinaciones LEAPS (Δ ~0.80) × call corto (Δ ~0.30) con la cadena real,
 // analiza cada una con el mismo motor de /pmcc/analizar y regresa las mejores ordenadas por puntaje.
 import boom from '@hapi/boom';
-import { getBroker } from '../../v1/services/brokers/index.js';
-import { leerOCC, construirOCC } from '../../v1/utils/occ.js';
+import { getBroker } from '../services/brokers/index.js';
+import { leerOCC, construirOCC } from '../utils/occ.js';
 import { analizar, DELTA_MIN_LEAPS } from './pmcc.service.js';
 
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
