@@ -9,6 +9,8 @@ import { SP500_FALLBACK } from '../utils/sp500.js';
 import { getBroker } from './brokers/index.js';
 import { recomendarPMCC } from './pmccRecomendar.service.js';
 import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
+import { recomendarWheel } from './wheelRecomendar.service.js'; // <-- IMPORTAMOS EL NUEVO SERVICIO
+import { recomendarRatio } from './ratioRecomendar.service.js';
 
 const MINUTO = 60 * 1000;
 const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
@@ -21,9 +23,11 @@ const DIAS_CALENDARIO = 110;    // rango que se le pide a Alpaca para juntar esa
 const ESTRATEGIAS = {
     pmcc: recomendarPMCC,
     gamma_scalping: recomendarGammaScalping,
+    wheel: recomendarWheel,
+    ratio_backspread: recomendarRatio, // <-- AGREGA ESTO
 };
 
-const PENDIENTES = ['wheel', 'ratio_backspread'];
+const PENDIENTES = []; // <-- QUITAMOS 'wheel' DE LOS PENDIENTES
 
 let memoria = null;       // último resultado calculado
 let enCurso = null;       // promesa de la actualización que está corriendo, para no lanzar dos a la vez

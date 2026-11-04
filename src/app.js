@@ -17,9 +17,6 @@ import routeAPI from "./api/v1/routes/index.js";
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './api/v1/docs/swagger.js';
 
-// Servicios en segundo plano
-import * as RecomendacionesService from './api/v1/services/recomendaciones.service.js';
-
 const app = express();
 
 //FIC: Settings
@@ -75,11 +72,5 @@ app.use((err, req, res, next) => {
   if (status >= 500) console.error(err);
   res.status(status).json(FAIL(message));
 });
-
-// Iniciar precarga de recomendaciones
-console.log('🔄 Cargando recomendaciones iniciales...');
-RecomendacionesService.obtenerRecomendaciones()
-    .then(() => console.log('✅ Recomendaciones cargadas en caché.'))
-    .catch((err) => console.log('❌ Error al cargar recomendaciones:', err.message));
 
 export default app;

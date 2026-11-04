@@ -12,31 +12,44 @@ const calcularT = (fecha) => {
     return (d.getTime() - Date.now()) / MS_POR_ANIO;
 };
 
-// 1. ANÁLISIS (Ajustado con costo base real)
-export const analizar = (body) => {
+// 1. ANÁLISIS (Con validaciones estrictas)
+export const analizar = (body = {}) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, precio_subyacente, volatilidad } = body;
 
-    if (!['CASH_SECURED_PUT', 'COVERED_CALL'].includes(tipo_operacion)) throw boom.badRequest('tipo_operacion inválido.');
+    if (!['CASH_SECURED_PUT', 'COVERED_CALL'].includes(tipo_operacion)) {
+        throw boom.badRequest('tipo_operacion inválido.');
+    }
+    
     const T = calcularT(fecha_vencimiento);
     if (!(T > 0)) throw boom.badRequest('El vencimiento debe ser futuro.');
 
+    // 👇 VALIDACIONES AGREGADAS PARA EVITAR NULLS Y NEGATIVOS
     const S = Number(precio_subyacente);
+    if (!(S > 0)) throw boom.badRequest('precio_subyacente es obligatorio y debe ser mayor a 0.');
+    
+    const K = Number(strike);
+    if (!(K > 0)) throw boom.badRequest('strike debe ser mayor a 0.');
+
     const prima = Number(prima_cobrada);
+    if (!(prima >= 0)) throw boom.badRequest('prima_cobrada no puede ser negativa.');
+    
     const cant = Number(contratos) || 1;
+    if (!Number.isInteger(cant) || cant < 1) throw boom.badRequest('contratos debe ser un entero mayor o igual a 1.');
+    // 👆 FIN DE VALIDACIONES
+
     const sigma = Number(volatilidad) || 0.30;
 
     const tipoOpcion = tipo_operacion === 'CASH_SECURED_PUT' ? 'PUT' : 'CALL';
-    const g = griegas(tipoOpcion, S, strike, T, 0.05, sigma, 0);
+    const g = griegas(tipoOpcion, S, K, T, 0.05, sigma, 0);
     
-    let capital_asegurado = tipo_operacion === 'CASH_SECURED_PUT' ? strike * 100 * cant : S * 100 * cant;
+    let capital_asegurado = tipo_operacion === 'CASH_SECURED_PUT' ? K * 100 * cant : S * 100 * cant;
     let rendimientoPeriodo = (prima * 100 * cant) / capital_asegurado;
     let rendimiento_anualizado = rendimientoPeriodo * (365 / (T * 365));
 
-    // El punto de equilibrio real (Costo base ajustado)
-    const punto_equilibrio = tipo_operacion === 'CASH_SECURED_PUT' ? strike - prima : S - prima;
+    const punto_equilibrio = tipo_operacion === 'CASH_SECURED_PUT' ? K - prima : S - prima;
 
     return {
-        ticker, tipo_operacion, strike, fecha_vencimiento, precio_subyacente: S, T: Number(T.toFixed(6)),
+        ticker, tipo_operacion, strike: K, fecha_vencimiento, precio_subyacente: S, T: Number(T.toFixed(6)),
         analisis: {
             griegas: { delta: Number(g.delta.toFixed(4)), theta: Number(g.theta.toFixed(4)) },
             capital_asegurado: Number(capital_asegurado.toFixed(2)),
@@ -49,21 +62,26 @@ export const analizar = (body) => {
 };
 
 // 2. CREAR (Genera el ciclo_id o usa el que venga en el body)
-export const crear = async (body) => {
+export const crear = async (body = {}) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura, ciclo_id } = body;
     
-    // Si no viene ciclo_id, generamos uno nuevo (ej. para el primer Put)
+    // Si no viene ciclo_id, generamos uno nuevo
     const finalCicloId = ciclo_id || new mongoose.Types.ObjectId().toString();
     
+    // Nos aseguramos de que los datos sean numéricos antes de operar
+    const K = Number(strike);
+    const prima = Number(prima_cobrada);
+    const cant = Number(contratos) || 1;
+    
     // Calculamos el costo base ajustado
-    const costo_base = tipo_operacion === 'CASH_SECURED_PUT' ? strike - prima_cobrada : null;
+    const costo_base = tipo_operacion === 'CASH_SECURED_PUT' ? K - prima : null;
 
     const doc = new Posicion({
-        ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura,
+        ticker, tipo_operacion, strike: K, fecha_vencimiento, prima_cobrada: prima, contratos: cant, fecha_apertura,
         estado: 'ABIERTA', 
         ciclo_id: finalCicloId,
         costo_base_ajustado: costo_base,
-        primas_totales: prima_cobrada * 100 * contratos
+        primas_totales: prima * 100 * cant
     });
 
     try { return await doc.save(); } 
@@ -71,7 +89,7 @@ export const crear = async (body) => {
 };
 
 // 3. AVANZAR (Con transacciones y salidas completas)
-export const avanzar = async (id, body) => {
+export const avanzar = async (id, body = {}) => {
     validarObjectId(id);
     const { accion } = body; // 'ASIGNAR', 'EXPIRAR', 'EJERCER'
     
@@ -159,7 +177,7 @@ export const resumenCiclo = async (ciclo_id) => {
     };
 };
 
-// 5. LISTAR TODAS LAS POSICIONES (Faltaba esta función)
+// 5. LISTAR TODAS LAS POSICIONES
 export const listar = async (query = {}) => {
     const filtro = {};
     if (query.ticker) filtro.ticker = String(query.ticker).toUpperCase();

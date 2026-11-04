@@ -25,9 +25,11 @@ export const monitoreo = (req, res, next) => {
         const ruta = rutaDe(req);
         const metodo = req.method;
 
+        // Conteo de peticiones
         const kP = `${metodo}|${ruta}|${res.statusCode}`;
         peticiones.set(kP, (peticiones.get(kP) || 0) + 1);
 
+        // Duración de la petición (para el histograma)
         const kD = `${metodo}|${ruta}`;
         const h = duraciones.get(kD) || { buckets: BUCKETS_SEG.map(() => 0), suma: 0, n: 0 };
         BUCKETS_SEG.forEach((limite, i) => { if (seg <= limite) h.buckets[i] += 1; });
@@ -47,10 +49,34 @@ export const renderPrometheus = () => {
         l.push(`http_requests_total{method="${metodo}",route="${ruta}",status="${status}"} ${n}`);
     }
     
+    // 👇 EXPOSICIÓN DEL HISTOGRAMA DE LATENCIA (Faltaba esto)
+    l.push('# HELP http_request_duration_seconds Latencia de las peticiones HTTP.');
+    l.push('# TYPE http_request_duration_seconds histogram');
+    for (const [k, h] of duraciones) {
+        const [metodo, ruta] = k.split('|');
+        const base = `method="${metodo}",route="${ruta}"`;
+        BUCKETS_SEG.forEach((limite, i) => l.push(`http_request_duration_seconds_bucket{${base},le="${limite}"} ${h.buckets[i]}`));
+        l.push(`http_request_duration_seconds_bucket{${base},le="+Inf"} ${h.n}`);
+        l.push(`http_request_duration_seconds_sum{${base}} ${h.suma.toFixed(6)}`);
+        l.push(`http_request_duration_seconds_count{${base}} ${h.n}`);
+    }
+
+    // 👇 MÉTRICAS DEL SISTEMA (Opcionales, pero se ven muy bien en Grafana)
+    const mem = process.memoryUsage();
+    
     l.push('# HELP process_uptime_seconds Segundos desde que arrancó el proceso.');
     l.push('# TYPE process_uptime_seconds gauge');
     l.push(`process_uptime_seconds ${Math.round((Date.now() - inicio) / 1000)}`);
+
+    l.push('# HELP process_resident_memory_bytes Memoria residente (RSS).');
+    l.push('# TYPE process_resident_memory_bytes gauge');
+    l.push(`process_resident_memory_bytes ${mem.rss}`);
+
+    l.push('# HELP nodejs_heap_used_bytes Heap de V8 en uso.');
+    l.push('# TYPE nodejs_heap_used_bytes gauge');
+    l.push(`nodejs_heap_used_bytes ${mem.heapUsed}`);
     
+    // Estado de la base de datos
     l.push('# HELP mongodb_up 1 si Mongoose está conectado a MongoDB.');
     l.push('# TYPE mongodb_up gauge');
     l.push(`mongodb_up ${mongoose.connection.readyState === 1 ? 1 : 0}`);
@@ -67,5 +93,9 @@ export const resumenUso = () => {
         if (status.startsWith('4')) e.errores_4xx += n;
         if (status.startsWith('5')) e.errores_5xx += n;
     }
-    return { desde: new Date(inicio).toISOString(), total_peticiones: Object.values(porEndpoint).reduce((a, e) => a + e.peticiones, 0), por_endpoint: porEndpoint };
+    return { 
+        desde: new Date(inicio).toISOString(), 
+        total_peticiones: Object.values(porEndpoint).reduce((a, e) => a + e.peticiones, 0), 
+        por_endpoint: porEndpoint 
+    };
 };
