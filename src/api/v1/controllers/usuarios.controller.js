@@ -1,11 +1,11 @@
-import usuariosService from '../services/usuarios.service.js';
+import { getUsuarioService } from '../services/usuarios.factory.js';
 import boom from '@hapi/boom';
 import { OK } from '../../../middlewares/resp.handler.js';
 
 // Traduce los errores de Postgres/Supabase a errores HTTP claros
 const traducirError = (error) => {
   if (error.isBoom) return error;
-  if (error.code === '23505') return boom.conflict('Ya existe un usuario con ese email.');
+  if (error.code === '23505' || error.code === 11000) return boom.conflict('Ya existe un usuario con ese email.');
   if (error.code === '23503') return boom.conflict('El usuario está referenciado por otros registros y no se puede eliminar.');
   if (['23502', '23514', '22P02', 'PGRST204'].includes(error.code)) {
     return boom.badRequest(error.message);
@@ -16,7 +16,8 @@ const traducirError = (error) => {
 //GET - todos los usuarios
 export const getUsuariosList = async (req, res, next) => {
   try {
-    const lista = await usuariosService.listar();
+    const service = getUsuarioService(req); // <-- Elige la BD
+    const lista = await service.listar();
     res.status(200).json(OK('Usuarios obtenidos.', lista));
   } catch (error) {
     next(traducirError(error));
@@ -26,7 +27,8 @@ export const getUsuariosList = async (req, res, next) => {
 //GET - un usuario por id
 export const getUsuarioItem = async (req, res, next) => {
   try {
-    const item = await usuariosService.obtener(req.params.id);
+    const service = getUsuarioService(req); // <-- Elige la BD
+    const item = await service.obtener(req.params.id);
     if (!item) {
       throw boom.notFound('No se encontró el usuario requerido.');
     }
@@ -39,17 +41,19 @@ export const getUsuarioItem = async (req, res, next) => {
 //POST - crear usuario
 export const createUsuario = async (req, res, next) => {
   try {
-    const nuevo = await usuariosService.crear(req.body);
+    const service = getUsuarioService(req); // <-- Elige la BD
+    const nuevo = await service.crear(req.body);
     res.status(201).json(OK('Usuario creado.', nuevo));
   } catch (error) {
     next(traducirError(error));
   }
 };
 
-//PUT - actualizar usuario (nombre, email y/o password)
+//PUT - actualizar usuario
 export const updateUsuario = async (req, res, next) => {
   try {
-    const actualizado = await usuariosService.actualizar(req.params.id, req.body);
+    const service = getUsuarioService(req); // <-- Elige la BD
+    const actualizado = await service.actualizar(req.params.id, req.body);
     if (!actualizado) {
       throw boom.notFound('No se encontró el usuario requerido.');
     }
@@ -62,7 +66,8 @@ export const updateUsuario = async (req, res, next) => {
 //DELETE - eliminar usuario
 export const deleteUsuario = async (req, res, next) => {
   try {
-    const eliminado = await usuariosService.eliminar(req.params.id);
+    const service = getUsuarioService(req); // <-- Elige la BD
+    const eliminado = await service.eliminar(req.params.id);
     if (!eliminado) {
       throw boom.notFound('No se encontró el usuario requerido.');
     }

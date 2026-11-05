@@ -8,6 +8,11 @@ const router = Router();
  *   get:
  *     tags: [Usuarios]
  *     summary: Obtiene todos los usuarios
+ *     parameters:
+ *       - in: header
+ *         name: x-database
+ *         schema: { type: string, enum: [mongo, supabase] }
+ *         description: Elige la base de datos (por defecto supabase)
  *     responses:
  *       200:
  *         description: Lista de usuarios obtenida con éxito
@@ -21,6 +26,10 @@ router.get('/', UsuariosController.getUsuariosList);
  *     tags: [Usuarios]
  *     summary: Obtiene un usuario por su ID
  *     parameters:
+ *       - in: header
+ *         name: x-database
+ *         schema: { type: string, enum: [mongo, supabase] }
+ *         description: Elige la base de datos (por defecto supabase)
  *       - in: path
  *         name: id
  *         required: true
@@ -40,6 +49,11 @@ router.get('/:id', UsuariosController.getUsuarioItem);
  *   post:
  *     tags: [Usuarios]
  *     summary: Crea un nuevo usuario
+ *     parameters:
+ *       - in: header
+ *         name: x-database
+ *         schema: { type: string, enum: [mongo, supabase] }
+ *         description: Elige la base de datos (por defecto supabase)
  *     requestBody:
  *       required: true
  *       content:
@@ -63,6 +77,10 @@ router.post('/', UsuariosController.createUsuario);
  *     tags: [Usuarios]
  *     summary: Actualiza un usuario
  *     parameters:
+ *       - in: header
+ *         name: x-database
+ *         schema: { type: string, enum: [mongo, supabase] }
+ *         description: Elige la base de datos (por defecto supabase)
  *       - in: path
  *         name: id
  *         required: true
@@ -80,6 +98,10 @@ router.put('/:id', UsuariosController.updateUsuario);
  *     tags: [Usuarios]
  *     summary: Elimina un usuario
  *     parameters:
+ *       - in: header
+ *         name: x-database
+ *         schema: { type: string, enum: [mongo, supabase] }
+ *         description: Elige la base de datos (por defecto supabase)
  *       - in: path
  *         name: id
  *         required: true
