@@ -16,31 +16,14 @@ const router = Router();
  *           schema:
  *             type: object
  *             properties:
- *               ticker: 
- *                 type: string
- *                 example: "AAPL"
- *               tipo_operacion: 
- *                 type: string
- *                 enum: [CASH_SECURED_PUT, COVERED_CALL]
- *                 example: "CASH_SECURED_PUT"
- *               strike: 
- *                 type: number
- *                 example: 340
- *               fecha_vencimiento: 
- *                 type: string
- *                 example: "2026-12-18"
- *               prima_cobrada: 
- *                 type: number
- *                 example: 1.42
- *               contratos: 
- *                 type: number
- *                 example: 1
- *               precio_subyacente: 
- *                 type: number
- *                 example: 345
- *               volatilidad: 
- *                 type: number
- *                 example: 0.25
+ *               ticker: { type: string, example: "AAPL" }
+ *               tipo_operacion: { type: string, enum: [CASH_SECURED_PUT, COVERED_CALL], example: "CASH_SECURED_PUT" }
+ *               strike: { type: number, example: 340 }
+ *               fecha_vencimiento: { type: string, example: "2026-12-18" }
+ *               prima_cobrada: { type: number, example: 1.42 }
+ *               contratos: { type: number, example: 1 }
+ *               precio_subyacente: { type: number, example: 345 }
+ *               volatilidad: { type: number, example: 0.25 }
  *     responses:
  *       200:
  *         description: Análisis calculado
@@ -60,28 +43,13 @@ router.post('/analizar', WheelController.analizar);
  *           schema:
  *             type: object
  *             properties:
- *               ticker: 
- *                 type: string
- *                 example: "AAPL"
- *               tipo_operacion: 
- *                 type: string
- *                 enum: [CASH_SECURED_PUT, COVERED_CALL]
- *                 example: "CASH_SECURED_PUT"
- *               strike: 
- *                 type: number
- *                 example: 340
- *               fecha_vencimiento: 
- *                 type: string
- *                 example: "2026-12-18"
- *               prima_cobrada: 
- *                 type: number
- *                 example: 1.42
- *               contratos: 
- *                 type: number
- *                 example: 1
- *               fecha_apertura: 
- *                 type: string
- *                 example: "2026-10-19"
+ *               ticker: { type: string, example: "AAPL" }
+ *               tipo_operacion: { type: string, enum: [CASH_SECURED_PUT, COVERED_CALL], example: "CASH_SECURED_PUT" }
+ *               strike: { type: number, example: 340 }
+ *               fecha_vencimiento: { type: string, example: "2026-12-18" }
+ *               prima_cobrada: { type: number, example: 1.42 }
+ *               contratos: { type: number, example: 1 }
+ *               fecha_apertura: { type: string, example: "2026-10-19" }
  *     responses:
  *       201:
  *         description: Posición creada
@@ -150,4 +118,36 @@ router.put('/:id/avanzar', WheelController.avanzar);
  */
 router.get('/ciclos/:ciclo_id/resumen', WheelController.resumen);
 
+/**
+ * @openapi
+ * /estrategias/wheel/{id}/ejecutar:
+ *   post:
+ *     tags: [The Wheel]
+ *     summary: Envía la orden de la opción a Alpaca (Paper Trading)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Orden enviada al broker
+ */
+router.post('/:id/ejecutar', WheelController.ejecutar);
+/**
+ * @openapi
+ * /estrategias/wheel/ciclos/{ciclo_id}/vivo:
+ *   get:
+ *     tags: [The Wheel]
+ *     summary: Te dice cuánto estás ganando o perdiendo en tiempo real
+ *     parameters:
+ *       - in: path
+ *         name: ciclo_id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Estado en vivo obtenido
+ */
+router.get('/ciclos/:ciclo_id/vivo', WheelController.estadoEnVivo);
 export default router;

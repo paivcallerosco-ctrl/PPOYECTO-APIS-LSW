@@ -21,18 +21,39 @@ const app = express();
 
 //FIC: Settings
 app.set('port', config.PORT);
+app.disable('x-powered-by'); // Ocultamos Express por seguridad
 
 //FIC: Middlewares generales
 app.use(monitoreo);
 app.use(cors());
+
+// Rate Limiting Básico (Límite de peticiones para evitar ataques)
+const peticionesPorIP = new Map();
+app.use((req, res, next) => {
+    const ip = req.ip;
+    const ahora = Date.now();
+    const ventana = 60000; // 1 minuto
+    const limite = 150; // Aumentamos a 150 para que no estorbe en tus pruebas
+
+    if (!peticionesPorIP.has(ip)) peticionesPorIP.set(ip, []);
+    const tiempos = peticionesPorIP.get(ip).filter(t => ahora - t < ventana);
+    tiempos.push(ahora);
+    peticionesPorIP.set(ip, tiempos);
+
+    if (tiempos.length > limite) {
+        return res.status(429).json(FAIL('Demasiadas peticiones. Intenta de nuevo en un minuto.'));
+    }
+    next();
+});
+
 app.use(morgan('dev'));
-app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
+app.use(express.json({ limit: '10kb' }));
+app.use(express.urlencoded({ extended: false, limit: '10kb' }));
 
 //FIC: Routes
 const api = config.API_URL;
 
-// Fase 8 - Swagger UI
+// Swagger UI
 app.use(`${api}/api-docs`, swaggerUi.serveFiles(swaggerSpec), swaggerUi.setup(swaggerSpec));
 
 // Ruta de bienvenida

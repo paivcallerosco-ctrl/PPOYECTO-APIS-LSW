@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 import Posicion from '../models/Posicion.js';
 import { precioBS, griegas } from '../quant/valuar.js';
 import { validarObjectId } from './referencias.service.js';
+import { getBroker } from './brokers/index.js';
+import { construirOCC } from '../utils/occ.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 
@@ -16,14 +18,11 @@ const calcularT = (fecha) => {
 export const analizar = (body = {}) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, precio_subyacente, volatilidad } = body;
 
-    if (!['CASH_SECURED_PUT', 'COVERED_CALL'].includes(tipo_operacion)) {
-        throw boom.badRequest('tipo_operacion inválido.');
-    }
+    if (!['CASH_SECURED_PUT', 'COVERED_CALL'].includes(tipo_operacion)) throw boom.badRequest('tipo_operacion inválido.');
     
     const T = calcularT(fecha_vencimiento);
     if (!(T > 0)) throw boom.badRequest('El vencimiento debe ser futuro.');
 
-    // 👇 VALIDACIONES AGREGADAS PARA EVITAR NULLS Y NEGATIVOS
     const S = Number(precio_subyacente);
     if (!(S > 0)) throw boom.badRequest('precio_subyacente es obligatorio y debe ser mayor a 0.');
     
@@ -35,7 +34,6 @@ export const analizar = (body = {}) => {
     
     const cant = Number(contratos) || 1;
     if (!Number.isInteger(cant) || cant < 1) throw boom.badRequest('contratos debe ser un entero mayor o igual a 1.');
-    // 👆 FIN DE VALIDACIONES
 
     const sigma = Number(volatilidad) || 0.30;
 
@@ -61,19 +59,16 @@ export const analizar = (body = {}) => {
     };
 };
 
-// 2. CREAR (Genera el ciclo_id o usa el que venga en el body)
+// 2. CREAR
 export const crear = async (body = {}) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura, ciclo_id } = body;
     
-    // Si no viene ciclo_id, generamos uno nuevo
     const finalCicloId = ciclo_id || new mongoose.Types.ObjectId().toString();
     
-    // Nos aseguramos de que los datos sean numéricos antes de operar
     const K = Number(strike);
     const prima = Number(prima_cobrada);
     const cant = Number(contratos) || 1;
     
-    // Calculamos el costo base ajustado
     const costo_base = tipo_operacion === 'CASH_SECURED_PUT' ? K - prima : null;
 
     const doc = new Posicion({
@@ -88,10 +83,10 @@ export const crear = async (body = {}) => {
     catch (error) { throw boom.badRequest(error.message); }
 };
 
-// 3. AVANZAR (Con transacciones y salidas completas)
+// 3. AVANZAR
 export const avanzar = async (id, body = {}) => {
     validarObjectId(id);
-    const { accion } = body; // 'ASIGNAR', 'EXPIRAR', 'EJERCER'
+    const { accion } = body; 
     
     const session = await mongoose.startSession();
     session.startTransaction();
@@ -101,7 +96,6 @@ export const avanzar = async (id, body = {}) => {
         if (!doc) throw boom.notFound('Posición no encontrada.');
         if (doc.estado !== 'ABIERTA') throw boom.badRequest('La posición ya está cerrada.');
 
-        // Salida 1: EXPIRAR (El Put no se ejerció, nos quedamos con la prima)
         if (accion === 'EXPIRAR') {
             doc.estado = 'EXPIRADA';
             await doc.save({ session });
@@ -109,14 +103,13 @@ export const avanzar = async (id, body = {}) => {
             return { mensaje: 'Posición expirada. Prima asegurada.', posicion: doc };
         }
 
-        // Salida 2: ASIGNAR (El Put se convierte en Acciones)
         if (accion === 'ASIGNAR' && doc.tipo_operacion === 'CASH_SECURED_PUT') {
             doc.estado = 'ASIGNADA';
             await doc.save({ session });
 
             const acciones = new Posicion({
                 ticker: doc.ticker, tipo_operacion: 'ACCIONES', contratos: doc.contratos,
-                precio_entrada: doc.costo_base_ajustado, // Costo ajustado
+                precio_entrada: doc.costo_base_ajustado,
                 fecha_apertura: new Date(), estado: 'ABIERTA',
                 ciclo_id: doc.ciclo_id, primas_totales: doc.primas_totales
             });
@@ -125,9 +118,7 @@ export const avanzar = async (id, body = {}) => {
             return { mensaje: 'Put asignado. Acciones creadas con costo ajustado.', nueva_posicion: acciones };
         }
 
-        // Salida 3: EJERCER (El Call se lleva las acciones)
         if (accion === 'EJERCER' && doc.tipo_operacion === 'COVERED_CALL') {
-            // Buscamos las acciones de este mismo ciclo para cerrarlas
             const acciones = await Posicion.findOne({ ciclo_id: doc.ciclo_id, tipo_operacion: 'ACCIONES', estado: 'ABIERTA' }).session(session);
             
             if (!acciones) throw boom.badRequest('No se encontraron acciones abiertas para este ciclo.');
@@ -155,36 +146,178 @@ export const avanzar = async (id, body = {}) => {
     }
 };
 
-// 4. RESUMEN DEL CICLO (P&L, primas y costo base)
+// 4. RESUMEN DEL CICLO (CON P&L Y FECHA DE CÁLCULO)
 export const resumenCiclo = async (ciclo_id) => {
     const posiciones = await Posicion.find({ ciclo_id }).sort({ createdAt: 1 });
     if (posiciones.length === 0) throw boom.notFound('No se encontró el ciclo.');
 
     let primasTotales = 0;
     let accionesAbiertas = false;
+    let plRealizado = 0;
 
     posiciones.forEach(p => {
         if (p.tipo_operacion !== 'ACCIONES') primasTotales += (p.prima_cobrada * 100 * p.contratos) || 0;
         if (p.tipo_operacion === 'ACCIONES' && p.estado === 'ABIERTA') accionesAbiertas = true;
     });
 
+    const callCerrado = posiciones.find(p => p.tipo_operacion === 'COVERED_CALL' && p.estado === 'CERRADA');
+    const accionCerrada = posiciones.find(p => p.tipo_operacion === 'ACCIONES' && p.estado === 'CERRADA');
+
+    if (callCerrado && accionCerrada) {
+        const diferenciaAcciones = (callCerrado.strike - accionCerrada.precio_entrada) * 100 * callCerrado.contratos;
+        plRealizado = diferenciaAcciones + primasTotales;
+    }
+
+    const calculado_en = new Date().toISOString();
+
     return {
         ciclo_id,
         estado_general: accionesAbiertas ? 'EN_PROCESO' : (posiciones.some(p => p.estado === 'CERRADA' || p.estado === 'EXPIRADA') ? 'COMPLETADO' : 'INICIADO'),
+        calculado_en: calculado_en, 
         primas_totales_cobradas: primasTotales,
+        pl_realizado_estimado: plRealizado,
         historial: posiciones,
-        nota: 'P&L realizado se calcula formalmente al vender las acciones al Call.'
+        nota: 'P&L = (Diferencia de precio de las acciones) + (Total de primas cobradas).'
     };
 };
 
-// 5. LISTAR TODAS LAS POSICIONES
+// 5. LISTAR
 export const listar = async (query = {}) => {
     const filtro = {};
     if (query.ticker) filtro.ticker = String(query.ticker).toUpperCase();
     if (query.estado) filtro.estado = String(query.estado).toUpperCase();
-    
-    // Filtramos para traer todo lo relacionado con el Wheel
     filtro.tipo_operacion = { $in: ['CASH_SECURED_PUT', 'COVERED_CALL', 'ACCIONES'] };
-    
     return await Posicion.find(filtro).sort({ createdAt: -1 });
+};
+
+// 6. EJECUTAR EN ALPACA
+export const ejecutar = async (id) => {
+    validarObjectId(id);
+    const doc = await Posicion.findById(id);
+    
+    if (!doc) throw boom.notFound('Posición no encontrada.');
+    if (doc.estado !== 'BORRADOR' && doc.estado !== 'ABIERTA') {
+        throw boom.conflict(`Solo se puede ejecutar una posición ABIERTA (estado actual: ${doc.estado}).`);
+    }
+    if (doc.tipo_operacion === 'ACCIONES') {
+        throw boom.badRequest('No puedes enviar una orden de ACCIONES a Alpaca desde este endpoint.');
+    }
+
+    const tipoLetra = doc.tipo_operacion === 'CASH_SECURED_PUT' ? 'PUT' : 'CALL';
+    
+    let simboloOCC = doc.simbolo_occ; 
+    if (!simboloOCC) {
+        simboloOCC = construirOCC({
+            ticker: doc.ticker,
+            fecha_vencimiento: doc.fecha_vencimiento,
+            tipo: tipoLetra,
+            strike: doc.strike
+        });
+    }
+
+    const ordenPayload = {
+        symbol: simboloOCC,
+        qty: String(doc.contratos),
+        side: 'sell', 
+        type: 'market', 
+        time_in_force: 'day',
+    };
+
+    try {
+        const broker = getBroker('alpaca');
+        const respuestaAlpaca = await broker.enviarOrden(ordenPayload);
+
+        doc.estado = 'ENVIADA';
+        doc.broker = {
+            nombre: 'ALPACA',
+            orden_id: respuestaAlpaca.id,
+            estado_orden: respuestaAlpaca.status,
+            enviada_en: new Date(),
+        };
+        await doc.save();
+
+        return {
+            message: 'Orden enviada a Alpaca exitosamente.',
+            estado: doc.estado,
+            orden_id: respuestaAlpaca.id,
+            alpaca: respuestaAlpaca,
+        };
+    } catch (error) {
+        if (error.message && error.message.includes('market hours')) {
+            throw boom.badRequest('La bolsa de valores está cerrada. Las órdenes de opciones solo se pueden enviar de 9:30 AM a 4:00 PM (hora de Nueva York).');
+        }
+        throw boom.badGateway(`Alpaca rechazó la orden: ${error.message}`);
+    }
+};
+
+// 7. ESTADO EN VIVO (Te dice cuánto estás ganando AHORA MISMO)
+export const estadoEnVivo = async (ciclo_id) => {
+    const posiciones = await Posicion.find({ ciclo_id, estado: { $in: ['ABIERTA', 'ASIGNADA'] } });
+    if (posiciones.length === 0) throw boom.notFound('No hay posiciones abiertas en este ciclo.');
+
+    const ticker = posiciones[0].ticker;
+    const broker = getBroker('alpaca');
+    
+    let precioActual;
+    try {
+        const spots = await broker.obtenerSpot([ticker]);
+        precioActual = spots[ticker];
+    } catch (error) {
+        throw boom.badGateway(`No se pudo obtener el precio actual de ${ticker}: ${error.message}`);
+    }
+
+    if (!precioActual) throw boom.badGateway(`No se encontró precio actual para ${ticker}.`);
+
+    let plFlotante = 0;
+    let detalles = [];
+
+    posiciones.forEach(p => {
+        if (p.tipo_operacion === 'CASH_SECURED_PUT') {
+            const valorIntrinseco = Math.max(p.strike - precioActual, 0);
+            const gananciaPrima = p.prima_cobrada - valorIntrinseco;
+            const gananciaTotal = gananciaPrima * 100 * p.contratos;
+            plFlotante += gananciaTotal;
+            detalles.push({
+                tipo: 'PUT VENDIDO',
+                strike: p.strike,
+                prima_cobrada: p.prima_cobrada,
+                valor_actual: Number(valorIntrinseco.toFixed(2)),
+                ganancia_flotante: Number(gananciaTotal.toFixed(2))
+            });
+        } 
+        else if (p.tipo_operacion === 'ACCIONES') {
+            const diferencia = precioActual - p.precio_entrada;
+            const gananciaTotal = diferencia * 100 * p.contratos;
+            plFlotante += gananciaTotal;
+            detalles.push({
+                tipo: 'ACCIONES',
+                precio_entrada: p.precio_entrada,
+                precio_actual: precioActual,
+                ganancia_flotante: Number(gananciaTotal.toFixed(2))
+            });
+        }
+        else if (p.tipo_operacion === 'COVERED_CALL') {
+            const valorIntrinseco = Math.max(precioActual - p.strike, 0);
+            const gananciaPrima = p.prima_cobrada - valorIntrinseco;
+            const gananciaTotal = gananciaPrima * 100 * p.contratos;
+            plFlotante += gananciaTotal;
+            detalles.push({
+                tipo: 'CALL VENDIDO',
+                strike: p.strike,
+                prima_cobrada: p.prima_cobrada,
+                valor_actual: Number(valorIntrinseco.toFixed(2)),
+                ganancia_flotante: Number(gananciaTotal.toFixed(2))
+            });
+        }
+    });
+
+    return {
+        ciclo_id,
+        ticker,
+        precio_actual: precioActual,
+        calculado_en: new Date().toISOString(),
+        pl_flotante_total: Number(plFlotante.toFixed(2)),
+        mensaje: plFlotante >= 0 ? `¡Estás ganando $${plFlotante.toFixed(2)}!` : `Vas perdiendo $${Math.abs(plFlotante).toFixed(2)}`,
+        detalles
+    };
 };

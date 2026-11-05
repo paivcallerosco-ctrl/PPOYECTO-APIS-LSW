@@ -25,3 +25,20 @@ export const resumen = async (req, res, next) => {
     try { res.status(200).json(OK('Resumen del ciclo.', await WheelService.resumenCiclo(req.params.ciclo_id))); }
     catch (error) { next(error); }
 };
+
+export const ejecutar = async (req, res, next) => {
+    try { 
+        const resultado = await WheelService.ejecutar(req.params.id);
+        res.status(200).json(OK('Orden enviada al broker.', resultado)); 
+    }
+    catch (error) { next(error); }
+};
+
+export const estadoEnVivo = async (req, res, next) => {
+    try {
+        const resultado = await WheelService.estadoEnVivo(req.params.ciclo_id);
+        res.status(200).json(OK('Estado en vivo calculado.', resultado));
+    } catch (error) {
+        next(error);
+    }
+};

@@ -1,30 +1,28 @@
 import usuariosServiceSupabase from './usuarios.service.js';
-import UsuarioMongo from '../models/Usuario.js';
+import UsuarioMongo from '../models/Usuario.js'; // Con U mayúscula
 import bcrypt from 'bcryptjs';
 import boom from '@hapi/boom';
 
-// Adaptador de Mongo para que tenga las mismas funciones que el de Supabase
 const usuariosServiceMongo = {
     listar: async () => await UsuarioMongo.find().select('-password'),
     obtener: async (id) => await UsuarioMongo.findById(id).select('-password'),
     crear: async (body) => {
-        const hash = await bcrypt.hash(body.password, 10);
-        return await UsuarioMongo.create({ ...body, password: hash });
+        const { nombre, email, password } = body;
+        if (!nombre || !email || !password) throw boom.badRequest('nombre, email y password son obligatorios.');
+        const hash = await bcrypt.hash(password, 10);
+        const nuevo = await UsuarioMongo.create({ nombre, email, password: hash });
+        return nuevo.toObject({ transform: (doc, ret) => { delete ret.password; return ret; } });
     },
     actualizar: async (id, body) => {
-        if (body.password) body.password = await bcrypt.hash(body.password, 10);
-        return await UsuarioMongo.findByIdAndUpdate(id, body, { new: true }).select('-password');
+        const cambios = { ...body };
+        if (cambios.password) cambios.password = await bcrypt.hash(cambios.password, 10);
+        return await UsuarioMongo.findByIdAndUpdate(id, cambios, { new: true }).select('-password');
     },
-    eliminar: async (id) => await UsuarioMongo.findByIdAndDelete(id)
+    eliminar: async (id) => await UsuarioMongo.findByIdAndDelete(id).select('-password')
 };
 
-// La magia: Esta función lee lo que manda la PWA
 export const getUsuarioService = (req) => {
-    // La PWA mandará el header 'x-database: mongo' o 'x-database: supabase'
-    const db = req.headers['x-database'] || 'supabase'; // Si no manda nada, usa Supa por defecto
-    
-    if (db.toLowerCase() === 'mongo') {
-        return usuariosServiceMongo;
-    }
+    const db = req.headers['x-database'] || 'supabase'; 
+    if (db.toLowerCase() === 'mongo') return usuariosServiceMongo;
     return usuariosServiceSupabase;
 };
