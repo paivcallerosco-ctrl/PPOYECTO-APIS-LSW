@@ -1,4 +1,4 @@
-schema: 1
+schema: spec-driven
 
 context: |
   Proyecto: Options Quant API - Estrategias de Inversión.
@@ -9,6 +9,10 @@ context: |
   Motor matemático: Quant F0 (Black-Scholes, Griegas, IV, Multipierna).
 
 rules:
-  - "REGLA DE ESTRUCTURA: Si la estructura actual del código (generada por IA) no es óptima o no cumple con los estándares del proyecto, el desarrollador o el agente de IA DEBE generar su propia estructura, refactorizando y documentando el cambio."
-  - "Toda ruta de ejecución de órdenes o modificación de capital requiere autenticación y validación de datos estricta."
-  - "Las pruebas unitarias y de integración son obligatorias antes de hacer merge a la rama main."
+  proposal:
+    - "REGLA DE ESTRUCTURA: Si la estructura actual del código (generada por IA) no es óptima o no cumple con los estándares del proyecto, el desarrollador o el agente de IA DEBE generar su propia estructura, refactorizando y documentando el cambio."
+  design:
+    - "REGLA DE ESTRUCTURA: Si la estructura actual del código (generada por IA) no es óptima o no cumple con los estándares del proyecto, el desarrollador o el agente de IA DEBE generar su propia estructura, refactorizando y documentando el cambio."
+    - "Toda ruta de ejecución de órdenes o modificación de capital requiere autenticación y validación de datos estricta."
+  tasks:
+    - "Las pruebas unitarias y de integración son obligatorias antes de hacer merge a la rama main."
