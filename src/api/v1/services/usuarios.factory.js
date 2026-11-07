@@ -1,5 +1,5 @@
 import usuariosServiceSupabase from './usuarios.service.js';
-import UsuarioMongo from '../models/Usuario.js'; // Con U mayúscula
+import UsuarioMongo from '../models/usuario.js'; // Con U mayúscula
 import bcrypt from 'bcryptjs';
 import boom from '@hapi/boom';
 
