@@ -25,6 +25,22 @@ const piernaSchema = new mongoose.Schema({
     griegas          : griegasSchema,
 });
 
+const cortoRolSchema = new mongoose.Schema({
+    strike           : { type: Number, min: 0 },
+    fecha_vencimiento: { type: Date },
+    prima            : { type: Number, min: 0 },
+    prima_recompra   : { type: Number, min: 0 },
+}, { _id: false });
+
+const rollSchema = new mongoose.Schema({
+    fecha           : { type: Date, default: Date.now },
+    corto_anterior  : { type: cortoRolSchema },
+    corto_nuevo     : { type: cortoRolSchema },
+    debito_acumulado: numero,
+    orden_id        : String,
+    estado_orden    : String,
+}, { _id: false });
+
 const pmccSchema = new mongoose.Schema(
     {
         ticker: { type: String, required: true, uppercase: true, trim: true },
@@ -42,6 +58,7 @@ const pmccSchema = new mongoose.Schema(
             dividendos: { type: Number, default: 0 },
         },
         piernas: [piernaSchema],
+        rolls: { type: [rollSchema], default: [] },
         analisis: {
             debito_neto: numero,
             max_ganancia: numero,

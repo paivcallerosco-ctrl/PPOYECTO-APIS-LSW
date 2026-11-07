@@ -113,3 +113,64 @@ GET {{api}}/recomendaciones
 
 ### 15. Recomendaciones forzando un cálculo nuevo
 GET {{api}}/recomendaciones?refrescar=true
+
+### ============================================================
+### Rol del call corto (solo con la PMCC en ABIERTA)
+### ============================================================
+
+### 16. Rolar el call corto de la PMCC del paso 5
+# Requisito: la PMCC debe estar ABIERTA (paso 7 con "filled" o estado ABIERTA).
+# Elige un corto a 30-45 días con delta cercana a 0.30, valida ancho > débito acumulado
+# y manda una sola orden mleg (buy_to_close + sell_to_open) a Alpaca paper.
+# @name rolar
+POST {{api}}/estrategias/pmcc/{{guardar.response.body.$.data._id}}/rolar
+Content-Type: application/json
+
+{
+  "precio_subyacente": {{opt.response.body.$.data.mejores[0].body_para_guardar.precio_subyacente}}
+}
+
+### 17. Rol con id inválido: DEBE dar 400
+POST {{api}}/estrategias/pmcc/no-es-objectid/rolar
+
+### 18. Rol con id válido inexistente: DEBE dar 404
+POST {{api}}/estrategias/pmcc/000000000000000000000000/rolar
+
+### 19. Rol de una PMCC en BORRADOR: DEBE dar 409
+# Usa la PMCC sin primas del paso 12 (sigue en BORRADOR).
+POST {{api}}/estrategias/pmcc/{{sinprimas.response.body.$.data._id}}/rolar
+
+### 20. Rol sin candidatos: DEBE dar 422 y no enviar orden
+# Con un precio_subyacente artificialmente alto ningún strike queda fuera del dinero.
+POST {{api}}/estrategias/pmcc/{{guardar.response.body.$.data._id}}/rolar
+Content-Type: application/json
+
+{
+  "precio_subyacente": 999999
+}
+### A. Guardar PMCC con precio que sí se llena
+# @name guardar2
+POST {{api}}/estrategias/pmcc
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "precio_subyacente": 343.9,
+  "k_leaps": 265,
+  "k_short": 370,
+  "fecha_leaps": "2027-12-17",
+  "fecha_short": "2026-12-11",
+  "prima_leaps": 102.00,
+  "prima_short": 1.95,
+  "volatilidad": 0.3005,
+  "tasa_libre_riesgo": 0.05
+}
+
+### B. Ejecutar
+POST {{api}}/estrategias/pmcc/{{guardar2.response.body.$.data._id}}/ejecutar
+
+### C. Seguimiento (repetir hasta ABIERTA)
+GET {{api}}/estrategias/pmcc/{{guardar2.response.body.$.data._id}}/seguimiento
+
+### D. Rolar
+POST {{api}}/estrategias/pmcc/{{guardar2.response.body.$.data._id}}/rolar

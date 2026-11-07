@@ -183,6 +183,63 @@ router.post('/:id/ejecutar', PMCCController.ejecutar);
 
 /**
  * @openapi
+ * /estrategias/pmcc/{id}/rolar:
+ *   post:
+ *     tags: [PMCC]
+ *     summary: Rola el call corto de una PMCC abierta
+ *     description: >
+ *       Solo funciona si la posición está en ABIERTA. Elige un nuevo call corto con delta cercana a 0.30,
+ *       vencimiento de 30 a 45 días y strike fuera del dinero; valida que el ancho entre strikes supere el
+ *       débito acumulado y envía una sola orden mleg a Alpaca paper con buy_to_close del corto actual y
+ *       sell_to_open del nuevo. Actualiza la pata corta, el análisis y el arreglo rolls, y conserva ABIERTA.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: _id de la PMCC en estado ABIERTA
+ *         example: 6ad6cc0b1970762a6fd4da11
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               precio_subyacente: { type: number, description: Opcional; si se omite se pide a Alpaca }
+ *     responses:
+ *       200:
+ *         description: Rol enviado (devuelve orden_id, corto anterior/nuevo, débito acumulado y la PMCC actualizada)
+ *       400:
+ *         description: _id inválido o body inválido
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
+ *       404:
+ *         description: Posición PMCC no encontrada
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
+ *       409:
+ *         description: La posición no está en ABIERTA
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
+ *       422:
+ *         description: Sin candidato, corto vencido/sin OCC o el ancho no supera el débito acumulado
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
+ *       502:
+ *         description: Alpaca rechazó la orden de rol
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/PMCCError' }
+ */
+router.post('/:id/rolar', PMCCController.rolar);
+
+/**
+ * @openapi
  * /estrategias/pmcc/{id}/seguimiento:
  *   get:
  *     tags: [PMCC]

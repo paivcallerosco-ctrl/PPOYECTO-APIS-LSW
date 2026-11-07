@@ -22,6 +22,11 @@ export const seguimiento = async (req, res, next) => {
     catch (error) { next(error); }
 };
 
+export const rolar = async (req, res, next) => {
+    try { res.status(200).json(OK('PMCC rolada', await PMCCService.rolar(req.params.id, req.body))); }
+    catch (error) { next(error); }
+};
+
 export const optimizar = async (req, res, next) => {
     try { res.status(200).json(OK('Mejores PMCC encontradas', await optimizarPMCC(req.body))); }
     catch (error) { next(error); }
