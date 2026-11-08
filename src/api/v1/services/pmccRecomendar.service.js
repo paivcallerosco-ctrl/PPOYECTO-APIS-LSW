@@ -5,6 +5,7 @@
 //   2. Solo a las FINALISTAS se les pide la cadena de opciones y se corre el optimizador de PMCC.
 // Los pesos son una propuesta del equipo; se cambian aquí.
 import { optimizar } from './pmccOptimizar.service.js';
+import { r2, r4 } from '../utils/pmcc.utils.js';
 
 const TOP = 5;
 const FINALISTAS = 8;
@@ -18,8 +19,6 @@ const PESOS = {
     liquidez: 0.10,     // volumen en dólares y spread bid-ask de los contratos
 };
 
-const r4 = (x) => Number(Number(x).toFixed(4));
-const r2 = (x) => Number(Number(x).toFixed(2));
 const deltaR = (x) => (Number.isFinite(x) ? Number(x.toFixed(3)) : null);
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 const promedio = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;

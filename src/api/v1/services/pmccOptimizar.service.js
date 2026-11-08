@@ -2,15 +2,18 @@
 // analiza cada una con el mismo motor de /pmcc/analizar y regresa las mejores ordenadas por puntaje.
 import boom from '@hapi/boom';
 import { getBroker } from '../services/brokers/index.js';
-import { leerOCC, construirOCC } from '../utils/occ.js';
-import { analizar, DELTA_MIN_LEAPS } from './pmcc.service.js';
+import { construirOCC } from '../utils/occ.js';
+import { analizar } from './pmcc.service.js';
+import {
+    POR_DEFECTO, DELTA_MIN_LEAPS, VENTANA_CORTO, DELTA_CORTO, SPREAD_MAX,
+    presente, r4, mid, spreadRel, conPrecio, diasHasta, fechaEnDias, snapshotsDe, leerCalls, candidatos,
+} from '../utils/pmcc.utils.js';
 
-const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const TOP_DEFAULT = 5;
 const TOP_MAX = 20;
 
-// Si no mandan fechas, se escoge el vencimiento disponible más cercano al objetivo dentro de estas ventanas (días)
-const VENTANA_CORTO = { desde: 30, hasta: 45, objetivo: 35 };
+// Si no mandan fechas, se escoge el vencimiento disponible más cercano al objetivo dentro de estas ventanas (días).
+// La del corto (30-45 días) está en pmcc.utils.js porque también la usa rolar.
 const VENTANA_LEAPS = { desde: 365, hasta: 900, objetivo: 365 };
 
 // Filtros de candidatos (se pueden cambiar desde el body en "filtros")
@@ -18,10 +21,10 @@ const FILTROS_DEFAULT = {
     leaps_delta_min: DELTA_MIN_LEAPS,
     leaps_delta_max: 0.95,
     leaps_delta_objetivo: 0.80,
-    corto_delta_min: 0.15,
-    corto_delta_max: 0.40,
-    corto_delta_objetivo: 0.30,
-    spread_max: 0.15,        // (ask - bid) / mid
+    corto_delta_min: DELTA_CORTO.min,
+    corto_delta_max: DELTA_CORTO.max,
+    corto_delta_objetivo: DELTA_CORTO.objetivo,
+    spread_max: SPREAD_MAX,  // (ask - bid) / mid
     max_leaps: 6,
     max_cortos: 8,
 };
@@ -35,9 +38,6 @@ const PESOS = {
     liquidez: 0.10,            // spread bid-ask promedio (menos es mejor)
 };
 
-const presente = (v) => v !== undefined && v !== null && v !== '';
-const r4 = (x) => Number(Number(x).toFixed(4));
-
 const fechaValida = (f, campo) => {
     if (!presente(f) || !/^\d{4}-\d{2}-\d{2}$/.test(String(f))) {
         throw boom.badRequest(`${campo} es obligatorio con formato YYYY-MM-DD.`);
@@ -45,12 +45,6 @@ const fechaValida = (f, campo) => {
 
     return String(f);
 };
-
-const mid = (c) => (Number(c.bid) + Number(c.ask)) / 2;
-const spreadRel = (c) => (Number(c.ask) - Number(c.bid)) / mid(c);
-const fechaEnDias = (dias) => new Date(Date.now() + dias * MS_POR_DIA).toISOString().slice(0, 10);
-const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_DIA;
-const conPrecio = (c) => c.bid > 0 && c.ask > 0 && c.ask >= c.bid;
 
 // Contratos CALL de un vencimiento: de Alpaca, o del body (contratos_short / contratos_leaps) para pruebas sin mercado.
 // Con `vencimiento` pide esa fecha; con `ventana` pide el rango de días y se queda con la fecha que tenga contratos
@@ -75,27 +69,7 @@ const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales }) =
         : { vencimiento_desde: fechaEnDias(ventana.desde), vencimiento_hasta: fechaEnDias(ventana.hasta), tipo: 'CALL' };
 
     const crudo = await getBroker(broker).obtenerCadena(ticker, filtros);
-    const snapshots = crudo?.snapshots ?? crudo ?? {};
-    const todos = [];
-
-    for (const [occ, snap] of Object.entries(snapshots)) {
-        let meta;
-
-        try { meta = leerOCC(occ); } catch { continue; }
-
-        if (meta.tipo !== 'CALL') continue;
-
-        if (vencimiento && meta.fecha_vencimiento !== vencimiento) continue;
-        todos.push({
-            occ,
-            strike: meta.strike,
-            fecha_vencimiento: meta.fecha_vencimiento,
-            bid: snap?.latestQuote?.bp ?? null,
-            ask: snap?.latestQuote?.ap ?? null,
-            delta: snap?.greeks?.delta ?? null,
-            iv: snap?.impliedVolatility ?? null,
-        });
-    }
+    const todos = leerCalls(snapshotsDe(crudo), vencimiento);
 
     if (vencimiento) return { fecha: vencimiento, contratos: todos };
 
@@ -106,15 +80,6 @@ const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales }) =
 
     return { fecha: fechas[0], contratos: todos.filter((c) => c.fecha_vencimiento === fechas[0]) };
 };
-
-// Solo contratos con precio real y delta, ordenados por cercanía a la delta objetivo
-const candidatos = (contratos, { min, max, objetivo, spreadMax, limite, filtroExtra = () => true }) =>
-    contratos
-        .filter((c) => conPrecio(c) && c.delta != null)
-        .filter((c) => c.delta >= min && c.delta <= max && spreadRel(c) <= spreadMax)
-        .filter(filtroExtra)
-        .sort((a, b) => Math.abs(a.delta - objetivo) - Math.abs(b.delta - objetivo))
-        .slice(0, limite);
 
 // Normaliza a 0..1 dentro del grupo de combinaciones válidas (invertir = menos es mejor)
 const normalizar = (valores, invertir = false) => {
@@ -140,7 +105,7 @@ export const optimizar = async (body = {}) => {
     if (vencShort && vencLeaps && vencLeaps <= vencShort) throw boom.badRequest('venc_leaps debe ser posterior a venc_short.');
     const broker = body.broker || 'alpaca';
     const top = Math.min(Math.max(Number(body.top) || TOP_DEFAULT, 1), TOP_MAX);
-    const r = Number(body.tasa_libre_riesgo ?? 0.05);
+    const r = Number(body.tasa_libre_riesgo ?? POR_DEFECTO.tasa);
     const f = { ...FILTROS_DEFAULT, ...body.filtros };
 
     let spot = presente(body.precio_subyacente) ? Number(body.precio_subyacente) : null;
@@ -210,7 +175,7 @@ export const optimizar = async (body = {}) => {
                 fecha_short: fechaShort,
                 prima_leaps: r4(mid(L)),
                 prima_short: r4(mid(C)),
-                volatilidad: r4(L.iv ?? 0.30),
+                volatilidad: r4(L.iv ?? POR_DEFECTO.volatilidad),
                 tasa_libre_riesgo: r,
             };
 
