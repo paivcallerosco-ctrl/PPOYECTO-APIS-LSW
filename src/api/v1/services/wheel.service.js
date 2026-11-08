@@ -32,8 +32,13 @@ export const analizar = (body = {}) => {
     const prima = Number(prima_cobrada);
     if (!(prima >= 0)) throw boom.badRequest('prima_cobrada no puede ser negativa.');
     
-    const cant = Number(contratos) || 1;
-    if (!Number.isInteger(cant) || cant < 1) throw boom.badRequest('contratos debe ser un entero mayor o igual a 1.');
+    const cant = contratos === undefined || contratos === null
+        ? 1
+        : Number(contratos);
+
+    if (!Number.isInteger(cant) || cant < 1) {
+        throw boom.badRequest('contratos debe ser un entero mayor o igual a 1.');
+    }
 
     const sigma = Number(volatilidad) || 0.30;
 
@@ -140,7 +145,7 @@ export const avanzar = async (id, body = {}) => {
 
     } catch (error) {
         await session.abortTransaction();
-        throw error.isBoom ? error : boom.internal(error);
+        throw error.isBoom ? error : boom.internal(error); 
     } finally {
         session.endSession();
     }
@@ -184,14 +189,29 @@ export const resumenCiclo = async (ciclo_id) => {
 // 5. LISTAR
 export const listar = async (query = {}) => {
     const filtro = {};
-    if (query.ticker) filtro.ticker = String(query.ticker).toUpperCase();
-    if (query.estado) filtro.estado = String(query.estado).toUpperCase();
-    filtro.tipo_operacion = { $in: ['CASH_SECURED_PUT', 'COVERED_CALL', 'ACCIONES'] };
+
+    if (query.ticker) {
+        filtro.ticker = String(query.ticker).toUpperCase();
+    }
+
+    if (query.estado) {
+        filtro.estado = String(query.estado).toUpperCase();
+    }
+
+    if (query.ciclo_id) {
+        filtro.ciclo_id = query.ciclo_id;
+    }
+
+    filtro.tipo_operacion = {
+        $in: ['CASH_SECURED_PUT', 'COVERED_CALL', 'ACCIONES']
+    };
+
     return await Posicion.find(filtro).sort({ createdAt: -1 });
 };
 
 // 6. EJECUTAR EN ALPACA
-export const ejecutar = async (id) => {
+//export const ejecutar = async (id) => {
+    export const ejecutar = async (id, brokerMock = null) => {
     validarObjectId(id);
     const doc = await Posicion.findById(id);
     
@@ -224,9 +244,11 @@ export const ejecutar = async (id) => {
     };
 
     try {
-        const broker = getBroker('alpaca');
-        const respuestaAlpaca = await broker.enviarOrden(ordenPayload);
+        //const broker = getBroker('alpaca');
+        //const respuestaAlpaca = await broker.enviarOrden(ordenPayload);
+        const broker = brokerMock || getBroker('alpaca');
 
+        const respuestaAlpaca = await broker.enviarOrden(ordenPayload);
         doc.estado = 'ENVIADA';
         doc.broker = {
             nombre: 'ALPACA',
@@ -251,12 +273,13 @@ export const ejecutar = async (id) => {
 };
 
 // 7. ESTADO EN VIVO (Te dice cuánto estás ganando AHORA MISMO)
-export const estadoEnVivo = async (ciclo_id) => {
+//export const estadoEnVivo = async (ciclo_id) => {
+export const estadoEnVivo = async (ciclo_id, brokerMock = null) => {
     const posiciones = await Posicion.find({ ciclo_id, estado: { $in: ['ABIERTA', 'ASIGNADA'] } });
     if (posiciones.length === 0) throw boom.notFound('No hay posiciones abiertas en este ciclo.');
 
     const ticker = posiciones[0].ticker;
-    const broker = getBroker('alpaca');
+    const broker = brokerMock || getBroker('alpaca');
     
     let precioActual;
     try {
@@ -321,3 +344,5 @@ export const estadoEnVivo = async (ciclo_id) => {
         detalles
     };
 };
+
+
