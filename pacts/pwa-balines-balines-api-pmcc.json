@@ -1,0 +1,150 @@
+{
+  "consumer": {
+    "name": "pwa-balines"
+  },
+  "interactions": [
+    {
+      "description": "una solicitud para analizar una PMCC de AAPL",
+      "request": {
+        "body": {
+          "fecha_leaps": "2027-12-13",
+          "fecha_short": "2026-12-13",
+          "k_leaps": 265,
+          "k_short": 370,
+          "precio_subyacente": 343.9,
+          "prima_leaps": 102,
+          "prima_short": 1.95,
+          "tasa_libre_riesgo": 0.05,
+          "ticker": "AAPL",
+          "volatilidad": 0.3005
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/estrategias/pmcc/analizar"
+      },
+      "response": {
+        "body": {
+          "data": {
+            "analisis": {
+              "ancho_strikes": 105,
+              "debito_neto": 100.05,
+              "margen_ancho_debito": 4.95
+            },
+            "k_leaps": 265,
+            "k_short": 370,
+            "ticker": "AAPL"
+          },
+          "fail": false,
+          "message": "Análisis PMCC",
+          "success": true
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.data.analisis.ancho_strikes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.data.analisis.debito_neto": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.data.analisis.margen_ancho_debito": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {},
+          "status": {}
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "una solicitud para analizar una PMCC con los strikes invertidos",
+      "request": {
+        "body": {
+          "fecha_leaps": "2027-12-13",
+          "fecha_short": "2026-12-13",
+          "k_leaps": 370,
+          "k_short": 265,
+          "precio_subyacente": 343.9,
+          "prima_leaps": 102,
+          "prima_short": 1.95,
+          "tasa_libre_riesgo": 0.05,
+          "ticker": "AAPL",
+          "volatilidad": 0.3005
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/estrategias/pmcc/analizar"
+      },
+      "response": {
+        "body": {
+          "fail": true,
+          "message": "k_leaps debe ser menor que k_short.",
+          "success": false
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {},
+          "status": {}
+        },
+        "status": 400
+      }
+    }
+  ],
+  "metadata": {
+    "pact-js": {
+      "version": "13.2.0"
+    },
+    "pactRust": {
+      "ffi": "0.4.22",
+      "models": "1.2.3"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "balines-api-pmcc"
+  }
+}
