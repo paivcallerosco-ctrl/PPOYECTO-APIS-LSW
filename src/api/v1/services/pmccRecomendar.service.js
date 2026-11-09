@@ -165,6 +165,9 @@ const armarMotivo = (a, mejor, ivLeaps) => {
  * @param {number|null} datos.poder_compra          poder de compra para opciones; null si no se pudo leer
  * @param {string} [datos.broker]
  */
+/* t = ticker ('WMT') · a/b = empresa (b al comparar) · c = candidata
+   x, y = comparar puntajes · i = índice (desde 0) · h = historia 2 años
+   r... = rango 0 a 1 · res = respuesta del optimizador · mejor = mejor LEAPS + corto */
 export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, broker = 'alpaca' }) => {
     // Etapa 1: tendencia y liquidez con barras (sin llamadas extra a Alpaca)
     const acciones = universo.map((t) => metricasAccion(t, barras[t], spots[t])).filter(Boolean);
