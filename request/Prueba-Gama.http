@@ -3,6 +3,10 @@
 ### 0. Las 5 mejores empresas para Gamma Scalping (sin parámetros; ver "gamma_scalping" en la respuesta)
 GET {{api}}/recomendaciones
 
+#####
+### 0.1. Refrescar las recomendaciones (sin parámetros; ver "gamma_scalping" en la respuesta)
+GET http://localhost:3020/api/v1/recomendaciones?refrescar=true
+
 ### 1. Analizar un STRADDLE en el dinero (la estructura recomendada)
 # Caso de referencia: S=100, σ=30%, T=0.25 → vender 13 acciones, Γ 0.0525, θ −0.065/día
 POST {{api}}/estrategias/gamma-scalping/analizar
