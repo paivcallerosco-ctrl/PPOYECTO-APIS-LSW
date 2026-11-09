@@ -5,14 +5,16 @@
   "main": "index.js",
   "scripts": {
     "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js",
-"test:integracion": "node --require ./tests/setup.cjs --test tests/wheel.test.js",
+    "test:integracion": "node --require ./tests/setup.cjs --test tests/wheel.test.js tests/integracion/pmcc.integration.test.js",
     "babel-node": "babel-node",
     "dev": "nodemon --exec npm run babel-node -- src/index.js",
     "build": "babel src --out-dir dist",
     "start": "node dist/index.js",
     "test:motor": "babel-node --config-file ./src/.babelrc scripts/probar-multipierna.js",
-    "test:gamma": "babel-node --config-file ./src/.babelrc scripts/probar-gamma.js && babel-node --config-file ./src/.babelrc scripts/probar-gamma-recomendacion.js"
-
+    "test:gamma": "babel-node --config-file ./src/.babelrc scripts/probar-gamma.js && babel-node --config-file ./src/.babelrc scripts/probar-gamma-recomendacion.js",
+    "pact:consumer": "node --require ./tests/setup.cjs tests/contrato/pmcc.consumer.pact.test.js",
+    "pact:provider": "node --require ./tests/setup.cjs tests/contrato/pmcc.provider.pact.test.js",
+    "test:contrato": "npm run pact:consumer && npm run pact:provider"
   },
   "keywords": [],
   "author": "",
@@ -37,6 +39,7 @@
     "@babel/node": "^7.29.7",
     "@babel/plugin-transform-runtime": "^7.29.7",
     "@babel/preset-env": "^7.29.7",
-    "nodemon": "^3.1.14"
+    "nodemon": "^3.1.14",
+    "@pact-foundation/pact": "^13.1.5"
   }
 }

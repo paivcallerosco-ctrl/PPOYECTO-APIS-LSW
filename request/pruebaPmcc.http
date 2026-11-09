@@ -1,0 +1,58 @@
+@api = http://localhost:3020/api/v1
+
+###============================================================
+### PUNTO 6: No ejecutar si las primas vienen del modelo
+### ============================================================
+
+### 6.1 Guardar PMCC SIN primas (prima_origen = MODELO)
+POST {{api}}/estrategias/pmcc
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "precio_subyacente": 343.39,
+  "k_leaps": 220,
+  "k_short": 360,
+  "fecha_leaps": "2027-12-17",
+  "fecha_short": "2026-11-20",
+  "volatilidad": 0.27
+}
+
+### 6.2 Ejecutar la de arriba: DEBE DAR 422 y NO crear orden
+# Pega el _id que devolvió 6.1
+POST {{api}}/estrategias/pmcc/6ae79bca14a3e247936e7b07/ejecutar
+
+### ============================================================
+### PUNTO 5: Seguimiento reconoce cancelada/rechazada/parcial
+### ============================================================
+
+### 5.1 Guardar PMCC CON primas reales
+POST {{api}}/estrategias/pmcc
+Content-Type: application/json
+
+{
+  "ticker": "AAPL",
+  "precio_subyacente": 343.39,
+  "k_leaps": 220,
+  "k_short": 360,
+  "fecha_leaps": "2027-12-17",
+  "fecha_short": "2026-11-20",
+  "prima_leaps": 142.00,
+  "prima_short": 5.02,
+  "volatilidad": 0.27
+}
+
+### 5.2 Ejecutar (pega el _id de 5.1; guarda el orden_id que responde)
+POST {{api}}/estrategias/pmcc/6ae79c9814a3e247936e7b0e/ejecutar
+
+### 5.3 Seguimiento inmediato: debe dar ENVIADA (o PARCIAL)
+GET {{api}}/estrategias/pmcc/6ae79c9814a3e247936e7b0e/seguimiento
+
+### 5.4a Cancelar la orden en Alpaca (usa el orden_id de 5.2)
+DELETE {{api}}/orders/0b3409c5-67b3-460d-8442-aeab9b5ca5c1
+
+### 5.4b Seguimiento después de cancelar: debe dar CANCELADA
+GET {{api}}/estrategias/pmcc/6ae79c9814a3e247936e7b0e/seguimiento
+
+### 5.5 Repetir: debe seguir CANCELADA y traer _desdeCache: true
+GET {{api}}/estrategias/pmcc/6ae79c9814a3e247936e7b0e/seguimiento
