@@ -129,6 +129,143 @@ router.post('/:id/ejecutar', PosicionesController.ejecutar);
  */
 router.get('/:id/seguimiento', PosicionesController.seguimiento);
 
-// ... (Aquí van tus otros router.get('/:id'), put, delete, etc.) ...
+// ---------- Rutas restauradas (estaban en el commit 2d132dd "Fase 6" y se perdieron en def31ca) ----------
+// Van DESPUÉS de las rutas fijas (/analizar, /sugerir, /cadena/:ticker) para que Express no las tome como :id.
+
+/**
+ * @openapi
+ * /estrategias/ratio-spread/{id}:
+ *   get:
+ *     tags: [Ratio Spread]
+ *     summary: Consulta una posición guardada
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Posición encontrada }
+ *       400: { description: id inválido }
+ *       404: { description: No existe }
+ *   put:
+ *     tags: [Ratio Spread]
+ *     summary: Modifica una posición en BORRADOR y recalcula el análisis
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               k1: { type: number }
+ *               k2: { type: number }
+ *               ratio: { type: object }
+ *               mercado: { type: object }
+ *               primas: { type: object }
+ *               simbolos_occ: { type: object }
+ *     responses:
+ *       200: { description: Posición actualizada }
+ *       400: { description: Datos inválidos }
+ *       404: { description: No existe }
+ *       409: { description: La posición no está en BORRADOR }
+ *   delete:
+ *     tags: [Ratio Spread]
+ *     summary: Elimina una posición en BORRADOR
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Posición eliminada }
+ *       404: { description: No existe }
+ *       409: { description: La posición no está en BORRADOR }
+ */
+router.get('/:id', PosicionesController.obtener);
+router.put('/:id', PosicionesController.actualizar);
+router.delete('/:id', PosicionesController.eliminar);
+
+// CRUD del subdocumento piernas (cada cambio recalcula el análisis)
+/**
+ * @openapi
+ * /estrategias/ratio-spread/{id}/piernas:
+ *   get:
+ *     tags: [Ratio Spread]
+ *     summary: Lista las patas de una posición
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Patas de la posición }
+ *   post:
+ *     tags: [Ratio Spread]
+ *     summary: Agrega una pata (solo BORRADOR) y recalcula
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               accion: { type: string, enum: [COMPRA, VENTA] }
+ *               tipo: { type: string, enum: [CALL, PUT] }
+ *               strike: { type: number }
+ *               cantidad: { type: integer }
+ *               prima: { type: number }
+ *     responses:
+ *       201: { description: Pata agregada }
+ *       400: { description: Datos inválidos }
+ *       409: { description: La posición no está en BORRADOR }
+ * /estrategias/ratio-spread/{id}/piernas/{piernaId}:
+ *   get:
+ *     tags: [Ratio Spread]
+ *     summary: Consulta una pata
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: path, name: piernaId, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Pata encontrada }
+ *       404: { description: No existe }
+ *   put:
+ *     tags: [Ratio Spread]
+ *     summary: Modifica una pata (solo BORRADOR) y recalcula
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: path, name: piernaId, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { type: object }
+ *     responses:
+ *       200: { description: Pata actualizada }
+ *       409: { description: La posición no está en BORRADOR }
+ *   delete:
+ *     tags: [Ratio Spread]
+ *     summary: Elimina una pata (solo BORRADOR) y recalcula
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: path, name: piernaId, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Pata eliminada }
+ *       409: { description: La posición no está en BORRADOR }
+ */
+router.get('/:id/piernas', PosicionesController.listarPiernas);
+router.post('/:id/piernas', PosicionesController.agregarPierna);
+router.get('/:id/piernas/:piernaId', PosicionesController.obtenerPierna);
+router.put('/:id/piernas/:piernaId', PosicionesController.actualizarPierna);
+router.delete('/:id/piernas/:piernaId', PosicionesController.eliminarPierna);
 
 export default router;
