@@ -10,10 +10,10 @@ import { leerOCC } from '../utils/occ.js';
 import CadenaOpciones from '../models/CadenaOpciones.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
-const TARGET_DELTA_K1 = 0.50;
-const DELTA_K2_MIN = 0.25;
-const DELTA_K2_MAX = 0.30;
-const DELTA_K2_TARGET = 0.275;
+export const TARGET_DELTA_K1 = 0.50;
+export const DELTA_K2_MIN = 0.25;
+export const DELTA_K2_MAX = 0.30;
+export const DELTA_K2_TARGET = 0.275;
 const MAX_COMBOS_ANALIZAR = 40;
 const TOP_DEFAULT = 5;
 const TOP_MAX = 20;
@@ -30,11 +30,11 @@ const calcularT = (fecha) => {
     if (isNaN(d)) return null;
     return (d.getTime() - Date.now()) / MS_POR_ANIO;
 };
-const deltaDe = (c) => {
+export const deltaDe = (c) => {
     const d = c.alpaca?.delta ?? c.delta;
     return d == null ? null : Math.abs(Number(d));
 };
-const precioMedio = (c) => {
+export const precioMedio = (c) => {
     if (c.bid != null && c.ask != null) {
         const mid = (Number(c.bid) + Number(c.ask)) / 2;
         if (Number.isFinite(mid) && mid > 0) return mid;
@@ -96,7 +96,7 @@ const obtenerSpot = async ({ ticker, broker, mercado }) => {
 };
 
 // Genera combinaciones K1×K2 según tipo
-const generarCombinaciones = (contratos, tipo) => {
+export const generarCombinaciones = (contratos, tipo) => {
     const conDelta = contratos
         .map((c) => ({ ...c, deltaAbs: deltaDe(c), primaMid: precioMedio(c) }))
         .filter((c) => c.deltaAbs != null && c.primaMid != null);
@@ -125,7 +125,7 @@ const generarCombinaciones = (contratos, tipo) => {
 };
 
 // Score: crédito positivo, ganancia ilimitada, pérdida baja, breakevens cerca del spot
-const puntuar = (analisis, spot) => {
+export const puntuar = (analisis, spot) => {
     const credito = Number(analisis.credito_neto) || 0;
     const perdidaMax = analisis.max_perdida != null ? Math.abs(Number(analisis.max_perdida)) : 50;
     const ganaIlim = analisis.ganancia_ilimitada ? 1 : 0;

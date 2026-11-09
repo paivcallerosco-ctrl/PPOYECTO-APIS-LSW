@@ -108,6 +108,41 @@ Content-Type: application/json
 
 { "mercado": { "fecha_vencimiento": "2027-12-17" } }
 
+### 1.11 Crear con símbolos OCC (necesarios para /ejecutar). Esperado: 201 y cada pata con su simbolo_occ
+# Se normalizan (trim + mayúsculas) y deben coincidir con la pata: subyacente, tipo, strike y fecha.
+# @name crearOCC
+POST {{rs}}
+Content-Type: application/json
+
+{
+    "ticker": "AAPL",
+    "variante": "BACKSPREAD",
+    "tipo": "CALL",
+    "k1": 100,
+    "k2": 110,
+    "ratio": { "corto": 1, "largo": 2 },
+    "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+    "simbolos_occ": { "k1": " aapl261218c00100000 ", "k2": "AAPL261218C00110000" }
+}
+
+### 1.12 PUT sin simbolos_occ que no cambia los contratos: se conservan los OCC. Esperado: 200
+PUT {{rs}}/{{crearOCC.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "mercado": { "volatilidad": 0.35 } }
+
+### 1.13 PUT que cambia K2 sin mandar OCC: el OCC de K2 se descarta (el de K1 se conserva). Esperado: 200
+PUT {{rs}}/{{crearOCC.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "k2": 115 }
+
+### 1.14 PUT con el OCC nuevo de K2. Esperado: 200
+PUT {{rs}}/{{crearOCC.response.body.$.data._id}}
+Content-Type: application/json
+
+{ "simbolos_occ": { "k2": "AAPL261218C00115000" } }
+
 ############################################################
 ### 2. ERRORES DE POSICIONES
 ############################################################
@@ -177,6 +212,38 @@ PUT {{rs}}/000000000000000000000000
 Content-Type: application/json
 
 { "k1": 90 }
+
+### 2.12 simbolos_occ con formato inválido → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k1": "AAPL-CALL-100" } }
+
+### 2.13 simbolos_occ con strike que no coincide con la pata → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k1": "AAPL261218C00105000" } }
+
+### 2.14 simbolos_occ de PUT en una posición CALL → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k2": "AAPL261218P00110000" } }
+
+### 2.15 simbolos_occ con vencimiento distinto al del mercado → 400
+POST {{rs}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k1": "AAPL270115C00100000" } }
 
 # NOTA 409: editar o borrar una posición que NO está en BORRADOR responde 409.
 # Hoy ninguna ruta cambia el estado (llega en la Fase 5), así que se prueba cambiando "estado" a mano en MongoDB.

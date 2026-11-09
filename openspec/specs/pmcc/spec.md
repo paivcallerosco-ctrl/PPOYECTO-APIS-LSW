@@ -108,7 +108,7 @@ El sistema SHALL ordenar las combinaciones válidas por un puntaje de 0 a 100 (3
 - **THEN** el sistema responde 422 explicando que no hay candidatos
 
 ### Requirement: Recomendaciones de empresas
-El sistema SHALL recomendar, sin parámetros, las 5 mejores empresas para PMCC de un universo de hasta 60 empresas del S&P 500, combinando el core técnico, el de indicadores y el optimizador con los pesos 40% combinación, 30% tendencia, 20% LEAPS barato y 10% liquidez. SHALL descartar las empresas cuyo débito por contrato no cabe en el poder de compra, informando el motivo. El resultado SHALL guardarse en memoria 5 minutos con el mercado abierto y 60 minutos con el mercado cerrado.
+El sistema SHALL recomendar, sin parámetros, las 5 mejores empresas para PMCC de un universo de hasta 60 empresas del S&P 500, con los pesos 35% combinación del optimizador, 25% historial de 2 años, 15% tendencia, 15% LEAPS barato y 10% liquidez. SHALL descartar las empresas cuyo débito por contrato no cabe en el poder de compra, informando el motivo. El resultado SHALL guardarse en memoria 5 minutos con el mercado abierto y 60 minutos con el mercado cerrado.
 
 #### Scenario: Respuesta desde memoria
 - **WHEN** el usuario consulta `GET /recomendaciones` dos veces dentro de la vigencia
@@ -117,3 +117,18 @@ El sistema SHALL recomendar, sin parámetros, las 5 mejores empresas para PMCC d
 #### Scenario: Forzar cálculo nuevo
 - **WHEN** el usuario consulta `GET /recomendaciones?refrescar=true`
 - **THEN** el sistema recalcula y responde con `desde_memoria: false`
+
+### Requirement: Viabilidad por historial de 2 años
+Antes de correr el optimizador, el sistema SHALL revisar 2 años de precios diarios de las 16 mejores empresas de la etapa técnica (el plazo del LEAPS) y SHALL descartar, informando el motivo, las que no subieron en esos 2 años, las que cayeron más de 50% desde un máximo o las que no tienen 2 años de historial.
+
+#### Scenario: Empresa que bajó en 2 años
+- **WHEN** una empresa candidata vale menos hoy que hace 2 años
+- **THEN** no entra al ranking y aparece en `descartadas` con el motivo
+
+#### Scenario: Empresa con una caída fuerte
+- **WHEN** una empresa candidata cayó más de 50% desde un máximo en los últimos 2 años
+- **THEN** no entra al ranking y aparece en `descartadas` con el motivo
+
+#### Scenario: Empresa sin 2 años de historial
+- **WHEN** Alpaca regresa menos de 400 días hábiles de precios para una empresa candidata
+- **THEN** no entra al ranking y aparece en `descartadas` con el motivo

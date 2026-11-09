@@ -4,10 +4,11 @@ import { analizarPosicion, construirPiernasRatio, validarPiernas } from '../quan
 import { conMotor, redondear, formatearAnalisis, formatearPiernas } from './multipierna.service.js';
 import { aplicarPrimas, esObjeto } from './ratioSpread.service.js';
 import { validarReferencias, validarObjectId } from './referencias.service.js';
+import { leerOCC } from '../utils/occ.js';
 
 const VARIANTES = ['RATIO', 'BACKSPREAD'];
 const ESTADOS = ['BORRADOR', 'ENVIADA', 'ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA'];
-const CAMPOS_PUT = ['ticker', 'variante', 'tipo', 'k1', 'k2', 'ratio', 'mercado', 'primas', 'cadena_id', 'estrategia_id', 'usuario_id'];
+const CAMPOS_PUT = ['ticker', 'variante', 'tipo', 'k1', 'k2', 'ratio', 'mercado', 'primas', 'simbolos_occ', 'cadena_id', 'estrategia_id', 'usuario_id'];
 const CAMPOS_PIERNA = ['accion', 'tipo', 'strike', 'cantidad', 'prima', 'fecha_vencimiento', 'iv', 'simbolo_occ'];
 const CAMPOS_MERCADO = ['precio_subyacente', 'T', 'fecha_vencimiento', 'tasa_libre_riesgo', 'volatilidad', 'dividendos'];
 
@@ -62,6 +63,54 @@ const piernasParaMotor = (piernas) =>
     }));
 
 const diaISO = (f) => (f ? new Date(f).toISOString().slice(0, 10) : null);
+
+// Igual que diaISO, pero devuelve null si la fecha no es válida (el motor se encarga de reportarla)
+const diaISOSeguro = (f) => {
+    if (!presente(f)) return null;
+    const d = new Date(f);
+    return isNaN(d) ? null : d.toISOString().slice(0, 10);
+};
+
+// simbolos_occ opcionales: { k1, k2 } (mismo estilo que primas). Devuelve [occK1, occK2] normalizados
+// (trim + mayúsculas) o undefined en la pata que no traiga símbolo. Cada símbolo debe ser un OCC válido
+// y coincidir con su pata en tipo y strike; también en fecha si la pata o el mercado tienen fecha_vencimiento,
+// y en el subyacente si se pasa ticker. Cualquier diferencia → 400.
+export const validarSimbolosOCC = (piernas, simbolos, fechaMercado, ticker) => {
+    const salida = piernas.map(() => undefined);
+    if (simbolos === undefined || simbolos === null) return salida;
+    if (!esObjeto(simbolos)) throw boom.badRequest('simbolos_occ debe ser null o un objeto { k1, k2 }.');
+    [['k1', 0], ['k2', 1]].forEach(([clave, i]) => {
+        const valor = simbolos[clave];
+        if (!presente(valor)) return;
+        const pierna = piernas[i];
+        if (!pierna) throw boom.badRequest(`simbolos_occ.${clave}: la posición no tiene esa pata.`);
+        if (typeof valor !== 'string') throw boom.badRequest(`simbolos_occ.${clave} debe ser un texto.`);
+        const simbolo = valor.trim().toUpperCase();
+        let meta;
+        try {
+            meta = leerOCC(simbolo);
+        } catch {
+            throw boom.badRequest(
+                `simbolos_occ.${clave} no es un símbolo OCC válido. Formato: TICKER + AAMMDD + C|P + strike×1000 en 8 dígitos (ej. AAPL261218C00110000).`
+            );
+        }
+        if (ticker && meta.ticker !== String(ticker).trim().toUpperCase()) {
+            throw boom.badRequest(`simbolos_occ.${clave} es de ${meta.ticker}, pero la posición es de ${String(ticker).trim().toUpperCase()}.`);
+        }
+        if (meta.tipo !== pierna.tipo) {
+            throw boom.badRequest(`simbolos_occ.${clave} es un ${meta.tipo}, pero la pata ${clave} es ${pierna.tipo}.`);
+        }
+        if (Math.abs(meta.strike - Number(pierna.strike)) > 1e-6) {
+            throw boom.badRequest(`simbolos_occ.${clave} tiene strike ${meta.strike}, pero la pata ${clave} tiene strike ${pierna.strike}.`);
+        }
+        const fecha = diaISOSeguro(pierna.fecha_vencimiento) ?? diaISOSeguro(fechaMercado);
+        if (fecha && meta.fecha_vencimiento !== fecha) {
+            throw boom.badRequest(`simbolos_occ.${clave} vence el ${meta.fecha_vencimiento}, pero la pata ${clave} vence el ${fecha}.`);
+        }
+        salida[i] = simbolo;
+    });
+    return salida;
+};
 
 // Ratio/Backspread: todas las patas del mismo tipo que la posición y con el mismo vencimiento
 const verificarCoherencia = (doc) => {
@@ -139,6 +188,7 @@ export const crear = (body) =>
             construirPiernasRatio({ variante: body.variante, tipo: body.tipo, k1: body.k1, k2: body.k2, ratio: body.ratio })
         );
         aplicarPrimas(piernas, body.primas);
+        const simbolos = validarSimbolosOCC(piernas, body.simbolos_occ, body.mercado.fecha_vencimiento, ticker);
         const a = conMotor(() => analizarPosicion(piernas, body.mercado));
 
         const referencias = { estrategia_id: body.estrategia_id, cadena_id: body.cadena_id, usuario_id: body.usuario_id };
@@ -160,6 +210,7 @@ export const crear = (body) =>
                 prima: detalle[i].prima_origen === 'MERCADO' ? p.prima : detalle[i].prima,
                 prima_origen: detalle[i].prima_origen,
                 griegas: detalle[i].griegas,
+                simbolo_occ: simbolos[i],
             })),
             analisis: formatearAnalisis(a),
             ...Object.fromEntries(Object.entries(referencias).filter(([, v]) => presente(v))),
@@ -171,6 +222,9 @@ export const crear = (body) =>
 //  - Lo que no se mande se toma de la posición guardada (k1 y k2 de sus dos patas).
 //  - mercado se fusiona campo por campo (T y fecha_vencimiento se excluyen entre sí).
 //  - Sin `primas` se conservan las primas de mercado de las patas que no cambiaron.
+//  - Sin `simbolos_occ` (o sin su clave k1/k2) se conserva el simbolo_occ de las patas que no cambiaron
+//    (mismo subyacente, acción, tipo, strike y cantidad, y cuyo OCC sigue coincidiendo con el vencimiento);
+//    si no, se descarta. `simbolos_occ: null` quita los dos.
 export const actualizar = (id, body) =>
     db(async () => {
         if (!esObjeto(body)) throw boom.badRequest('El cuerpo debe ser un objeto JSON.');
@@ -214,6 +268,30 @@ export const actualizar = (id, body) =>
                 }
             });
         }
+        // OCC previos que siguen siendo válidos (pata sin cambios y mismo vencimiento)
+        const conservados = piernas.map((p, i) => {
+            const previa = o.piernas[i];
+            const mismoContrato =
+                presente(previa?.simbolo_occ) && ticker === o.ticker && previa.accion === p.accion &&
+                previa.tipo === p.tipo && previa.strike === p.strike && previa.cantidad === p.cantidad;
+            if (!mismoContrato) return undefined;
+            // Si el vencimiento cambió, el OCC previo ya no corresponde: se descarta sin error
+            try {
+                const clave = i === 0 ? 'k1' : 'k2';
+                return validarSimbolosOCC(piernas, { [clave]: previa.simbolo_occ }, mercado.fecha_vencimiento, ticker)[i];
+            } catch {
+                return undefined;
+            }
+        });
+        let simbolos = conservados;
+        if (body.simbolos_occ !== undefined) {
+            // null → quita los dos; { k1 } o { k2 } → la clave enviada se valida (null/'' la quita)
+            // y la que no se envía sigue la regla de conservación
+            const nuevos = validarSimbolosOCC(piernas, body.simbolos_occ, mercado.fecha_vencimiento, ticker);
+            simbolos = body.simbolos_occ === null
+                ? nuevos
+                : nuevos.map((v, i) => (Object.hasOwn(body.simbolos_occ, i === 0 ? 'k1' : 'k2') ? v : conservados[i]));
+        }
         const a = conMotor(() => analizarPosicion(piernas, mercado));
 
         const referencias = {};
@@ -234,6 +312,7 @@ export const actualizar = (id, body) =>
             prima: detalle[i].prima_origen === 'MERCADO' ? p.prima : detalle[i].prima,
             prima_origen: detalle[i].prima_origen,
             griegas: detalle[i].griegas,
+            simbolo_occ: simbolos[i],
         }));
         doc.analisis = formatearAnalisis(a);
         for (const [c, v] of Object.entries(referencias)) doc.set(c, presente(v) ? v : undefined); // null/'' quita la referencia
