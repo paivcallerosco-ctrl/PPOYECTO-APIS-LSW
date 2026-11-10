@@ -160,24 +160,30 @@ export const sugerir = async (body) => {
     // 2) Vencimiento y T (si no viene, se infiere el más cercano futuro)
     let vencimiento = body.vencimiento;
     if (!vencimiento) {
+        //Saca las fechas de los contratos, deja solo las futuras y los ordena.
         const futuros = contratos
             .map((c) => c.fecha_vencimiento)
             .filter((f) => calcularT(f) > 0)
             .sort();
         if (futuros.length === 0) throw boom.badRequest('No hay vencimientos futuros en la cadena.');
+        //Si no hay fechas futuras se queda con la primera
         vencimiento = futuros[0];
     }
     const T = calcularT(vencimiento);
+    //Si t no es mayor que 0 osea fecha pasada
     if (!(T > 0)) throw boom.badRequest(`El vencimiento ${vencimiento} no es futuro.`);
 
-    // 3) Spot y mercado
+    // 3) Spot y mercado, obtiene el precio de la acción y la tasa
     const spot = await obtenerSpot({ ticker, broker, mercado: body.mercado });
     if (!spot) throw boom.badRequest('No se pudo obtener el precio spot del subyacente.');
-    const r = Number(body.mercado?.tasa_libre_riesgo ?? 0.05);
+    //Y evita un error si no mandasre mercado, en vez de fallar queda vacio, yy en caso contrario pone por defecto 5%
+    const r = Number(body.mercado?.tasa_libre_riesgo ?? 0.05); //obtiene ela tasa libre de riesgo y la guarda en r.
     if (!Number.isFinite(r)) throw boom.badRequest('mercado.tasa_libre_riesgo debe ser numérico.');
 
-    // 4) Combinaciones
+    // 4) Combinaciones 
+
     const combos = generarCombinaciones(contratos.filter((c) => c.fecha_vencimiento === vencimiento), tipo);
+    //De todos los contratos de la cadena se queda con solo lo que vencen en la fecha elegida anteriormente.
     if (combos.length === 0) {
         throw boom.badRequest('No se encontraron combinaciones válidas con K1(Δ≈0.50) y K2(Δ≈0.25–0.30) para ese vencimiento.');
     }
