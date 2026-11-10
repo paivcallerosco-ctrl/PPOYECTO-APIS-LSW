@@ -59,7 +59,7 @@ export const analizar = (body = {}) => {
     };
 };
 
-// 2. CREAR
+// 2. CREAR (Con validación de Acciones para el Covered Call)
 export const crear = async (body = {}) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura, ciclo_id } = body;
     
@@ -69,7 +69,15 @@ export const crear = async (body = {}) => {
     const prima = Number(prima_cobrada);
     const cant = Number(contratos) || 1;
     
-    const costo_base = tipo_operacion === 'CASH_SECURED_PUT' ? K - prima : null;
+    // Validar acciones para Covered Call
+    if (tipo_operacion === 'COVERED_CALL') {
+        const accionesExistentes = await Posicion.findOne({ ciclo_id: finalCicloId, tipo_operacion: 'ACCIONES', estado: 'ABIERTA' });
+        if (!accionesExistentes) {
+            throw boom.badRequest('No tienes acciones abiertas en este ciclo. Debes asignar un Put primero.');
+        }
+    }
+
+    const costo_base = tipo_operacion === 'CASH_SECURED_PUT' ? (K - prima) : null;
 
     const doc = new Posicion({
         ticker, tipo_operacion, strike: K, fecha_vencimiento, prima_cobrada: prima, contratos: cant, fecha_apertura,
@@ -79,7 +87,19 @@ export const crear = async (body = {}) => {
         primas_totales: prima * 100 * cant
     });
 
-    try { return await doc.save(); } 
+    try { 
+        const guardado = await doc.save();
+
+        if (tipo_operacion === 'COVERED_CALL') {
+            const acciones = await Posicion.findOne({ ciclo_id: finalCicloId, tipo_operacion: 'ACCIONES', estado: 'ABIERTA' });
+            if (acciones) {
+                acciones.costo_base_ajustado = acciones.costo_base_ajustado - prima;
+                await acciones.save();
+            }
+        }
+
+        return guardado;
+    } 
     catch (error) { throw boom.badRequest(error.message); }
 };
 
@@ -146,7 +166,7 @@ export const avanzar = async (id, body = {}) => {
     }
 };
 
-// 4. RESUMEN DEL CICLO (CON P&L Y FECHA DE CÁLCULO)
+// 4. RESUMEN DEL CICLO
 export const resumenCiclo = async (ciclo_id) => {
     const posiciones = await Posicion.find({ ciclo_id }).sort({ createdAt: 1 });
     if (posiciones.length === 0) throw boom.notFound('No se encontró el ciclo.');
@@ -219,7 +239,8 @@ export const ejecutar = async (id) => {
         symbol: simboloOCC,
         qty: String(doc.contratos),
         side: 'sell', 
-        type: 'market', 
+        type: 'limit', 
+        limit_price: String(doc.prima_cobrada), 
         time_in_force: 'day',
     };
 
@@ -250,7 +271,7 @@ export const ejecutar = async (id) => {
     }
 };
 
-// 7. ESTADO EN VIVO (Te dice cuánto estás ganando AHORA MISMO)
+// 7. ESTADO EN VIVO
 export const estadoEnVivo = async (ciclo_id) => {
     const posiciones = await Posicion.find({ ciclo_id, estado: { $in: ['ABIERTA', 'ASIGNADA'] } });
     if (posiciones.length === 0) throw boom.notFound('No hay posiciones abiertas en este ciclo.');
