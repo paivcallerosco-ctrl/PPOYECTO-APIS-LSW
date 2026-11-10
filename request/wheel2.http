@@ -4,6 +4,8 @@
 # THE WHEEL v2 - CICLO COMPLETO AUTOMATIZADO
 # Ejecuta los bloques en orden (de arriba a abajo).
 # Los IDs se pasan automáticamente entre los pasos.
+# "simulacion": true deja las posiciones ABIERTAS sin mandarlas a Alpaca, para poder usar /avanzar.
+# Sin simulacion quedan en BORRADOR y se mandan con POST /estrategias/wheel/{id}/ejecutar.
 ##############################################################################
 
 ### 1. Analizar el Put (Solo cálculo)
@@ -33,7 +35,8 @@ Content-Type: application/json
   "fecha_vencimiento": "2026-12-18",
   "prima_cobrada": 1.42,
   "contratos": 1,
-  "fecha_apertura": "2026-10-19"
+  "fecha_apertura": "2026-10-19",
+  "simulacion": true
 }
 
 ### 3. Asignar el Put (Se convierte en Acciones con costo ajustado)
@@ -62,7 +65,8 @@ Content-Type: application/json
   "prima_cobrada": 2.00,
   "contratos": 1,
   "fecha_apertura": "2026-10-19",
-  "ciclo_id": "{{crearPut.response.body.$.data.ciclo_id}}"
+  "ciclo_id": "{{crearPut.response.body.$.data.ciclo_id}}",
+  "simulacion": true
 }
 
 ### 6. Ejercer el Covered Call (Cierra el Call y las Acciones a la vez)
@@ -94,7 +98,8 @@ Content-Type: application/json
   "fecha_vencimiento": "2026-12-18",
   "prima_cobrada": 2.00,
   "contratos": 1,
-  "fecha_apertura": "2026-10-19"
+  "fecha_apertura": "2026-10-19",
+  "simulacion": true
 }
 
 ### 9. Expirar el Put (Se queda la prima y no hay acciones)

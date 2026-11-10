@@ -271,5 +271,46 @@ router.post('/:id/rolar', PMCCController.rolar);
  *             schema: { $ref: '#/components/schemas/PMCCError' }
  */
 router.get('/:id/seguimiento', PMCCController.seguimiento);
+/**
+ * @openapi
+ * /estrategias/pmcc:
+ *   get:
+ *     tags: [PMCC]
+ *     summary: Lista las posiciones PMCC guardadas (paginado)
+ *     parameters:
+ *       - { in: query, name: ticker, schema: { type: string }, example: AAPL }
+ *       - { in: query, name: estado, schema: { type: string, enum: [BORRADOR, ENVIADA, PARCIAL, ABIERTA, CERRADA, EXPIRADA, CANCELADA, RECHAZADA] } }
+ *       - { in: query, name: limite, schema: { type: integer, default: 50, maximum: 200 } }
+ *       - { in: query, name: pagina, schema: { type: integer, default: 1 } }
+ *     responses:
+ *       200:
+ *         description: "{ total, pagina, limite, items }"
+ */
+router.get('/', PMCCController.listar);
+
+/**
+ * @openapi
+ * /estrategias/pmcc/{id}:
+ *   get:
+ *     tags: [PMCC]
+ *     summary: Obtiene una PMCC por _id
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Posición PMCC }
+ *       400: { description: _id inválido }
+ *       404: { description: Posición PMCC no encontrada }
+ *   delete:
+ *     tags: [PMCC]
+ *     summary: Borra una PMCC que no tiene nada vivo en Alpaca
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: PMCC eliminada }
+ *       404: { description: Posición PMCC no encontrada }
+ *       409: { description: 'Está ENVIADA, PARCIAL o ABIERTA en Alpaca' }
+ */
+router.get('/:id', PMCCController.obtener);
+router.delete('/:id', PMCCController.eliminar);
 
 export default router;

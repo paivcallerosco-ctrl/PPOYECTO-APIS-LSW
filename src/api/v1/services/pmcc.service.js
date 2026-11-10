@@ -83,20 +83,38 @@ const tercerViernes = (f) => {
     return new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth(), 1 + offset + 14));
 };
 
-// Devuelve { fecha: 'YYYY-MM-DD', T } a partir de fecha exacta o de T
-const resolverVencimiento = (fecha, T) => {
+// Devuelve { fecha: 'YYYY-MM-DD', T } a partir de fecha exacta o de T.
+// Sin fecha ni T válido antes daba 500 ("Invalid time value"); ahora responde 400.
+const resolverVencimiento = (fecha, T, etiqueta) => {
     if (fecha) {
         const f = new Date(fecha);
 
-        if (Number.isNaN(f.getTime())) throw boom.badRequest(`Fecha inválida: ${fecha}`);
+        if (Number.isNaN(f.getTime())) throw boom.badRequest(`Fecha inválida en ${etiqueta}: ${fecha}`);
 
         return { fecha: f.toISOString().slice(0, 10), T: aniosHasta(f) };
     }
 
     const t = Number(T);
+
+    if (!presente(T) || !Number.isFinite(t) || !(t > 0) || t > 10) {
+        throw boom.badRequest(`Falta el vencimiento: manda ${etiqueta} (fecha) o T en años mayor a 0 y hasta 10.`);
+    }
     const f = tercerViernes(new Date(Date.now() + t * MS_POR_ANIO));
 
     return { fecha: f.toISOString().slice(0, 10), T: t };
+};
+
+// Número del mercado: si no viene usa el valor por defecto; si viene debe estar en el rango.
+const numeroMercado = (valor, porDefecto, nombre, { min, max, minIncluido = false }) => {
+    if (!presente(valor)) return porDefecto;
+    const n = Number(valor);
+    const arriba = minIncluido ? n >= min : n > min;
+
+    if (!Number.isFinite(n) || !arriba || n > max) {
+        throw boom.badRequest(`${nombre} debe ser un número ${minIncluido ? 'mayor o igual a' : 'mayor que'} ${min} y hasta ${max}.`);
+    }
+
+    return n;
 };
 
 /* ---------- P/L al vencimiento de la pata corta, con la LEAPS aún viva ---------- */
@@ -153,24 +171,24 @@ export const analizar = (body) => {
     }
 
     const S0 = Number(body.precio_subyacente);
-    const r = Number(body.tasa_libre_riesgo ?? POR_DEFECTO.tasa);
-    const vol = Number(body.volatilidad ?? POR_DEFECTO.volatilidad);
-    const q = Number(body.dividendos ?? POR_DEFECTO.dividendos);
+    const r = numeroMercado(body.tasa_libre_riesgo, POR_DEFECTO.tasa, 'tasa_libre_riesgo', { min: -0.1, max: 1, minIncluido: true });
+    const vol = numeroMercado(body.volatilidad, POR_DEFECTO.volatilidad, 'volatilidad', { min: 0, max: 5 });
+    const q = numeroMercado(body.dividendos, POR_DEFECTO.dividendos, 'dividendos', { min: 0, max: 1, minIncluido: true });
     const kLeaps = Number(body.k_leaps);
     const kShort = Number(body.k_short);
 
-    if (!(S0 > 0)) throw boom.badRequest('precio_subyacente debe ser mayor que 0.');
+    if (!(S0 > 0) || !Number.isFinite(S0)) throw boom.badRequest('precio_subyacente debe ser mayor que 0.');
 
-    const vL = resolverVencimiento(body.fecha_leaps, body.T_leaps);
-    const vS = resolverVencimiento(body.fecha_short, body.T_short);
+    const vL = resolverVencimiento(body.fecha_leaps, body.T_leaps, 'fecha_leaps');
+    const vS = resolverVencimiento(body.fecha_short, body.T_short, 'fecha_short');
 
     if (!(vS.T > 0)) throw boom.badRequest('El vencimiento de la pata corta ya pasó o T_short es inválido.');
 
     if (!(vL.T > vS.T)) throw boom.badRequest('La LEAPS debe vencer después de la pata corta.');
 
     // Validación de strikes
-    if (!Number.isFinite(kLeaps) || !Number.isFinite(kShort)) {
-        throw boom.badRequest('k_leaps y k_short deben ser números.');
+    if (!(kLeaps > 0) || !(kShort > 0) || !Number.isFinite(kLeaps) || !Number.isFinite(kShort)) {
+        throw boom.badRequest('k_leaps y k_short deben ser números mayores que 0.');
     }
 
     if (!(kLeaps < kShort)) {
@@ -224,16 +242,23 @@ export const analizar = (body) => {
         griegasCorto: piernas[1].griegas,
     });
 
+    const avisos = [
+        'Las patas tienen vencimientos distintos: el P/L al vencimiento se mide en el más cercano (' +
+        `${vS.fecha}); el valor de la pata larga se estima con el modelo.`,
+    ];
+
+    // Regla de CLAUDE.md: el LEAPS vence en más de un año (se avisa; el optimizador busca desde 365 días)
+    if (vL.T < 1) {
+        avisos.push(`El LEAPS vence en ${Math.round(vL.T * 365)} días: la regla del PMCC pide más de un año.`);
+    }
+
     return {
         ticker: String(body.ticker).toUpperCase(),
         k_leaps: kLeaps,
         k_short: kShort,
         piernas,
         analisis,
-        avisos: [
-            'Las patas tienen vencimientos distintos: el P/L al vencimiento se mide en el más cercano (' +
-            `${vS.fecha}); el valor de la pata larga se estima con el modelo.`,
-        ],
+        avisos,
     };
 };
 
@@ -538,4 +563,36 @@ export const rolar = async (id, body = {}) => {
         debito_acumulado: r4(debitoAcumulado),
         pmcc: doc,
     };
-};
+};
+
+// 6. Listar (?ticker=&estado=&limite=&pagina=)
+export const listar = async (query = {}) => {
+    const filtro = {};
+    if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();
+    if (presente(query.estado)) filtro.estado = String(query.estado).trim().toUpperCase();
+    const limite = Math.min(Math.max(Number.parseInt(query.limite, 10) || 50, 1), 200);
+    const pagina = Math.max(Number.parseInt(query.pagina, 10) || 1, 1);
+
+    const [total, items] = await Promise.all([
+        PMCC.countDocuments(filtro),
+        PMCC.find(filtro).sort({ createdAt: -1 }).skip((pagina - 1) * limite).limit(limite),
+    ]);
+
+    return { total, pagina, limite, items };
+};
+
+// 7. Obtener una
+export const obtener = async (id) => cargar(id);
+
+// 8. Eliminar: solo si no tiene nada vivo en Alpaca
+export const eliminar = async (id) => {
+    const doc = await cargar(id);
+
+    if (['ENVIADA', 'PARCIAL', 'ABIERTA'].includes(doc.estado)) {
+        throw boom.conflict(`No se puede borrar una PMCC en ${doc.estado}: tiene una orden o posición viva en Alpaca. Ciérrala allá primero.`);
+    }
+
+    await doc.deleteOne();
+
+    return doc;
+};

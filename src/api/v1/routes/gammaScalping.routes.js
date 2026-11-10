@@ -117,4 +117,47 @@ router.get('/:id/seguimiento', GammaController.seguimiento);
  */
 router.post('/:id/ajustar', GammaController.ajustar);
 
+/**
+ * @openapi
+ * /estrategias/gamma-scalping:
+ *   get:
+ *     tags: [Gamma Scalping]
+ *     summary: Lista las posiciones de Gamma Scalping (paginado)
+ *     parameters:
+ *       - { in: query, name: ticker, schema: { type: string }, example: AAPL }
+ *       - { in: query, name: estado, schema: { type: string, enum: [BORRADOR, ABIERTA, CERRADA] } }
+ *       - { in: query, name: limite, schema: { type: integer, default: 50, maximum: 200 } }
+ *       - { in: query, name: pagina, schema: { type: integer, default: 1 } }
+ *     responses:
+ *       200:
+ *         description: "{ total, pagina, limite, items }"
+ */
+router.get('/', GammaController.listar);
+
+/**
+ * @openapi
+ * /estrategias/gamma-scalping/{id}:
+ *   get:
+ *     tags: [Gamma Scalping]
+ *     summary: Obtiene una posición por _id
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Posición }
+ *       400: { description: _id inválido }
+ *       404: { description: No encontrada }
+ *   delete:
+ *     tags: [Gamma Scalping]
+ *     summary: Borra una posición (si está ABIERTA hay que mandar ?confirmar=true)
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: query, name: confirmar, schema: { type: boolean } }
+ *     responses:
+ *       200: { description: Posición eliminada }
+ *       404: { description: No encontrada }
+ *       409: { description: Está ABIERTA y falta confirmar=true }
+ */
+router.get('/:id', GammaController.obtener);
+router.delete('/:id', GammaController.eliminar);
+
 export default router;

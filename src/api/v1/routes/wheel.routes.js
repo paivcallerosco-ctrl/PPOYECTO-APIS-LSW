@@ -12,6 +12,10 @@ const router = Router();
  *   post:
  *     tags: [The Wheel]
  *     summary: Crea una nueva posición de The Wheel (Put o Covered Call)
+ *     description: >
+ *       Queda en BORRADOR hasta que la mandes con /ejecutar (ahí la prima es opcional: si no la mandas,
+ *       /ejecutar usa el MID de la cadena de Alpaca). Con simulacion=true queda ABIERTA sin pasar por
+ *       Alpaca, para probar el ciclo completo con /avanzar; en ese caso prima_cobrada es obligatoria.
  *     requestBody:
  *       required: true
  *       content:
@@ -23,13 +27,17 @@ const router = Router();
  *               tipo_operacion: { type: string, enum: [CASH_SECURED_PUT, COVERED_CALL], example: "CASH_SECURED_PUT" }
  *               strike: { type: number, example: 340 }
  *               fecha_vencimiento: { type: string, example: "2026-12-18" }
- *               prima_cobrada: { type: number, example: 1.42 }
+ *               prima_cobrada: { type: number, example: 1.42, description: "Opcional en BORRADOR; obligatoria con simulacion" }
  *               contratos: { type: number, example: 1 }
- *               fecha_apertura: { type: string, example: "2026-10-19" }
- *               ciclo_id: { type: string, example: "opcional_si_es_cubierta" }
+ *               fecha_apertura: { type: string, example: "2026-11-10", description: "Opcional; por defecto hoy" }
+ *               ciclo_id: { type: string, description: "Solo para COVERED_CALL: el ciclo del put asignado" }
+ *               estrategia_id: { type: string, description: "Opcional: UUID de la tabla estrategias de Supabase" }
+ *               simulacion: { type: boolean, example: false, description: "true = ABIERTA sin Alpaca (pruebas)" }
  *     responses:
  *       201:
- *         description: Posición creada
+ *         description: Posición creada (BORRADOR, o ABIERTA con simulacion)
+ *       400:
+ *         description: Datos inválidos o estrategia_id inexistente
  */
 router.post('/', WheelController.crear);
 
@@ -72,17 +80,61 @@ router.post('/analizar', WheelController.analizar);
  *   post:
  *     tags: [The Wheel]
  *     summary: Envía la orden de la opción a Alpaca (Paper Trading)
+ *     description: >
+ *       Orden límite de venta. Precio: el precio_limite que mandes (número, "BID" o "MID"); si no mandas,
+ *       la prima_cobrada de la posición; si la posición no tiene prima, el MID de la cadena de Alpaca.
+ *       Antes de enviar revisa el poder de compra (put) o que tengas las acciones (call).
  *     parameters:
  *       - in: path
  *         name: id
  *         required: true
  *         description: ID de la posición a ejecutar
  *         schema: { type: string }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               precio_limite: { oneOf: [{ type: number }, { type: string, enum: [BID, MID] }], example: "MID" }
  *     responses:
  *       200:
- *         description: Orden enviada al broker
+ *         description: Orden enviada al broker (precio_limite y origen_precio en la respuesta)
+ *       409:
+ *         description: Ya tiene orden o no está en BORRADOR/ABIERTA
+ *       422:
+ *         description: No alcanza el poder de compra, faltan acciones o no hay cotización
  */
 router.post('/:id/ejecutar', WheelController.ejecutar);
+
+// =====================================================================
+// 3b. SEGUIMIENTO DE LA ORDEN (ENVIADA → ABIERTA / CANCELADA)
+// =====================================================================
+/**
+ * @openapi
+ * /estrategias/wheel/{id}/seguimiento:
+ *   get:
+ *     tags: [The Wheel]
+ *     summary: Consulta en Alpaca la orden enviada y actualiza el estado de la posición
+ *     description: >
+ *       Si la orden se llenó, la posición pasa a ABIERTA y la prima queda con el precio de ejecución real.
+ *       Si se canceló, expiró o fue rechazada sin llenarse, pasa a CANCELADA.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         description: ID de la posición
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Estado de la orden y de la posición
+ *       400:
+ *         description: La posición no tiene orden enviada
+ *       404:
+ *         description: Posición no encontrada
+ */
+router.get('/:id/seguimiento', WheelController.seguimiento);
 
 // =====================================================================
 // 4. AVANZAR (Simular Asignación o Expiración)
@@ -92,7 +144,7 @@ router.post('/:id/ejecutar', WheelController.ejecutar);
  * /estrategias/wheel/{id}/avanzar:
  *   put:
  *     tags: [The Wheel]
- *     summary: Avanza el estado de una posición (Asignar, Expirar o Ejercer)
+ *     summary: Avanza el estado de una posición ABIERTA (Asignar, Expirar o Ejercer)
  *     parameters:
  *       - in: path
  *         name: id
@@ -114,6 +166,8 @@ router.post('/:id/ejecutar', WheelController.ejecutar);
  *         description: Error de validación
  *       404:
  *         description: Posición no encontrada
+ *       409:
+ *         description: La posición está en BORRADOR, ENVIADA o ya no está abierta
  */
 router.put('/:id/avanzar', WheelController.avanzar);
 
@@ -168,11 +222,102 @@ router.get('/ciclos/:ciclo_id/vivo', WheelController.estadoEnVivo);
  * /estrategias/wheel:
  *   get:
  *     tags: [The Wheel]
- *     summary: Lista todas las posiciones de The Wheel
+ *     summary: Lista las posiciones de The Wheel (paginado)
+ *     parameters:
+ *       - { in: query, name: ticker, schema: { type: string }, example: AAPL }
+ *       - { in: query, name: estado, schema: { type: string, enum: [BORRADOR, ENVIADA, ABIERTA, CERRADA, ASIGNADA, EXPIRADA, CANCELADA] } }
+ *       - { in: query, name: ciclo_id, schema: { type: string } }
+ *       - { in: query, name: estrategia_id, schema: { type: string } }
+ *       - { in: query, name: limite, schema: { type: integer, default: 50, maximum: 200 } }
+ *       - { in: query, name: pagina, schema: { type: integer, default: 1 } }
  *     responses:
  *       200:
- *         description: OK
+ *         description: "{ total, pagina, limite, items }"
  */
 router.get('/', WheelController.listar);
+
+// =====================================================================
+// 8. SINCRONIZAR CON ALPACA (va ANTES de /:id para que Express no la tome como id)
+// =====================================================================
+/**
+ * @openapi
+ * /estrategias/wheel/sincronizar:
+ *   get:
+ *     tags: [The Wheel]
+ *     summary: Compara las posiciones de la API con las de Alpaca (solo lectura)
+ *     description: >
+ *       Regresa lo que coincide, lo que no cuadra (con una sugerencia de qué hacer: ejecutar, seguimiento,
+ *       ASIGNAR, EXPIRAR o EJERCER) y lo que está en Alpaca pero no en la API. No cambia nada.
+ *     responses:
+ *       200:
+ *         description: Comparación calculada
+ *       503:
+ *         description: Faltan las llaves de Alpaca en el .env
+ */
+router.get('/sincronizar', WheelController.sincronizar);
+
+// =====================================================================
+// 9. OBTENER UNA POSICIÓN
+// =====================================================================
+/**
+ * @openapi
+ * /estrategias/wheel/{id}:
+ *   get:
+ *     tags: [The Wheel]
+ *     summary: Obtiene una posición por su _id
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Posición encontrada
+ *       400:
+ *         description: _id inválido
+ *       404:
+ *         description: Posición no encontrada
+ *   delete:
+ *     tags: [The Wheel]
+ *     summary: Borra una posición sin orden viva en Alpaca (BORRADOR, ABIERTA sin orden, CANCELADA o ACCIONES viejas sin ciclo)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Posición eliminada
+ *       404:
+ *         description: Posición no encontrada
+ *       409:
+ *         description: Tiene una orden viva en Alpaca, es ACCIONES o el ciclo ya avanzó
+ */
+router.get('/:id', WheelController.obtener);
+router.delete('/:id', WheelController.eliminar);
+
+// =====================================================================
+// 10. BORRAR UN CICLO COMPLETO (limpiar pruebas)
+// =====================================================================
+/**
+ * @openapi
+ * /estrategias/wheel/ciclos/{ciclo_id}:
+ *   delete:
+ *     tags: [The Wheel]
+ *     summary: Borra todas las posiciones de un ciclo (no permite borrar ciclos con algo abierto en Alpaca)
+ *     parameters:
+ *       - in: path
+ *         name: ciclo_id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Cuántas posiciones se borraron
+ *       404:
+ *         description: Ciclo no encontrado
+ *       409:
+ *         description: El ciclo tiene posiciones abiertas en Alpaca
+ */
+router.delete('/ciclos/:ciclo_id', WheelController.eliminarCiclo);
 
 export default router;

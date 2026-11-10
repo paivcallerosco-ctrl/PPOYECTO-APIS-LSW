@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js",
+    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js",
     "test:integracion": "node --require ./tests/setup.cjs --test tests/wheel.test.js tests/integracion/pmcc.integration.test.js",
     "babel-node": "babel-node",
     "dev": "nodemon --exec npm run babel-node -- src/index.js",

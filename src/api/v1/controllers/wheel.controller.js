@@ -27,11 +27,19 @@ export const resumen = async (req, res, next) => {
 };
 
 export const ejecutar = async (req, res, next) => {
-    try { 
-        const resultado = await WheelService.ejecutar(req.params.id);
-        res.status(200).json(OK('Orden enviada al broker.', resultado)); 
+    try {
+        // body opcional: { precio_limite: número | "BID" | "MID" }
+        const resultado = await WheelService.ejecutar(req.params.id, req.body ?? {});
+        res.status(200).json(OK('Orden enviada al broker.', resultado));
     }
     catch (error) { next(error); }
+};
+
+export const seguimiento = async (req, res, next) => {
+    try {
+        const resultado = await WheelService.seguimiento(req.params.id);
+        res.status(200).json(OK('Seguimiento de la orden.', resultado));
+    } catch (error) { next(error); }
 };
 
 export const estadoEnVivo = async (req, res, next) => {
@@ -41,4 +49,24 @@ export const estadoEnVivo = async (req, res, next) => {
     } catch (error) {
         next(error);
     }
+};
+
+export const obtener = async (req, res, next) => {
+    try { res.status(200).json(OK('Posición obtenida.', await WheelService.obtener(req.params.id))); }
+    catch (error) { next(error); }
+};
+
+export const eliminar = async (req, res, next) => {
+    try { res.status(200).json(OK('Posición eliminada.', await WheelService.eliminar(req.params.id))); }
+    catch (error) { next(error); }
+};
+
+export const eliminarCiclo = async (req, res, next) => {
+    try { res.status(200).json(OK('Ciclo eliminado.', await WheelService.eliminarCiclo(req.params.ciclo_id))); }
+    catch (error) { next(error); }
+};
+
+export const sincronizar = async (req, res, next) => {
+    try { res.status(200).json(OK('Comparación con Alpaca.', await WheelService.sincronizar())); }
+    catch (error) { next(error); }
 };

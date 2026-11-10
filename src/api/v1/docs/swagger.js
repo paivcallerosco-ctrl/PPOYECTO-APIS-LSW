@@ -16,7 +16,8 @@ const options = {
             },
         ],
     },
-    apis: ['./src/api/v1/routes/*.js'], // <-- Ruta corregida a v1
+    // Rutas con comentarios @openapi + la documentación de las rutas generales
+    apis: ['./src/api/v1/routes/*.js', './src/api/v1/docs/*.openapi.js'],
 };
 
 export const swaggerSpec = swaggerJSDoc(options);

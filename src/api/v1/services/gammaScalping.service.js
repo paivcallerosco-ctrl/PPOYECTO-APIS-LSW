@@ -475,3 +475,46 @@ export const ajustar = async (id, body = {}) => {
         posicion: doc,
     };
 };
+
+// ---------- GET /estrategias/gamma-scalping (?ticker=&estado=&limite=&pagina=) ----------
+
+export const listar = async (query = {}) => {
+    const filtro = {};
+    if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();
+    if (presente(query.estado)) filtro.estado = String(query.estado).trim().toUpperCase();
+    const limite = Math.min(Math.max(Number.parseInt(query.limite, 10) || 50, 1), 200);
+    const pagina = Math.max(Number.parseInt(query.pagina, 10) || 1, 1);
+
+    const [total, items] = await Promise.all([
+        GammaScalping.countDocuments(filtro),
+        GammaScalping.find(filtro).sort({ createdAt: -1 }).skip((pagina - 1) * limite).limit(limite),
+    ]);
+
+    return { total, pagina, limite, items };
+};
+
+// ---------- GET /estrategias/gamma-scalping/:id ----------
+
+export const obtener = async (id) => {
+    validarObjectId(id);
+    const doc = await GammaScalping.findById(id);
+
+    if (!doc) throw boom.notFound('Posición de Gamma Scalping no encontrada.');
+
+    return doc;
+};
+
+// ---------- DELETE /estrategias/gamma-scalping/:id (ABIERTA pide ?confirmar=true) ----------
+// Este módulo no manda órdenes al broker: borrar solo quita el registro de MongoDB.
+
+export const eliminar = async (id, query = {}) => {
+    const doc = await obtener(id);
+
+    if (doc.estado === 'ABIERTA' && String(query.confirmar) !== 'true') {
+        throw boom.conflict('La posición está ABIERTA y tiene ajustes registrados: manda ?confirmar=true para borrarla.');
+    }
+
+    await doc.deleteOne();
+
+    return doc;
+};
