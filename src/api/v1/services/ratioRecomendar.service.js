@@ -14,7 +14,7 @@
 //   Etapa 2: solo a las finalistas se les pide la cadena de CALLs (máximo CONCURRENCIA a la vez); la IV del call ATM
 //            (~45 días) confirma o no la variante candidata.
 // Todo lo que no pasa va a `descartadas` con su razón.
-import { volatilidadRealizada } from '../quant/gammaScalping.js';
+import { volatilidadRealizada } from '../quant/volatilidad.js';
 import { getBroker } from './brokers/index.js';
 import { leerOCC } from '../utils/occ.js';
 

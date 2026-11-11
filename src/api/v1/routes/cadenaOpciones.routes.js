@@ -1,6 +1,29 @@
 import { Router } from 'express';
 import * as CadenaOpcionesController from '../controllers/cadenaOpciones.controller.js';
+import * as CadenaVivoController from '../controllers/cadenaVivo.controller.js';
 const router = Router();
+
+/**
+ * @openapi
+ * /cadenas-opciones/{ticker}/vivo:
+ *   get:
+ *     tags: [Cadenas]
+ *     summary: Cadena de opciones en vivo del broker (griegas e IV de Alpaca + valuación F0)
+ *     description: >
+ *       Pide la cadena real a Alpaca y, para cada contrato, agrega bid/ask, prima media, griegas e IV del broker
+ *       y la valuación Black-Scholes del motor F0 para comparar. No guarda nada. Reemplaza a
+ *       GET /estrategias/ratio-spread/cadena/{ticker}, que queda como alias obsoleto.
+ *     parameters:
+ *       - { in: path, name: ticker, required: true, schema: { type: string }, example: AAPL }
+ *       - { in: query, name: vencimiento, schema: { type: string, format: date }, example: '2026-12-18' }
+ *       - { in: query, name: tipo, schema: { type: string, enum: [CALL, PUT] } }
+ *       - { in: query, name: broker, schema: { type: string, default: alpaca } }
+ *     responses:
+ *       200: { description: "{ ticker, broker, precio_spot, total, contratos }" }
+ *       400: { description: ticker inválido o broker no soportado }
+ *       502: { description: Alpaca no respondió }
+ */
+router.get('/:ticker/vivo', CadenaVivoController.getCadenaVivo);
 
 /**
  * @openapi

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js",
+    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js tests/recomendaciones.unit.test.js tests/indicadores.unit.test.js tests/volatilidad.unit.test.js tests/limpiezaWheel.unit.test.js tests/pmccRol.unit.test.js tests/gammaAjustar.unit.test.js tests/cadenaVivo.unit.test.js",
     "test:integracion": "node --require ./tests/setup.cjs --test tests/wheel.test.js tests/integracion/pmcc.integration.test.js",
     "babel-node": "babel-node",
     "dev": "nodemon --exec npm run babel-node -- src/index.js",
@@ -12,9 +12,10 @@
     "start": "node dist/index.js",
     "test:motor": "babel-node --config-file ./src/.babelrc scripts/probar-multipierna.js",
     "test:gamma": "babel-node --config-file ./src/.babelrc scripts/probar-gamma.js && babel-node --config-file ./src/.babelrc scripts/probar-gamma-recomendacion.js",
-    "pact:consumer": "node --require ./tests/setup.cjs tests/contrato/pmcc.consumer.pact.test.js",
-    "pact:provider": "node --require ./tests/setup.cjs tests/contrato/pmcc.provider.pact.test.js",
-    "test:contrato": "npm run pact:consumer && npm run pact:provider"
+    "pact:consumer": "node --require ./tests/setup.cjs --test tests/contrato/pmcc.consumer.pact.test.js tests/contrato/wheel.consumer.pact.test.js",
+    "pact:provider": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/contrato/pmcc.provider.pact.test.js tests/contrato/wheel.provider.pact.test.js",
+    "test:contrato": "npm run pact:consumer && npm run pact:provider",
+    "limpiar:wheel": "babel-node --config-file ./src/.babelrc scripts/limpiar-pruebas-wheel.js"
   },
   "keywords": [],
   "author": "",

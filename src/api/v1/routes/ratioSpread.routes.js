@@ -52,7 +52,11 @@ router.post('/sugerir', RatioSpreadController.sugerir);
  * /estrategias/ratio-spread/cadena/{ticker}:
  *   get:
  *     tags: [Ratio Spread]
- *     summary: Obtiene la cadena real de opciones
+ *     summary: "OBSOLETA: usa GET /cadenas-opciones/{ticker}/vivo"
+ *     deprecated: true
+ *     description: >
+ *       Alias de GET /cadenas-opciones/{ticker}/vivo; responde lo mismo y agrega las cabeceras
+ *       Deprecation y Link con la ruta nueva. Se conserva para no romper a quien ya la usa.
  *     parameters:
  *       - in: path
  *         name: ticker

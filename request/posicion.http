@@ -4,10 +4,10 @@
 ### GET - Todas las posiciones
 GET {{api}}
 
-### GET ITEM - Por _id (reemplaza con el _id que te devuelva el POST)
+### GET ITEM - Por _id (reemplaza con el _id de una posición de la lista)
 GET {{api}}/6ac99f97cbd4719f8c1903be
 
-### POST - Put vendido (primer paso de The Wheel)
+### POST ya no existe: DEBE dar 404. Para crear posiciones usa POST /estrategias/wheel (ver wheel2.http)
 POST {{api}}
 Content-Type: application/json
 
@@ -17,8 +17,7 @@ Content-Type: application/json
     "strike": 95,
     "fecha_vencimiento": "2027-03-18",
     "prima_cobrada": 3.2,
-    "contratos": 1,
-    "fecha_apertura": "2026-10-09"
+    "contratos": 1
 }
 
 

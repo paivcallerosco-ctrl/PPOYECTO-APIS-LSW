@@ -1,7 +1,6 @@
 import Posicion from '../models/Posicion.js';
 import boom from '@hapi/boom';
 import mongoose from 'mongoose';
-import { validarReferencias } from './referencias.service.js';
 
 const LIMITE_POR_DEFECTO = 50;
 const LIMITE_MAX = 200;
@@ -35,20 +34,6 @@ export const getPosicionItem = async (id) => {
   try {
     return await Posicion.findById(id);
   } catch (error) {
-    throw boom.internal(error);
-  }
-};
-
-//POST (ADD)
-export const createPosicion = async (body = {}) => {
-  // estrategia_id (Supabase) y cadena_id (Mongo) deben existir si vienen
-  await validarReferencias({ estrategia_id: body.estrategia_id, cadena_id: body.cadena_id });
-  try {
-    return await new Posicion(body).save();
-  } catch (error) {
-    if (error.name === 'ValidationError' || error.name === 'CastError') {
-      throw boom.badRequest(error.message);
-    }
     throw boom.internal(error);
   }
 };

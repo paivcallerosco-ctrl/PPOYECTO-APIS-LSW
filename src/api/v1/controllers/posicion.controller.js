@@ -24,13 +24,3 @@ export const getPosicionItem = async (req, res, next) => {
     next(error);
   }
 };
-
-//POST - crear posición
-export const createPosicion = async (req, res, next) => {
-  try {
-    const nueva = await PosicionServices.createPosicion(req.body);
-    res.status(201).json(OK('Posición creada.', nueva));
-  } catch (error) {
-    next(error);
-  }
-};

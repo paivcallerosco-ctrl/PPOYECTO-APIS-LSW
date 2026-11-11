@@ -113,7 +113,7 @@ router.get('/:id/seguimiento', GammaController.seguimiento);
  *               volatilidad_actual: { type: number }
  *     responses:
  *       200: { description: OK }
- *       409: { description: La posición no está ABIERTA }
+ *       409: { description: "La posición no está ABIERTA, o otra solicitud la ajustó al mismo tiempo (vuelve a consultar el seguimiento)" }
  */
 router.post('/:id/ajustar', GammaController.ajustar);
 

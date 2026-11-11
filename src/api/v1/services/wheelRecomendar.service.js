@@ -5,10 +5,13 @@
 //      descartan las que no caben en el poder de compra o se mueven demasiado.
 //   2. Solo a las FINALISTAS se les pide la cadena de puts y se escoge el put con delta más cercana a −0.30.
 // Se ordenan por rendimiento anualizado de la prima sobre el colateral, ajustado por noticias:
-// con noticias fuertes o negativas la empresa se descarta (vender un put antes de un movimiento brusco es arriesgado).
+// con noticias fuertes o negativas la empresa se descarta (vender un put antes de un movimiento brusco es arriesgado),
+// y también con tendencia bajista fuerte (ADX ≥ 25): el put probablemente se asigne con pérdida.
 import { getBroker } from './brokers/index.js';
 import { leerOCC } from '../utils/occ.js';
 import { efectoEnEstrategia } from './noticias.service.js';
+import { efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
+import { volatilidadRealizada } from '../quant/volatilidad.js';
 
 const TOP = 5;
 const FINALISTAS = 10;
@@ -25,15 +28,10 @@ const r2 = (x) => Number(Number(x).toFixed(2));
 const fechaEnDias = (dias) => new Date(Date.now() + dias * MS_POR_DIA).toISOString().slice(0, 10);
 const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_DIA;
 
-// Volatilidad histórica anualizada de 20 días
+// Volatilidad histórica anualizada de 20 días (core quant/volatilidad.js); exige los 20 rendimientos completos
 const volatilidad20 = (barras) => {
-    const cierres = (barras ?? []).slice(-(MIN_BARRAS)).map((b) => b.c).filter(Number.isFinite);
-    if (cierres.length < MIN_BARRAS) return null;
-    const rend = [];
-    for (let i = 1; i < cierres.length; i++) rend.push(Math.log(cierres[i] / cierres[i - 1]));
-    const media = rend.reduce((a, b) => a + b, 0) / rend.length;
-    const varianza = rend.reduce((a, b) => a + (b - media) ** 2, 0) / (rend.length - 1);
-    return Math.sqrt(varianza * 252);
+    const cierres = (barras ?? []).map((b) => b.c).filter(Number.isFinite);
+    return volatilidadRealizada(cierres, MIN_BARRAS - 1, MIN_BARRAS - 1);
 };
 
 // Puts de la cadena con precio real y delta
@@ -74,7 +72,7 @@ const enLotes = async (lista, n, fn) => {
 };
 
 export const recomendarWheel = async (datos) => {
-    const { universo, spots, barras, poder_compra: poderCompra, noticias } = datos;
+    const { universo, spots, barras, poder_compra: poderCompra, noticias, tecnico } = datos;
     const descartadas = [];
 
     // Etapa 1: volatilidad y capital (sin llamar a Alpaca)
@@ -102,7 +100,14 @@ export const recomendarWheel = async (datos) => {
             descartadas.push({ ticker, motivo: efecto.motivo, titular: resumenNoticias?.titulares?.[0]?.titular ?? null });
             continue;
         }
-        etapa1.push({ ticker, spot, hv, resumenNoticias, efecto });
+        // Técnico: con tendencia bajista fuerte no conviene vender el put
+        const resumenTecnico = tecnico?.[ticker] ?? null;
+        const efectoTec = tecnico ? efectoTecnicoEnEstrategia(resumenTecnico, 'wheel') : null;
+        if (efectoTec?.accion === 'DESCARTAR') {
+            descartadas.push({ ticker, motivo: efectoTec.motivo });
+            continue;
+        }
+        etapa1.push({ ticker, spot, hv, resumenNoticias, efecto, resumenTecnico, efectoTec });
     }
 
     // Más volatilidad = más prima: las de mayor HV (dentro del límite) pasan a la etapa 2
@@ -155,8 +160,8 @@ export const recomendarWheel = async (datos) => {
             rendimiento_anualizado: r2(rendimiento * 100),
             punto_equilibrio: r2(put.strike - prima),
             colchon_pct: r2((1 - (put.strike - prima) / r.spot) * 100),
-            // Puntaje para ordenar: rendimiento anualizado × factor de noticias (1 si no hay efecto)
-            puntaje: r2(rendimiento * 100 * (r.efecto?.factor ?? 1)),
+            // Puntaje para ordenar: rendimiento anualizado × factor de noticias × factor técnico (1 si no hay efecto)
+            puntaje: r2(rendimiento * 100 * (r.efecto?.factor ?? 1) * (r.efectoTec?.factor ?? 1)),
             noticias: r.efecto
                 ? {
                     nivel: r.resumenNoticias?.nivel ?? 'SIN_NOTICIAS',
@@ -165,6 +170,16 @@ export const recomendarWheel = async (datos) => {
                     efecto: r.efecto.accion,
                     motivo: r.efecto.motivo,
                     titulares: r.resumenNoticias?.titulares ?? [],
+                }
+                : null,
+            tecnico: r.efectoTec
+                ? {
+                    sesgo: r.resumenTecnico?.sesgo ?? 'SIN_DATOS',
+                    puntaje: r.resumenTecnico?.puntaje ?? null,
+                    fuerza_tendencia: r.resumenTecnico?.fuerza_tendencia ?? null,
+                    rsi14: r.resumenTecnico?.indicadores?.rsi14?.valor ?? null,
+                    efecto: r.efectoTec.accion,
+                    motivo: r.efectoTec.motivo,
                 }
                 : null,
             motivo: `Put ${put.strike} a ${Math.round(dias)} días, delta ${Math.abs(put.delta).toFixed(2)}: `
@@ -185,8 +200,8 @@ export const recomendarWheel = async (datos) => {
 
     return {
         criterio: `Put con delta ≈ ${DELTA.objetivo} (${DELTA.min}-${DELTA.max}) a ${VENTANA.desde}-${VENTANA.hasta} días, `
-            + 'fuera del dinero, que quepa en tu poder de compra y sin noticias fuertes o negativas; '
-            + 'ordenadas por rendimiento anualizado de la prima (con noticias moderadas baja el puntaje).',
+            + 'fuera del dinero, que quepa en tu poder de compra, sin noticias fuertes o negativas y sin tendencia bajista fuerte; '
+            + 'ordenadas por rendimiento anualizado de la prima ajustado por noticias y por técnico.',
         empresas: empresas.slice(0, TOP),
         descartadas,
     };

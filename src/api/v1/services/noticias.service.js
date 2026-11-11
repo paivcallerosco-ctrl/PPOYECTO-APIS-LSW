@@ -22,8 +22,9 @@ export const EVENTOS = {
     PRODUCTO: { peso: 1, patron: /\b(launch(es|ed)?|unveils?|new (chip|product|model)|fda|approval|recall)\b/i },
 };
 
-const POSITIVO = /\b(beats?|surges?|soars?|jumps?|rall(y|ies)|record|raises?|upgrades?|tops|strong|gains?|approval)\b/i;
-const NEGATIVO = /\b(miss(es)?|plunges?|falls?|drops?|slumps?|sinks?|tumbles?|downgrades?|lawsuit|probe|cuts?|resigns?|ousted|scandal|recall|warns?|weak|loss|fraud|ban(s|ned)?)\b/i;
+// "raises" cuenta como positivo (sube guía, sube dividendo) salvo en "raises questions/concerns/doubts"
+const POSITIVO = /\b(beats?|surges?|soars?|jumps?|rall(y|ies)|record|raises?(?!\s+(questions|concerns|doubts))|upgrades?|tops|strong|gains?|approval)\b/i;
+const NEGATIVO = /\b(miss(es)?|plunges?|falls?|drops?|slumps?|sinks?|tumbles?|downgrades?|lawsuit|probe|cuts?|resigns?|ousted|scandal|recall|warns?|weak|loss|fraud|ban(s|ned)?|mislead(s|ing)?|misled|fallout|affair|concerns?|doubts?|raises (questions|concerns|doubts))\b/i;
 
 const presente = (v) => v !== undefined && v !== null && v !== '';
 

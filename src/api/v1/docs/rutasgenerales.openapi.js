@@ -52,30 +52,15 @@
  * /posiciones:
  *   get:
  *     tags: [Posiciones]
- *     summary: Lista las posiciones
+ *     summary: Lista las posiciones (solo lectura)
+ *     description: >
+ *       Vista general de las posiciones guardadas. Para crear una posición de The Wheel usa
+ *       POST /estrategias/wheel, que aplica las reglas del ciclo, del capital y del broker.
  *     parameters:
  *       - { in: query, name: ticker, schema: { type: string }, example: AAPL }
  *       - { in: query, name: estado, schema: { type: string, enum: [BORRADOR, ENVIADA, ABIERTA, CERRADA, ASIGNADA, EXPIRADA, CANCELADA] } }
  *     responses:
  *       200: { description: Lista de posiciones }
- *   post:
- *     tags: [Posiciones]
- *     summary: Crea una posición
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           example:
- *             ticker: AAPL
- *             tipo_operacion: CASH_SECURED_PUT
- *             strike: 330
- *             fecha_vencimiento: '2026-12-18'
- *             prima_cobrada: 4.15
- *             contratos: 1
- *             fecha_apertura: '2026-11-10'
- *     responses:
- *       201: { description: Posición creada }
- *       400: { description: Datos inválidos }
  *
  * /posiciones/{id}:
  *   get:

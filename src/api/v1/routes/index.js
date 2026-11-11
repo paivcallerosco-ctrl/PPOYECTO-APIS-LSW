@@ -27,6 +27,7 @@ import systemRoutes from './system.routes.js';
 import monitorRoutes from './monitor.routes.js';
 import recomendacionesRoutes from './recomendaciones.routes.js';
 import noticiasRoutes from './noticias.routes.js';
+import indicadoresRoutes from './indicadores.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
@@ -70,6 +71,7 @@ const routerAPI = (app) => {
 
   router.use('/recomendaciones', recomendacionesRoutes);
   router.use('/noticias', noticiasRoutes);
+  router.use('/indicadores', indicadoresRoutes);
 
   return router;
 };

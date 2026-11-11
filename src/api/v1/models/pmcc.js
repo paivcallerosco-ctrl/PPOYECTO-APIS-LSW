@@ -30,15 +30,26 @@ const cortoRolSchema = new mongoose.Schema({
     fecha_vencimiento: { type: Date },
     prima            : { type: Number, min: 0 },
     prima_recompra   : { type: Number, min: 0 },
+    // Datos del corto nuevo que se copian a la pierna VENTA cuando la orden del rol se llena
+    simbolo_occ      : { type: String, uppercase: true, trim: true },
+    volatilidad      : numero,
 }, { _id: false });
 
 const rollSchema = new mongoose.Schema({
     fecha           : { type: Date, default: Date.now },
+    // PENDIENTE = orden enviada, la PMCC todavía tiene el corto viejo · APLICADO = se llenó y la pierna VENTA ya es
+    // el corto nuevo · CANCELADO = Alpaca la canceló, rechazó o expiró y la PMCC se quedó como estaba.
+    // Los rolls guardados antes de este campo se aplicaban al enviar la orden: por eso el valor por defecto es APLICADO.
+    estado          : { type: String, enum: ['PENDIENTE', 'APLICADO', 'CANCELADO'], default: 'APLICADO' },
     corto_anterior  : { type: cortoRolSchema },
     corto_nuevo     : { type: cortoRolSchema },
     debito_acumulado: numero,
+    precio_subyacente: numero,      // precio con el que se eligió el corto nuevo (se usa al recalcular el análisis)
     orden_id        : String,
     estado_orden    : String,
+    precio_ejecucion: numero,
+    actualizado_en  : Date,
+    aplicado_en     : Date,
 }, { _id: false });
 
 const pmccSchema = new mongoose.Schema(

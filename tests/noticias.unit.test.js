@@ -97,3 +97,10 @@ test('recomendarWheel descarta la empresa con noticias fuertes y conserva la tra
     assert.equal(r.empresas[0].noticias.nivel, 'SIN_NOTICIAS');
     assert.ok(r.descartadas.some((d) => d.ticker === 'NVDA' && d.motivo.includes('DIRECTIVOS')));
 });
+
+test('tono: "raises questions" y "affair" son negativos, no positivos (titular real de NVDA)', () => {
+    const c = clasificarNoticia(noticia('Did Jensen Huang Mislead the Board? Gary Black Raises Questions As Nvidia CEO Returns to Business As Usual Amid Affair Fallout'));
+    assert.equal(c.tono, -1);
+    assert.ok(c.eventos.includes('DIRECTIVOS'));
+    assert.equal(clasificarNoticia(noticia('Apple raises dividend and guidance')).tono, 1);
+});

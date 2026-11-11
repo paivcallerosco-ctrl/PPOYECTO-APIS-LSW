@@ -14,14 +14,13 @@ import { ivNewtonRaphson } from '../quant/iv.js';
 import {
     MULTIPLICADOR,
     DIAS_HABILES_ANIO,
-    volatilidadRealizada,
-    volatilidadParkinson,
     perfilGamma,
     accionesDeCobertura,
     nivelesRebalanceo,
     simularCobertura,
     monteCarloGamma,
 } from '../quant/gammaScalping.js';
+import { volatilidadRealizada, volatilidadParkinson } from '../quant/volatilidad.js';
 import { getBroker } from './brokers/index.js';
 import { leerOCC } from '../utils/occ.js';
 

@@ -1,0 +1,13 @@
+@api = http://localhost:3020/api/v1
+
+### 1. Indicadores técnicos de NVIDIA (RSI, MACD, EMA20, ADX, Bollinger, sesgo y efecto por estrategia)
+GET {{api}}/indicadores?ticker=NVDA
+
+### 2. Indicadores de SoFi
+GET {{api}}/indicadores?ticker=SOFI
+
+### 3. Sin ticker → 400
+GET {{api}}/indicadores
+
+### 4. Modo EMPRESA de recomendaciones: ahora trae el bloque "tecnico" y el efecto técnico por estrategia
+GET {{api}}/recomendaciones?ticker=SOFI&refrescar=true

@@ -7,6 +7,7 @@
 //   3. Solo a las FINALISTAS viables se les pide la cadena de opciones y se corre el optimizador de PMCC.
 // Los pesos son una propuesta del equipo; se cambian aquí.
 import { getBroker } from './brokers/index.js';
+import { volatilidadRealizada } from '../quant/volatilidad.js';
 import { optimizar } from './pmccOptimizar.service.js';
 import { r2, r4 } from '../utils/pmcc.utils.js';
 
@@ -36,19 +37,9 @@ const pct = (x) => `${(x * 100).toFixed(1)}%`;
 const promedio = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const usd = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
-// Volatilidad histórica anualizada de los últimos `n` rendimientos diarios (logarítmicos)
-const volatilidadHistorica = (cierres, n = 60) => {
-    const c = cierres.slice(-(n + 1));
-
-    if (c.length < 41) return null;
-    const rend = [];
-
-    for (let i = 1; i < c.length; i++) rend.push(Math.log(c[i] / c[i - 1]));
-    const m = promedio(rend);
-    const varianza = rend.reduce((a, x) => a + (x - m) ** 2, 0) / (rend.length - 1);
-
-    return Math.sqrt(varianza * 252);
-};
+// Volatilidad histórica anualizada de los últimos `n` rendimientos (core quant/volatilidad.js).
+// Igual que antes: exige al menos 40 rendimientos.
+const volatilidadHistorica = (cierres, n = 60) => volatilidadRealizada(cierres, n, 40);
 
 // Etapa 2: comportamiento de los últimos 2 años. null si no hay historial suficiente.
 export const metricasHistoria = (barras, spot) => {

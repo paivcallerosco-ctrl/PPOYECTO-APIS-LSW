@@ -191,7 +191,9 @@ router.post('/:id/ejecutar', PMCCController.ejecutar);
  *       Solo funciona si la posición está en ABIERTA. Elige un nuevo call corto con delta cercana a 0.30,
  *       vencimiento de 30 a 45 días y strike fuera del dinero; valida que el ancho entre strikes supere el
  *       débito acumulado y envía una sola orden mleg a Alpaca paper con buy_to_close del corto actual y
- *       sell_to_open del nuevo. Actualiza la pata corta, el análisis y el arreglo rolls, y conserva ABIERTA.
+ *       sell_to_open del nuevo. Guarda el rol en el arreglo rolls como PENDIENTE y conserva ABIERTA; la pata
+ *       corta y el análisis cambian hasta que la orden se llena (lo detecta GET /{id}/seguimiento). Si Alpaca
+ *       ya la reporta llena en la respuesta, se aplica de inmediato (estado_rol APLICADO).
  *     parameters:
  *       - in: path
  *         name: id
@@ -209,7 +211,7 @@ router.post('/:id/ejecutar', PMCCController.ejecutar);
  *               precio_subyacente: { type: number, description: Opcional; si se omite se pide a Alpaca }
  *     responses:
  *       200:
- *         description: Rol enviado (devuelve orden_id, corto anterior/nuevo, débito acumulado y la PMCC actualizada)
+ *         description: Rol enviado (devuelve estado_rol PENDIENTE o APLICADO, orden_id, corto anterior/nuevo y débito acumulado)
  *       400:
  *         description: _id inválido o body inválido
  *         content:
@@ -221,7 +223,7 @@ router.post('/:id/ejecutar', PMCCController.ejecutar);
  *           application/json:
  *             schema: { $ref: '#/components/schemas/PMCCError' }
  *       409:
- *         description: La posición no está en ABIERTA
+ *         description: La posición no está en ABIERTA o ya tiene un rol PENDIENTE
  *         content:
  *           application/json:
  *             schema: { $ref: '#/components/schemas/PMCCError' }
@@ -248,7 +250,9 @@ router.post('/:id/rolar', PMCCController.rolar);
  *       Consulta la orden en Alpaca y actualiza la posición: filled pasa a ABIERTA,
  *       partially_filled a PARCIAL, canceled a CANCELADA, rejected a RECHAZADA y expired a EXPIRADA.
  *       Guarda precio y cantidad ejecutada. En estados terminales responde con lo guardado
- *       (_desdeCache: true) sin volver a consultar Alpaca.
+ *       (_desdeCache: true) sin volver a consultar la orden de apertura. Si la PMCC está ABIERTA y tiene
+ *       un rol PENDIENTE, consulta la orden del rol: llena → cambia la pata corta y el análisis (APLICADO);
+ *       cancelada, rechazada o expirada → CANCELADO y la PMCC se queda igual. Lo devuelve en el campo rol.
  *     parameters:
  *       - in: path
  *         name: id
@@ -271,6 +275,7 @@ router.post('/:id/rolar', PMCCController.rolar);
  *             schema: { $ref: '#/components/schemas/PMCCError' }
  */
 router.get('/:id/seguimiento', PMCCController.seguimiento);
+
 /**
  * @openapi
  * /estrategias/pmcc:
