@@ -26,6 +26,7 @@ import gammaScalpingRoutes from './gammaScalping.routes.js';
 import systemRoutes from './system.routes.js';
 import monitorRoutes from './monitor.routes.js';
 import recomendacionesRoutes from './recomendaciones.routes.js';
+import noticiasRoutes from './noticias.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
@@ -68,6 +69,7 @@ const routerAPI = (app) => {
   router.use('/', coberturasRoutes);
 
   router.use('/recomendaciones', recomendacionesRoutes);
+  router.use('/noticias', noticiasRoutes);
 
   return router;
 };

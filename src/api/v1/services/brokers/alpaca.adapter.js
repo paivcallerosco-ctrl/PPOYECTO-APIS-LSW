@@ -192,3 +192,41 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
     for (const sym of Object.keys(salida)) salida[sym] = salida[sym].slice(-porSimbolo);
     return salida;
 };
+
+// Noticias (Benzinga vía Alpaca) de uno o varios tickers, de la más nueva a la más vieja.
+// Devuelve [{ id, titular, resumen, fuente, url, fecha, tickers }]. horas = ventana hacia atrás desde ahora.
+export const obtenerNoticias = async ({ symbols, horas = 72, porPagina = 50, maxPaginas = 6 } = {}) => {
+    llaves();
+    const lista = (Array.isArray(symbols) ? symbols : [symbols])
+        .map((x) => String(x ?? '').trim().toUpperCase()).filter(Boolean);
+    if (lista.length === 0) return [];
+
+    const params = new URLSearchParams({
+        symbols: lista.join(','),
+        start: new Date(Date.now() - horas * 60 * 60 * 1000).toISOString(),
+        end: new Date().toISOString(),
+        limit: String(porPagina),
+        sort: 'desc',
+        include_content: 'false',
+    });
+
+    const salida = [];
+    for (let pagina = 0; pagina < maxPaginas; pagina++) {
+        // Noticias: Data API /v1beta1
+        const data = await fetchJson(`${config.ALPACA_DATA_URL}/v1beta1/news?${params}`);
+        for (const n of data?.news ?? []) {
+            salida.push({
+                id: n.id,
+                titular: n.headline ?? '',
+                resumen: n.summary ?? '',
+                fuente: n.source ?? null,
+                url: n.url ?? null,
+                fecha: n.created_at ?? n.updated_at ?? null,
+                tickers: (n.symbols ?? []).map((s) => String(s).toUpperCase()),
+            });
+        }
+        if (!data?.next_page_token) break;
+        params.set('page_token', data.next_page_token);
+    }
+    return salida;
+};

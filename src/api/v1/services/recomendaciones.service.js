@@ -11,6 +11,7 @@ import { recomendarPMCC } from './pmccRecomendar.service.js';
 import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
 import { recomendarWheel } from './wheelRecomendar.service.js'; // <-- IMPORTAMOS EL NUEVO SERVICIO
 import { recomendarRatio } from './ratioRecomendar.service.js';
+import { noticiasPorTicker } from './noticias.service.js';
 
 const MINUTO = 60 * 1000;
 const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
@@ -18,6 +19,7 @@ const VIGENCIA_MERCADO_CERRADO = 60 * MINUTO;
 const UNIVERSO_MAX = 60;
 const BARRAS_POR_ACCION = 70;   // ~3 meses de días hábiles (promedio de 50 días y HV de 60)
 const DIAS_CALENDARIO = 110;    // rango que se le pide a Alpaca para juntar esas barras
+const HORAS_NOTICIAS = 72;      // noticias de los últimos 3 días
 
 // Cada estrategia agrega aquí su función: recibe la materia prima y regresa sus empresas.
 const ESTRATEGIAS = {
@@ -65,17 +67,21 @@ const calcular = async () => {
     const broker = getBroker('alpaca');
     const universo = await cargarUniverso();
 
-    const [spots, barras, cuenta] = await Promise.all([
+    const [spots, barras, cuenta, noticias] = await Promise.all([
         broker.obtenerSpot(universo),
         broker.obtenerBars({ symbols: universo, timeframe: '1Day', limit: BARRAS_POR_ACCION, dias: DIAS_CALENDARIO, feed: 'iex' }),
         broker.obtenerCuenta().catch((error) => {
             console.warn(`recomendaciones: no se pudo leer la cuenta, se omite el filtro de capital: ${error.message}`);
             return null;
         }),
+        // Si fallan las noticias se recomienda igual, sin ellas (noticiasPorTicker regresa null)
+        noticiasPorTicker(universo, HORAS_NOTICIAS),
     ]);
 
     const poderCompra = cuenta ? Number(cuenta.options_buying_power ?? cuenta.buying_power) : null;
-    const datos = { universo, spots, barras, poder_compra: Number.isFinite(poderCompra) ? poderCompra : null };
+    // noticias: { TICKER: { nivel, eventos, tono, titulares } } o null. Cada estrategia decide cómo usarlas
+    // con efectoEnEstrategia() de noticias.service.js
+    const datos = { universo, spots, barras, poder_compra: Number.isFinite(poderCompra) ? poderCompra : null, noticias };
 
     const resultado = {};
 
@@ -99,7 +105,16 @@ const calcular = async () => {
         fuente_datos: {
             acciones: 'Alpaca, feed IEX (plan gratuito: una sola bolsa)',
             opciones: 'Alpaca, feed indicative (plan gratuito: precios estimados, no cotizaciones OPRA)',
+            noticias: noticias
+                ? `Alpaca (Benzinga), últimas ${HORAS_NOTICIAS} h, clasificadas por palabras clave`
+                : 'No disponibles en esta actualización: se recomendó sin noticias',
         },
+        // Empresas del universo con noticias fuertes ahora mismo
+        noticias_relevantes: noticias
+            ? Object.entries(noticias)
+                .filter(([, r]) => r.nivel === 'ALTO')
+                .map(([ticker, r]) => ({ ticker, eventos: r.eventos, tono: r.tono, titular: r.titulares[0]?.titular ?? null }))
+            : [],
         universo: universo.length,
         poder_compra: datos.poder_compra,
         ...resultado,
