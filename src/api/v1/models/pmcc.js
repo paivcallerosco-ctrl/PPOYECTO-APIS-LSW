@@ -46,6 +46,7 @@ const rollSchema = new mongoose.Schema({
     debito_acumulado: numero,
     precio_subyacente: numero,      // precio con el que se eligió el corto nuevo (se usa al recalcular el análisis)
     orden_id        : String,
+    client_order_id : String,
     estado_orden    : String,
     precio_ejecucion: numero,
     actualizado_en  : Date,
@@ -93,6 +94,10 @@ const pmccSchema = new mongoose.Schema(
             cantidad_ejecutada: numero,   // NUEVO
             actualizada_en: Date,         // NUEVO
             enviada_en: Date,
+            client_order_id: String,      // id fijo que se manda a Alpaca: no acepta dos órdenes con el mismo
+            // Candado mientras se manda una orden (ordenSegura.service.js): evita dos órdenes por doble clic
+            enviando: Boolean,
+            enviando_desde: Date,
         },
         estrategia_id: { type: String },
         cadena_id: { type: mongoose.Schema.Types.ObjectId, ref: 'cadenas_opciones' },
