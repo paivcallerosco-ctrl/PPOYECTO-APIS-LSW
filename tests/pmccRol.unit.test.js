@@ -47,12 +47,17 @@ const prepararBroker = ({ statusEnvio = 'accepted' } = {}) => {
         : { snapshots: { [OCC_NUEVO]: { latestQuote: { bp: 3.0, ap: 3.2 }, greeks: { delta: 0.30 }, impliedVolatility: 0.28 } } });
     alpaca.enviarOrden = async (orden) => { enviadas.push(orden); return { id: `rol-${enviadas.length}`, status: statusEnvio }; };
 };
-const usar = (doc) => { PMCC.findById = async () => doc; };
+const usar = (doc) => {
+    PMCC.findById = async () => doc;
+    // Candado de ordenSegura (apartar/liberar): sin MongoDB siempre se puede apartar
+    PMCC.findOneAndUpdate = async () => ({});
+    PMCC.updateOne = async () => ({});
+};
 const corto = (doc) => doc.piernas.find((p) => p.accion === 'VENTA');
 
 test('rolar envía la orden pero deja la PMCC igual: el rol queda PENDIENTE', async () => {
     const doc = nuevaPMCC();
-    usar(doc);
+    usar(doc);ds
     prepararBroker();
 
     const r = await rolar(ID, {});
