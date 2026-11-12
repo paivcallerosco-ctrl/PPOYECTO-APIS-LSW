@@ -1,5 +1,9 @@
 @api = http://localhost:3020/api/v1
 
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
+# necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
+
 ##############################################################################
 # FASE 5 — Sugerencia de strikes, recomendación y preselección
 # Requiere: Servidor encendido y .env con llaves de Alpaca (feed indicative)
@@ -20,7 +24,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo": "CALL",
   "variante": "BACKSPREAD",
-  "vencimiento": "2026-12-18",
+  "vencimiento": "{{vencimiento}}",
   "top": 5
 }
 
@@ -32,7 +36,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo": "PUT",
   "variante": "RATIO",
-  "vencimiento": "2026-12-18",
+  "vencimiento": "{{vencimiento}}",
   "top": 5
 }
 
@@ -44,7 +48,7 @@ Content-Type: application/json
 {
   "ticker": "AAPL",
   "tipo": "CALL",
-  "vencimiento": "2026-12-18",
+  "vencimiento": "{{vencimiento}}",
   "cadena_id": "6ad53423e115279ff7463582"
 }
 
@@ -55,7 +59,7 @@ Content-Type: application/json
 {
   "ticker": "AAPL",
   "tipo": "FUTURO",
-  "vencimiento": "2026-12-18"
+  "vencimiento": "{{vencimiento}}"
 }
 
 ##############################################################################
@@ -70,7 +74,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo": "CALL",
   "delta_objetivo": 0.30,
-  "vencimiento": "2026-12-18"
+  "vencimiento": "{{vencimiento}}"
 }
 
 ### 7. Recomendar PUT con Delta 0.40 (Esperado: 200, devuelve OCC y valuacion_bs)
@@ -81,7 +85,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo": "PUT",
   "delta_objetivo": 0.40,
-  "vencimiento": "2026-12-18"
+  "vencimiento": "{{vencimiento}}"
 }
 
 ### 8. Recomendar Inválido (Esperado: 400 Bad Request)
@@ -92,7 +96,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo": "CALL",
   "delta_objetivo": 1.5,
-  "vencimiento": "2026-12-18"
+  "vencimiento": "{{vencimiento}}"
 }
 
 ##############################################################################
@@ -130,7 +134,7 @@ GET {{api}}/account
 
 ### 14. Cadena de Alpaca Fase 4 (Esperado: 200 OK, contratos con alpaca.iv)
 # NOTA: Ahora debería funcionar gracias al feed: 'indicative'
-GET {{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-12-18&tipo=CALL
+GET {{api}}/cadenas-opciones/AAPL/vivo?vencimiento={{vencimiento}}&tipo=CALL
 
 
 ### CREAR CADENA CON DELTAS PARA PROBAR
@@ -141,8 +145,8 @@ Content-Type: application/json
   "activo_subyacente": { "ticker": "AAPL", "nombre": "Apple", "precio_actual": 100 },
   "fecha_consulta": "2026-10-18T00:00:00.000Z",
   "contratos": [
-    { "tipo": "CALL", "strike": 100, "fecha_vencimiento": "2026-12-18", "prima": 5.0, "delta": 0.52 },
-    { "tipo": "CALL", "strike": 105, "fecha_vencimiento": "2026-12-18", "prima": 3.0, "delta": 0.28 },
-    { "tipo": "CALL", "strike": 110, "fecha_vencimiento": "2026-12-18", "prima": 1.5, "delta": 0.15 }
+    { "tipo": "CALL", "strike": 100, "fecha_vencimiento": "{{vencimiento}}", "prima": 5.0, "delta": 0.52 },
+    { "tipo": "CALL", "strike": 105, "fecha_vencimiento": "{{vencimiento}}", "prima": 3.0, "delta": 0.28 },
+    { "tipo": "CALL", "strike": 110, "fecha_vencimiento": "{{vencimiento}}", "prima": 1.5, "delta": 0.15 }
   ]
 }

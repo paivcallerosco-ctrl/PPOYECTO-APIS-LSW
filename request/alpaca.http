@@ -1,5 +1,12 @@
 @api = http://localhost:3020/api/v1
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
+# necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
+
 ### 4.4 Cuenta (paper)
 GET {{api}}/account
 
@@ -7,19 +14,21 @@ GET {{api}}/account
 GET {{api}}/orders?status=all&limit=10
 
 ### 4.3 Cadena de AAPL (vencimiento concreto)
-GET {{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-12-18&tipo=CALL
+GET {{api}}/cadenas-opciones/AAPL/vivo?vencimiento={{vencimiento}}&tipo=CALL
 
 ### 4.6 Underlyings - listar con spot
 GET {{api}}/underlyings?spot=true
 
 ### 4.6 Underlyings - crear
 POST {{api}}/underlyings
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "nombre": "Apple Inc.", "sector": "TECH", "activo": true }
 
 ### 4.6 Underlyings - carga masiva
 POST {{api}}/underlyings/bulk
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 [
@@ -32,12 +41,14 @@ GET {{api}}/etiquetas
 
 ### 4.7 Etiquetas - crear
 POST {{api}}/etiquetas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "clave": "brokers_activos", "valor": ["alpaca"], "descripcion": "Brokers disponibles en esta instancia" }
 
 ### 4.7 Etiquetas - ejemplo PROHIBIDO (debe dar 400)
 POST {{api}}/etiquetas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "clave": "api_key", "valor": "sk-xxxx" }

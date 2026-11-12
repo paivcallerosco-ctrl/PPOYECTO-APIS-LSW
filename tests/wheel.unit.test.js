@@ -16,10 +16,11 @@ const nueva = (o = {}) => new Posicion({
     fecha_vencimiento: fecha(30), prima_cobrada: 1.42, contratos: 1, fecha_apertura: new Date(), ciclo_id: 'C1', ...o,
 });
 
-// Posicion.find(...) devuelve algo que se puede usar con await directo o con .sort()
+// Posicion.find(...) devuelve algo que se puede usar con await directo, con .sort() o con .session()
 const mongoCon = (posiciones) => {
     const resultado = Promise.resolve(posiciones);
     resultado.sort = async () => posiciones;
+    resultado.session = async () => posiciones;
     Posicion.find = () => resultado;
 };
 
@@ -30,6 +31,9 @@ beforeEach(() => {
     Posicion.find = originales.find;
     Posicion.findById = originales.findById;
     Posicion.prototype.save = async function () { return this; };
+    // Candado de /ejecutar (apartar y liberar la posición): sin MongoDB siempre se puede apartar
+    Posicion.findOneAndUpdate = async () => ({});
+    Posicion.updateOne = async () => ({});
     enviadas = [];
     alpaca.enviarOrden = async (orden) => { enviadas.push(orden); return { id: 'orden-prueba', status: 'accepted' }; };
     alpaca.obtenerCadena = async () => { throw new Error('sin cotización en la prueba'); };

@@ -66,6 +66,25 @@ export const eliminarCiclo = async (req, res, next) => {
     catch (error) { next(error); }
 };
 
+export const cerrar = async (req, res, next) => {
+    try { res.status(200).json(OK('Cierre de la opción.', await WheelService.cerrar(req.params.id, req.body ?? {}))); }
+    catch (error) { next(error); }
+};
+
+export const rolar = async (req, res, next) => {
+    try { res.status(200).json(OK('Rol de la opción.', await WheelService.rolar(req.params.id, req.body ?? {}))); }
+    catch (error) { next(error); }
+};
+
+// GET = vista previa (no cambia nada); POST = aplica /avanzar a lo que encuentre
+export const detectar = async (req, res, next) => {
+    try {
+        const aplicar = req.method === 'POST';
+        const resultado = await WheelService.detectarEventos({ aplicar });
+        res.status(200).json(OK(aplicar ? 'Eventos de Alpaca aplicados.' : 'Eventos de Alpaca (vista previa).', resultado));
+    } catch (error) { next(error); }
+};
+
 export const sincronizar = async (req, res, next) => {
     try { res.status(200).json(OK('Comparación con Alpaca.', await WheelService.sincronizar())); }
     catch (error) { next(error); }

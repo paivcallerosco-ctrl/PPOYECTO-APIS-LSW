@@ -1,5 +1,9 @@
 @api = http://localhost:3020/api/v1
 
+# Fechas relativas a hoy (REST Client las calcula en cada petición): así estas pruebas no caducan.
+@hoy = {{$datetime "YYYY-MM-DD"}}
+@vence35 = {{$datetime "YYYY-MM-DD" 35 d}}
+
 ###============================================================
 ### PUNTO 6: No ejecutar si las primas vienen del modelo
 ### ============================================================
@@ -14,7 +18,7 @@ Content-Type: application/json
   "k_leaps": 220,
   "k_short": 360,
   "fecha_leaps": "2027-12-17",
-  "fecha_short": "2026-11-20",
+  "fecha_short": "{{vence35}}",
   "volatilidad": 0.27
 }
 
@@ -36,7 +40,7 @@ Content-Type: application/json
   "k_leaps": 220,
   "k_short": 360,
   "fecha_leaps": "2027-12-17",
-  "fecha_short": "2026-11-20",
+  "fecha_short": "{{vence35}}",
   "prima_leaps": 142.00,
   "prima_short": 5.02,
   "volatilidad": 0.27

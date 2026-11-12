@@ -1,5 +1,9 @@
 @api = http://localhost:3020/api/v1
 
+# Fechas relativas a hoy (REST Client las calcula en cada petición): así estas pruebas no caducan.
+@hoy = {{$datetime "YYYY-MM-DD"}}
+@vence35 = {{$datetime "YYYY-MM-DD" 35 d}}
+
 ### 0. Las 5 mejores empresas para Gamma Scalping (sin parámetros; ver "gamma_scalping" en la respuesta)
 GET {{api}}/recomendaciones
 
@@ -16,7 +20,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "umbral_delta_acciones": 10,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
@@ -30,7 +34,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 2,
   "primas": { "call": 6.10, "put": 5.80 },
   "ivs": { "call": 0.31, "put": 0.32 },
@@ -49,7 +53,7 @@ Content-Type: application/json
   "estructura": "STRANGLE",
   "strike_call": 155,
   "strike_put": 145,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
 }
@@ -62,7 +66,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo_opcion": "CALL",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
 }
@@ -81,7 +85,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
 }
@@ -94,7 +98,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "abrir": true,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }

@@ -11,8 +11,8 @@ const router = Router();
  *     summary: Cadena de opciones en vivo del broker (griegas e IV de Alpaca + valuación F0)
  *     description: >
  *       Pide la cadena real a Alpaca y, para cada contrato, agrega bid/ask, prima media, griegas e IV del broker
- *       y la valuación Black-Scholes del motor F0 para comparar. No guarda nada. Reemplaza a
- *       GET /estrategias/ratio-spread/cadena/{ticker}, que queda como alias obsoleto.
+ *       y la valuación Black-Scholes del motor F0 para comparar. No guarda nada. Reemplazó a
+ *       GET /estrategias/ratio-spread/cadena/{ticker}, que ya se quitó.
  *     parameters:
  *       - { in: path, name: ticker, required: true, schema: { type: string }, example: AAPL }
  *       - { in: query, name: vencimiento, schema: { type: string, format: date }, example: '2026-12-18' }

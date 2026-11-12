@@ -1,4 +1,8 @@
 @api = http://localhost:3020/api/v1
+
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
+# necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
 @ticker = AAPL
 
 ### ============================================================
@@ -159,7 +163,7 @@ Content-Type: application/json
   "k_leaps": 265,
   "k_short": 370,
   "fecha_leaps": "2027-12-17",
-  "fecha_short": "2026-12-11",
+  "fecha_short": "{{vencimiento}}",
   "prima_leaps": 102.00,
   "prima_short": 1.95,
   "volatilidad": 0.3005,

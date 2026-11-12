@@ -5,6 +5,7 @@ import { griegas } from '../quant/valuar.js';
 import { validarObjectId, validarReferencias } from './referencias.service.js';
 import { getBroker } from './brokers/index.js';
 import { construirOCC, leerOCC } from '../utils/occ.js';
+import { apartar as apartarOrden, liberar as liberarOrden, enviarSinDuplicar } from './ordenSegura.service.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 const MULTIPLICADOR = 100; // 1 contrato = 100 acciones
@@ -23,8 +24,6 @@ const ESTADO_POR_ORDEN = { filled: 'ABIERTA', canceled: 'CANCELADA', expired: 'C
 const LIMITE_POR_DEFECTO = 50;
 const LIMITE_MAX = 200;
 
-// Candado al mandar una orden: si una petición se cae a la mitad, a los 2 minutos se puede volver a intentar
-const CANDADO_MS = 2 * 60 * 1000;
 // Regla del 50%: con la mitad de la prima ya ganada conviene recomprar y liberar el capital
 const META_CIERRE = 0.5;
 // Contrato nuevo al rolar: delta ≈ 0.30, 30-45 días, spread aceptable (igual que la recomendación del Wheel)
@@ -182,7 +181,7 @@ export const crear = async (body = {}) => {
         ticker: tickerNorm, tipo_operacion, strike: K, fecha_vencimiento, prima_cobrada: prima, contratos: cant,
         fecha_apertura: presente(fecha_apertura) ? fecha_apertura : new Date(),
         estado: simulacion ? 'ABIERTA' : 'BORRADOR',
-        primas_totales: (prima ?? 0) * MULTIPLICADOR * cant,
+        primas_totales: r2((prima ?? 0) * MULTIPLICADOR * cant), // r2: 4.15 × 100 daba 415.00000000000006
         estrategia_id: presente(estrategia_id) ? String(estrategia_id) : null,
     };
 
@@ -315,11 +314,15 @@ export const avanzar = async (id, body = {}) => {
             doc.fecha_cierre = ahora;
             await doc.save({ session });
 
-            // Las acciones se compran al strike; el costo base descuenta la prima (spec the-wheel)
+            // Las acciones se compran al strike; el costo base descuenta la prima y lo que dejaron los puts rolados
+            // antes de este (spec the-wheel). Antes solo restaba la prima: un put rolado daba 316 en vez de 313.85.
+            const putsRolados = (await Posicion.find({ ciclo_id: doc.ciclo_id }).session(session))
+                .filter((p) => p.tipo_operacion === 'CASH_SECURED_PUT' && p.estado === 'RECOMPRADA')
+                .reduce((a, p) => a + primaNeta(p), 0);
             const acciones = new Posicion({
                 ticker: doc.ticker, tipo_operacion: 'ACCIONES', contratos: doc.contratos,
                 precio_entrada: doc.strike,
-                costo_base_ajustado: r2(doc.strike - doc.prima_cobrada),
+                costo_base_ajustado: r2(doc.strike - doc.prima_cobrada - putsRolados),
                 fecha_apertura: ahora, estado: 'ABIERTA',
                 ciclo_id: doc.ciclo_id, primas_totales: doc.primas_totales,
             });
@@ -511,62 +514,11 @@ const verificarAntesDeEnviar = async (broker, doc, cot, limite) => {
 // La operación de cerrar o rolar que sigue esperando en Alpaca (null si no hay)
 const operacionPendiente = (doc) => (doc.operaciones ?? []).find((o) => o.estado === 'PENDIENTE') ?? null;
 
-// Aparta la posición ANTES de llamar a Alpaca: solo una petición a la vez puede mandar una orden.
-// Es una sola operación atómica en MongoDB ("cámbiala solo si nadie la apartó"); si otra petición ya la apartó,
-// esta recibe 409 y no manda nada. Si una petición se cayó a la mitad, el candado vence a los 2 minutos.
-const apartar = async (doc, condiciones = {}) => {
-    const ahora = new Date();
-    const apartado = await Posicion.findOneAndUpdate(
-        {
-            _id: doc._id,
-            estado: doc.estado,
-            ...condiciones,
-            $or: [
-                { 'broker.enviando': { $ne: true } },
-                { 'broker.enviando_desde': { $lt: new Date(ahora.getTime() - CANDADO_MS) } },
-            ],
-        },
-        { $set: { 'broker.enviando': true, 'broker.enviando_desde': ahora } },
-        { new: true }
-    );
-    if (!apartado) {
-        throw boom.conflict(
-            'Otra solicitud ya está mandando una orden para esta posición (o la posición cambió). '
-            + `Espera unos segundos y consulta GET /estrategias/wheel/${doc._id}/seguimiento.`
-        );
-    }
-};
-
-// Quita el candado (siempre, haya salido bien o mal el envío)
-const liberar = async (id) => {
-    try {
-        await Posicion.updateOne({ _id: id }, { $unset: { 'broker.enviando': '', 'broker.enviando_desde': '' } });
-    } catch (error) {
-        console.error(`wheel: no se pudo quitar el candado de ${id} (vence solo en 2 minutos).`, error);
-    }
-};
-
-// Manda la orden con un client_order_id fijo. Alpaca no acepta dos órdenes con el mismo id: si la primera sí llegó
-// (aunque la respuesta se haya perdido), la segunda se rechaza y aquí se recupera la primera en vez de duplicarla.
-const enviarSinDuplicar = async (broker, orden) => {
-    try {
-        return await broker.enviarOrden(orden);
-    } catch (error) {
-        if (error.isBoom && error.output.statusCode === 503) throw error; // Alpaca sin configurar
-        const motivo = String(error.message);
-        if (/client_order_id/i.test(motivo) && /unique|exist|duplicate/i.test(motivo)) {
-            return broker.consultarOrdenPorClienteId(orden.client_order_id);
-        }
-        if (motivo.toLowerCase().includes('market hours')) {
-            throw boom.badRequest('La bolsa de valores está cerrada. Las órdenes de opciones solo se pueden enviar de 9:30 AM a 4:00 PM (hora de Nueva York).');
-        }
-        // Rechazos por la cuenta (fondos, acciones, permisos) son del cliente: 422, no 502
-        if (/insufficient|buying power|uncovered|not enough|not allowed|permission/i.test(motivo)) {
-            throw boom.badData(`Alpaca rechazó la orden: ${motivo}`);
-        }
-        throw boom.badGateway(`Alpaca rechazó la orden: ${motivo}`);
-    }
-};
+// Candado y envío sin duplicar: la lógica está en ordenSegura.service.js (la comparten Wheel, PMCC, Ratio y Coberturas).
+// apartar: solo una petición a la vez puede mandar una orden para esta posición; la otra recibe 409.
+const apartar = (doc, condiciones = {}) =>
+    apartarOrden(Posicion, doc, condiciones, `/estrategias/wheel/${doc._id}/seguimiento`);
+const liberar = (id) => liberarOrden(Posicion, id);
 
 // 6. EJECUTAR EN ALPACA (orden límite de venta de la opción)
 // body opcional: { precio_limite: número | "BID" | "MID" }
@@ -626,7 +578,7 @@ export const ejecutar = async (id, body = {}) => {
         doc.simbolo_occ = simboloOCC;
         // La prima queda con el límite enviado; /seguimiento la cambia por el precio real de ejecución
         doc.prima_cobrada = limite;
-        doc.primas_totales = limite * MULTIPLICADOR * doc.contratos;
+        doc.primas_totales = r2(limite * MULTIPLICADOR * doc.contratos);
         if (doc.tipo_operacion === 'CASH_SECURED_PUT') doc.costo_base_ajustado = r2(doc.strike - limite);
         doc.broker = {
             nombre: 'ALPACA',
@@ -704,7 +656,7 @@ export const seguimiento = async (id) => {
     if (nuevoEstado === 'ABIERTA' && Number.isFinite(precio) && precio > 0) {
         doc.broker.precio_ejecucion = precio;
         doc.prima_cobrada = precio;
-        doc.primas_totales = precio * MULTIPLICADOR * doc.contratos;
+        doc.primas_totales = r2(precio * MULTIPLICADOR * doc.contratos);
         if (doc.tipo_operacion === 'CASH_SECURED_PUT') doc.costo_base_ajustado = r2(doc.strike - precio);
     }
     if (nuevoEstado === 'CANCELADA') doc.fecha_cierre = new Date();

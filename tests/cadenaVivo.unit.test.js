@@ -1,11 +1,10 @@
 // Pruebas de la cadena en vivo, que se movió de ratioSpread.controller.js a services/cadenaVivo.service.js.
-// Revisan la ruta nueva (servicio) y que la ruta vieja de Ratio siga respondiendo lo mismo con aviso de obsoleta.
+// Revisan el servicio y el controlador de GET /cadenas-opciones/:ticker/vivo (la ruta vieja de Ratio ya se quitó).
 // No llaman a Alpaca (stub). Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
 import { obtenerCadenaVivo } from '../src/api/v1/services/cadenaVivo.service.js';
-import { getCadena } from '../src/api/v1/controllers/ratioSpread.controller.js';
 import { getCadenaVivo } from '../src/api/v1/controllers/cadenaVivo.controller.js';
 
 const venc = new Date(Date.now() + 30 * 864e5);
@@ -55,34 +54,18 @@ test('obtenerCadenaVivo: arma el contrato con bid/ask, prima media, griegas de A
     assert.ok(Math.abs(c.f0.iv - 0.3) < 0.1); // la IV que despeja el F0 con la prima 10 queda cerca de la de Alpaca
 });
 
-test('obtenerCadenaVivo: ticker inválido o broker desconocido → 400', async () => {
+test('obtenerCadenaVivo: ticker inválido o broker desconocido → 400; Webull sin llaves → 503', async () => {
     prepararBroker();
     await assert.rejects(obtenerCadenaVivo('AAPL;DROP', {}), (e) => e.output.statusCode === 400);
-    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'webull' }), (e) => e.output.statusCode === 400);
+    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'ibkr' }), (e) => e.output.statusCode === 400);
+    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'webull' }), (e) => e.output.statusCode === 503);
 });
 
-test('ruta vieja /estrategias/ratio-spread/cadena responde lo mismo que la nueva y avisa que es obsoleta', async () => {
+test('controlador de /cadenas-opciones/:ticker/vivo responde 200 con los contratos y sin aviso de obsoleta', async () => {
     prepararBroker();
-    const req = { params: { ticker: 'AAPL' }, query: {}, baseUrl: '/api/v1/estrategias/ratio-spread' };
-
-    // Se congela el reloj: T (y con él delta, IV y precio del F0) depende del milisegundo en que se calcula.
-    // Sin esto las dos llamadas salen con unos milisegundos de diferencia y los decimales no coinciden.
-    const relojReal = Date.now;
-    const ahora = relojReal();
-    Date.now = () => ahora;
-    const vieja = respuesta();
-    const nueva = respuesta();
-    try {
-        await getCadena(req, vieja, (e) => { throw e; });
-        await getCadenaVivo({ ...req, baseUrl: '/api/v1/cadenas-opciones' }, nueva, (e) => { throw e; });
-    } finally {
-        Date.now = relojReal;
-    }
-
-    assert.equal(vieja.codigo, 200);
-    assert.equal(vieja.cabeceras.Deprecation, 'true');
-    assert.equal(vieja.cabeceras.Link, '</api/v1/cadenas-opciones/AAPL/vivo>; rel="successor-version"');
-    // Con el reloj congelado el cuerpo es idéntico, incluidos los decimales del F0
-    assert.deepEqual(vieja.cuerpo, nueva.cuerpo);
-    assert.equal(nueva.cabeceras.Deprecation, undefined);
+    const res = respuesta();
+    await getCadenaVivo({ params: { ticker: 'AAPL' }, query: {}, baseUrl: '/api/v1/cadenas-opciones' }, res, (e) => { throw e; });
+    assert.equal(res.codigo, 200);
+    assert.equal(res.cabeceras.Deprecation, undefined);
+    assert.equal(res.cuerpo.data.contratos.length, 1);
 });

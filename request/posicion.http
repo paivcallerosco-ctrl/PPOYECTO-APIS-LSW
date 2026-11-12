@@ -1,5 +1,12 @@
 //Posiciones
 @api = http://localhost:3020/api/v1/posiciones
+@v1 = http://localhost:3020/api/v1
+
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
 
 ### GET - Todas las posiciones
 GET {{api}}
@@ -7,8 +14,9 @@ GET {{api}}
 ### GET ITEM - Por _id (reemplaza con el _id de una posición de la lista)
 GET {{api}}/6ac99f97cbd4719f8c1903be
 
-### POST ya no existe: DEBE dar 404. Para crear posiciones usa POST /estrategias/wheel (ver wheel2.http)
+### POST ya no existe: DEBE dar 404 (con token; sin token da 401). Para crear posiciones usa POST /estrategias/wheel (ver wheel2.http)
 POST {{api}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -20,11 +28,15 @@ Content-Type: application/json
     "contratos": 1
 }
 
+##############################################################################
+# Ratio Spread de punta a punta en Alpaca (antes usaba ids fijos de una base vieja)
+# Córrelos en orden: cada paso toma el _id del anterior. /ejecutar necesita el mercado abierto.
+##############################################################################
 
-@api = http://localhost:3020/api/v1
-
-### 1. Crear posición (necesitamos el _id que devuelva)
-POST {{api}}/estrategias/ratio-spread
+### 1. Crear la posición con sus símbolos OCC (los necesita /ejecutar)
+# @name ratioPos
+POST {{v1}}/estrategias/ratio-spread
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -33,29 +45,13 @@ Content-Type: application/json
   "tipo": "CALL",
   "k1": 150,
   "k2": 160,
-  "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
+  "mercado": { "precio_subyacente": 150, "fecha_vencimiento": "{{vencimiento}}", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k1": "AAPL270115C00150000", "k2": "AAPL270115C00160000" }
 }
 
-### Actualizar pata 1 (Venta)
-PUT http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/piernas/6ad53a36433ea927ff6aa0f8
-Content-Type: application/json
+### 2. Ejecutar la orden en Alpaca (una segunda llamada inmediata debe dar 409)
+POST {{v1}}/estrategias/ratio-spread/{{ratioPos.response.body.$.data._id}}/ejecutar
+Authorization: Bearer {{token}}
 
-{
-  "simbolo_occ": "AAPL261218C00150000"
-}
-
-### Actualizar pata 2 (Compra)
-PUT http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/piernas/6ad53a36433ea927ff6aa0f9
-Content-Type: application/json
-
-{
-  "simbolo_occ": "AAPL261218C00160000"
-}
-
-
-### 3. Ejecutar orden en Alpaca
-POST http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/ejecutar
-
-
-### 4. Consultar seguimiento
-GET http://localhost:3020/api/v1/estrategias/ratio-spread/6ad53a36433ea927ff6aa0f7/seguimiento
+### 3. Consultar seguimiento
+GET {{v1}}/estrategias/ratio-spread/{{ratioPos.response.body.$.data._id}}/seguimiento

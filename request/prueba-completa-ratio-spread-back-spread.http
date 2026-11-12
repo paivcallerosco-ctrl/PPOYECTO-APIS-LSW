@@ -2,12 +2,16 @@
 
 @api = http://localhost:3020/api/v1
 
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
+# necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
+
 ### 1. Health Check
 GET {{api}}/health
 
 ### 2. Cadena Real (Alpaca)
 # Obtenemos la cadena real para ver qué opciones hay
-GET {{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-12-18&tipo=CALL
+GET {{api}}/cadenas-opciones/AAPL/vivo?vencimiento={{vencimiento}}&tipo=CALL
 
 ### 3. Sugerencia de Strikes (Fase 5)
 # El sistema busca los mejores deltas (0.50 y 0.25-0.30) en la cadena
@@ -18,7 +22,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo": "CALL",
   "variante": "BACKSPREAD",
-  "vencimiento": "2026-12-18",
+  "vencimiento": "{{vencimiento}}",
   "top": 3
 }
 

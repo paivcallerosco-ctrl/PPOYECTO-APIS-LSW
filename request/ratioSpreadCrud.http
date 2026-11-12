@@ -1,4 +1,8 @@
 @api = http://localhost:3020/api/v1
+
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
+# necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
 @rs = {{api}}/estrategias/ratio-spread
 
 # Fase 3 - CRUD de posiciones Ratio Spread / Backspread, patas y /legs
@@ -121,8 +125,8 @@ Content-Type: application/json
     "k1": 100,
     "k2": 110,
     "ratio": { "corto": 1, "largo": 2 },
-    "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
-    "simbolos_occ": { "k1": " aapl261218c00100000 ", "k2": "AAPL261218C00110000" }
+    "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "{{vencimiento}}", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+    "simbolos_occ": { "k1": " aapl270115c00100000 ", "k2": "AAPL270115C00110000" }
 }
 
 ### 1.12 PUT sin simbolos_occ que no cambia los contratos: se conservan los OCC. Esperado: 200
@@ -141,7 +145,7 @@ Content-Type: application/json
 PUT {{rs}}/{{crearOCC.response.body.$.data._id}}
 Content-Type: application/json
 
-{ "simbolos_occ": { "k2": "AAPL261218C00115000" } }
+{ "simbolos_occ": { "k2": "AAPL270115C00115000" } }
 
 ############################################################
 ### 2. ERRORES DE POSICIONES
@@ -218,7 +222,7 @@ POST {{rs}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
-  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "{{vencimiento}}", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
   "simbolos_occ": { "k1": "AAPL-CALL-100" } }
 
 ### 2.13 simbolos_occ con strike que no coincide con la pata → 400
@@ -226,24 +230,24 @@ POST {{rs}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
-  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
-  "simbolos_occ": { "k1": "AAPL261218C00105000" } }
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "{{vencimiento}}", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k1": "AAPL270115C00105000" } }
 
 ### 2.14 simbolos_occ de PUT en una posición CALL → 400
 POST {{rs}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
-  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
-  "simbolos_occ": { "k2": "AAPL261218P00110000" } }
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "{{vencimiento}}", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k2": "AAPL270115P00110000" } }
 
 ### 2.15 simbolos_occ con vencimiento distinto al del mercado → 400
 POST {{rs}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
-  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "2026-12-18", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
-  "simbolos_occ": { "k1": "AAPL270115C00100000" } }
+  "mercado": { "precio_subyacente": 100, "fecha_vencimiento": "{{vencimiento}}", "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 },
+  "simbolos_occ": { "k1": "AAPL270219C00100000" } }
 
 # NOTA 409: editar o borrar una posición que NO está en BORRADOR responde 409.
 # Hoy ninguna ruta cambia el estado (llega en la Fase 5), así que se prueba cambiando "estado" a mano en MongoDB.

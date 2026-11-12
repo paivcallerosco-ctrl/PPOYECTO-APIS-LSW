@@ -4,16 +4,16 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js tests/recomendaciones.unit.test.js tests/indicadores.unit.test.js tests/volatilidad.unit.test.js tests/limpiezaWheel.unit.test.js tests/pmccRol.unit.test.js tests/gammaAjustar.unit.test.js tests/cadenaVivo.unit.test.js",
-    "test:integracion": "node --require ./tests/setup.cjs --test tests/wheel.test.js tests/integracion/pmcc.integration.test.js",
+    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js tests/recomendaciones.unit.test.js tests/indicadores.unit.test.js tests/volatilidad.unit.test.js tests/limpiezaWheel.unit.test.js tests/pmccRol.unit.test.js tests/gammaAjustar.unit.test.js tests/cadenaVivo.unit.test.js tests/wheelOperaciones.unit.test.js tests/rutas.unit.test.js tests/alpacaAdapter.unit.test.js tests/coberturas.unit.test.js tests/ordenDoble.unit.test.js tests/auth.unit.test.js tests/motorServicios.unit.test.js",
+    "test:integracion": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/integracion/wheel.integration.test.js tests/integracion/estrategias.integration.test.js tests/integracion/pmcc.integration.test.js",
     "babel-node": "babel-node",
     "dev": "nodemon --exec npm run babel-node -- src/index.js",
     "build": "babel src --out-dir dist",
     "start": "node dist/index.js",
     "test:motor": "babel-node --config-file ./src/.babelrc scripts/probar-multipierna.js",
     "test:gamma": "babel-node --config-file ./src/.babelrc scripts/probar-gamma.js && babel-node --config-file ./src/.babelrc scripts/probar-gamma-recomendacion.js",
-    "pact:consumer": "node --require ./tests/setup.cjs --test tests/contrato/pmcc.consumer.pact.test.js tests/contrato/wheel.consumer.pact.test.js",
-    "pact:provider": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/contrato/pmcc.provider.pact.test.js tests/contrato/wheel.provider.pact.test.js",
+    "pact:consumer": "node --require ./tests/setup.cjs --test tests/contrato/pmcc.consumer.pact.test.js tests/contrato/wheel.consumer.pact.test.js tests/contrato/estrategias.consumer.pact.test.js",
+    "pact:provider": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/contrato/pmcc.provider.pact.test.js tests/contrato/wheel.provider.pact.test.js tests/contrato/estrategias.provider.pact.test.js",
     "test:contrato": "npm run pact:consumer && npm run pact:provider",
     "limpiar:wheel": "babel-node --config-file ./src/.babelrc scripts/limpiar-pruebas-wheel.js"
   },
@@ -29,9 +29,10 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "jsonwebtoken": "9.0.2",
     "mongoose": "^9.9.4",
     "morgan": "^1.12.0",
-    "swagger-jsdoc": "^6.3.0",
+    "swagger-jsdoc": "6.2.8",
     "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
@@ -40,7 +41,7 @@
     "@babel/node": "^7.29.7",
     "@babel/plugin-transform-runtime": "^7.29.7",
     "@babel/preset-env": "^7.29.7",
-    "nodemon": "^3.1.14",
-    "@pact-foundation/pact": "^13.1.5"
+    "@pact-foundation/pact": "^17.1.4",
+    "nodemon": "3.1.11"
   }
 }

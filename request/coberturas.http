@@ -1,0 +1,77 @@
+@api = http://localhost:3020/api/v1
+
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
+
+##############################################################################
+# COBERTURAS sobre acciones que YA tienes: Protective Put y Collar
+# analizar (no guarda) → crear (BORRADOR) → ejecutar (orden límite) → seguimiento
+# Pide tus llaves de Alpaca; ejecutar necesita el mercado abierto y las acciones en tu cuenta paper.
+##############################################################################
+
+### 1. Analizar un Protective Put (no guarda ni manda nada). Ajusta strike_put a uno que exista en la cadena.
+POST {{api}}/protective-put/analizar
+Content-Type: application/json
+
+{ "ticker": "AAPL", "cantidad_acciones": 100, "vencimiento": "{{vencimiento}}", "strike_put": 320 }
+
+### 2. Analizar un Collar (put comprado + call vendida)
+POST {{api}}/collar-spread/analizar
+Content-Type: application/json
+
+{ "ticker": "AAPL", "cantidad_acciones": 100, "vencimiento": "{{vencimiento}}", "strike_put": 320, "strike_call": 370, "precio_compra": 340 }
+
+### 3. Error: 150 acciones no es múltiplo de 100 → 400
+POST {{api}}/protective-put/analizar
+Content-Type: application/json
+
+{ "ticker": "AAPL", "cantidad_acciones": 150, "vencimiento": "{{vencimiento}}", "strike_put": 320 }
+
+### 4. Error: en un collar la call debe estar arriba del put → 400
+POST {{api}}/collar-spread/analizar
+Content-Type: application/json
+
+{ "ticker": "AAPL", "cantidad_acciones": 100, "vencimiento": "{{vencimiento}}", "strike_put": 320, "strike_call": 300 }
+
+### 5. Guardar el Protective Put en BORRADOR (NO manda la orden). Debe dar 201.
+# @name pp
+POST {{api}}/protective-put
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "cantidad_acciones": 100, "vencimiento": "{{vencimiento}}", "strike_put": 320 }
+
+### 6. Listar coberturas
+GET {{api}}/coberturas?ticker=AAPL
+
+### 7. Ver la del paso 5
+GET {{api}}/coberturas/{{pp.response.body.$.data.cobertura._id}}
+
+### 8. Ejecutar en Alpaca paper (orden LÍMITE al MID). Sin las 100 acciones en tu cuenta → 422.
+POST {{api}}/coberturas/{{pp.response.body.$.data.cobertura._id}}/ejecutar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "precio_limite": "MID" }
+
+### 9. Ejecutar otra vez → 409 (nunca manda dos órdenes)
+POST {{api}}/coberturas/{{pp.response.body.$.data.cobertura._id}}/ejecutar
+Authorization: Bearer {{token}}
+
+### 10. Seguimiento (repetir hasta ABIERTA o CANCELADA)
+GET {{api}}/coberturas/{{pp.response.body.$.data.cobertura._id}}/seguimiento
+
+### 11. Guardar un Collar en BORRADOR
+# @name collar
+POST {{api}}/collar-spread
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "ticker": "AAPL", "cantidad_acciones": 100, "vencimiento": "{{vencimiento}}", "strike_put": 320, "strike_call": 370 }
+
+### 12. Borrar el collar (solo BORRADOR o CANCELADA)
+DELETE {{api}}/coberturas/{{collar.response.body.$.data.cobertura._id}}
+Authorization: Bearer {{token}}

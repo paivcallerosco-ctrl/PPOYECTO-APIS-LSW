@@ -1,7 +1,7 @@
 // Cadena de opciones EN VIVO del broker (hoy Alpaca), con griegas e IV del broker y la valuación del motor F0
 // para comparar. Antes vivía dentro de controllers/ratioSpread.controller.js (getCadena); se movió aquí porque la
 // usan todas las estrategias (PMCC, Wheel, Gamma, Ratio) para escoger contratos, no solo el Ratio Spread.
-// Rutas: GET /cadenas-opciones/:ticker/vivo (nueva) y GET /estrategias/ratio-spread/cadena/:ticker (alias viejo).
+// Ruta: GET /cadenas-opciones/:ticker/vivo (la vieja /estrategias/ratio-spread/cadena/:ticker se quitó).
 import boom from '@hapi/boom';
 import { getBroker } from './brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';

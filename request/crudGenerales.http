@@ -1,5 +1,8 @@
 @api = http://localhost:3020/api/v1
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
 # Fase 3 - PUT y DELETE de cadenas, estrategias, usuarios y resultados + 3.10 (valuar → resultados_valuacion)
 # Ejecuta los bloques EN ORDEN (cada "# @name" guarda su respuesta para los siguientes).
 # Inexistentes: 000000000000000000000000 (ObjectId) y 11111111-1111-4111-8111-111111111111 (UUID).
@@ -8,6 +11,7 @@
 
 # @name cadena
 POST {{api}}/cadenas-opciones
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -18,6 +22,7 @@ Content-Type: application/json
 
 ### 1.1 PUT: reemplaza la cadena completa y corre los validadores
 PUT {{api}}/cadenas-opciones/{{cadena.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -31,12 +36,14 @@ Content-Type: application/json
 
 ### 1.2 INVÁLIDO (400): falta activo_subyacente
 PUT {{api}}/cadenas-opciones/{{cadena.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "fecha_consulta": "2026-10-18T00:00:00.000Z" }
 
 ### 1.3 INVÁLIDO (400): contrato con tipo desconocido
 PUT {{api}}/cadenas-opciones/{{cadena.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -47,12 +54,14 @@ Content-Type: application/json
 
 ### 1.4 INVÁLIDO (400): id mal formado
 PUT {{api}}/cadenas-opciones/abc
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "fecha_consulta": "2026-10-18T00:00:00.000Z" }
 
 ### 1.5 INEXISTENTE (404)
 PUT {{api}}/cadenas-opciones/000000000000000000000000
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -63,17 +72,21 @@ Content-Type: application/json
 ### 1.6 DELETE → 200 con la cadena eliminada
 # (si una posición la referencia responde 409: elimina primero esa posición)
 DELETE {{api}}/cadenas-opciones/{{cadena.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 
 ### 1.7 DELETE otra vez → 404
 DELETE {{api}}/cadenas-opciones/{{cadena.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 
 ### 1.8 DELETE con id mal formado → 400
 DELETE {{api}}/cadenas-opciones/abc
+Authorization: Bearer {{token}}
 
 ### 2. ESTRATEGIAS (3.7)
 
 # @name estrategiaA
 POST {{api}}/estrategias
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Estrategia CRUD A", "descripcion": "original", "tipo": "RATIO" }
@@ -81,36 +94,42 @@ Content-Type: application/json
 ###
 # @name estrategiaB
 POST {{api}}/estrategias
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Estrategia CRUD B", "tipo": "BACKSPREAD" }
 
 ### 2.1 PUT: solo los campos permitidos (los extra se ignoran)
 PUT {{api}}/estrategias/{{estrategiaA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "descripcion": "actualizada", "activa": true, "campo_inexistente": "se ignora" }
 
 ### 2.2 INVÁLIDO (400): sin campos permitidos
 PUT {{api}}/estrategias/{{estrategiaA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "campo_inexistente": 1 }
 
 ### 2.3 DUPLICADO (409): nombre que ya tiene la estrategia B
 PUT {{api}}/estrategias/{{estrategiaA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Estrategia CRUD B" }
 
 ### 2.4 INVÁLIDO (400): id mal formado
 PUT {{api}}/estrategias/abc
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "x" }
 
 ### 2.5 INEXISTENTE (404)
 PUT {{api}}/estrategias/11111111-1111-4111-8111-111111111111
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "x" }
@@ -118,6 +137,7 @@ Content-Type: application/json
 ### 2.6 Crear un resultado que referencia a la estrategia A
 # @name resultadoRef
 POST {{api}}/resultados-valuacion
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "tipo": "PUT", "modelo": "BLACK_SCHOLES", "precio_subyacente": 100, "strike": 95, "precio_teorico": 3.2,
@@ -125,21 +145,26 @@ Content-Type: application/json
 
 ### 2.7 DELETE de una estrategia referenciada → 409
 DELETE {{api}}/estrategias/{{estrategiaA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 ### 2.8 DELETE de una estrategia libre → 200 con la fila eliminada
 DELETE {{api}}/estrategias/{{estrategiaB.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 ### 2.9 DELETE otra vez → 404
 DELETE {{api}}/estrategias/{{estrategiaB.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 ### 2.10 DELETE con id mal formado → 400
 DELETE {{api}}/estrategias/abc
+Authorization: Bearer {{token}}
 
 
 ### 3. USUARIOS (3.8)
 
 # @name usuarioA
 POST {{api}}/usuarios
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Usuario A", "email": "usuario.a.crud@mail.com", "password": "secreto1" }
@@ -147,84 +172,99 @@ Content-Type: application/json
 ###
 # @name usuarioB
 POST {{api}}/usuarios
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Usuario B", "email": "usuario.b.crud@mail.com", "password": "secreto2" }
 
 ### 3.1 PUT: nombre y password (se vuelve a cifrar; la respuesta NUNCA trae password_hash)
 PUT {{api}}/usuarios/{{usuarioA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Usuario A (editado)", "password": "claveNueva1" }
 
 ### 3.2 PUT: email (se guarda en minúsculas)
 PUT {{api}}/usuarios/{{usuarioA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "email": "USUARIO.A.NUEVO@Mail.com" }
 
 ### 3.3 DUPLICADO (409): email del usuario B
 PUT {{api}}/usuarios/{{usuarioA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "email": "usuario.b.crud@mail.com" }
 
 ### 3.4 INVÁLIDO (400): password corto
 PUT {{api}}/usuarios/{{usuarioA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "password": "123" }
 
 ### 3.5 INVÁLIDO (400): email sin formato
 PUT {{api}}/usuarios/{{usuarioA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "email": "no-es-un-email" }
 
 ### 3.6 INVÁLIDO (400): sin campos
 PUT {{api}}/usuarios/{{usuarioA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {}
 
 ### 3.7 INEXISTENTE (404)
 PUT {{api}}/usuarios/11111111-1111-4111-8111-111111111111
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "x" }
 
 ### 3.8 DELETE → 200 (sin password_hash)
 DELETE {{api}}/usuarios/{{usuarioB.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 ### 3.9 DELETE otra vez → 404
 DELETE {{api}}/usuarios/{{usuarioB.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 ### 3.10 DELETE con id mal formado → 400
 DELETE {{api}}/usuarios/abc
+Authorization: Bearer {{token}}
 
 
 ### 4. RESULTADOS DE VALUACIÓN (3.9)
 
 ### 4.1 PUT: mismas validaciones que el POST (se mandan los campos obligatorios)
 PUT {{api}}/resultados-valuacion/{{resultadoRef.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "msft", "tipo": "call", "modelo": "binomial", "precio_subyacente": 200, "strike": 210, "precio_teorico": 7.5, "volatilidad": 0.3 }
 
 ### 4.2 INVÁLIDO (400): faltan obligatorios
 PUT {{api}}/resultados-valuacion/{{resultadoRef.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "MSFT" }
 
 ### 4.3 INVÁLIDO (400): campo numérico con texto
 PUT {{api}}/resultados-valuacion/{{resultadoRef.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "MSFT", "tipo": "CALL", "modelo": "BINOMIAL", "precio_subyacente": 200, "strike": "abc", "precio_teorico": 7.5 }
 
 ### 4.4 INVÁLIDO (400): estrategia_id que no existe
 PUT {{api}}/resultados-valuacion/{{resultadoRef.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "MSFT", "tipo": "CALL", "modelo": "BINOMIAL", "precio_subyacente": 200, "strike": 210, "precio_teorico": 7.5,
@@ -232,21 +272,26 @@ Content-Type: application/json
 
 ### 4.5 INEXISTENTE (404)
 PUT {{api}}/resultados-valuacion/11111111-1111-4111-8111-111111111111
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "MSFT", "tipo": "CALL", "modelo": "BINOMIAL", "precio_subyacente": 200, "strike": 210, "precio_teorico": 7.5 }
 
 ### 4.6 DELETE → 200 con la fila eliminada
 DELETE {{api}}/resultados-valuacion/{{resultadoRef.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 ### 4.7 DELETE otra vez → 404
 DELETE {{api}}/resultados-valuacion/{{resultadoRef.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 ### 4.8 DELETE con id mal formado → 400
 DELETE {{api}}/resultados-valuacion/abc
+Authorization: Bearer {{token}}
 
 ### 4.9 Ahora sí se puede borrar la estrategia A (ya no está referenciada) → 200
 DELETE {{api}}/estrategias/{{estrategiaA.response.body.$.data.id}}
+Authorization: Bearer {{token}}
 
 
 ### 5. /quant/valuar GUARDA TAMBIÉN EN resultados_valuacion (3.10)

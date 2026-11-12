@@ -1,0 +1,51 @@
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Solo para las pruebas: una MongoDB vacía que se borra al terminar y un secreto de mentira para firmar tokens.
+    # No hay llaves de Alpaca: ninguna prueba manda órdenes.
+    env:
+      CONNECTION_STRING: mongodb://localhost:27017/?replicaSet=rs0
+      DATABASE: pruebas_ci
+      JWT_SECRET: secreto-solo-para-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # MongoDB con réplica: las transacciones del Wheel (crear call, avanzar) la necesitan
+      - name: MongoDB para las pruebas
+        uses: supercharge/mongodb-github-action@1.11.0
+        with:
+          mongodb-version: '7.0'
+          mongodb-replica-set: rs0
+      - run: npm ci
+      - name: Compilar
+        run: npm run build
+      - name: Pruebas unitarias y de rutas (no usan MongoDB ni Alpaca)
+        run: npm run test:unit
+
+      - name: Levantar el servidor
+        run: |
+          node dist/index.js > servidor.log 2>&1 &
+          for i in $(seq 1 30); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3020/api/v1/health)" = "200" ] && exit 0
+            sleep 1
+          done
+          echo "El servidor no arrancó con MongoDB conectado"; cat servidor.log; exit 1
+      # Contratos Pact: el consumidor genera los pactos y el proveedor los verifica contra el servidor real
+      - name: Contratos Pact (PMCC, Wheel, Ratio y Gamma)
+        run: npm run test:contrato
+      # Integración: peticiones HTTP reales que guardan en la MongoDB de arriba y borran lo que crean
+      - name: Pruebas de integración (Wheel, Ratio, Gamma, Coberturas, PMCC, autenticación)
+        run: npm run test:integracion
+      - name: Log del servidor si algo falló
+        if: failure()
+        run: cat servidor.log || true
