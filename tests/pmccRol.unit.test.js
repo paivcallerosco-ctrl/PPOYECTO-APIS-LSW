@@ -57,7 +57,7 @@ const corto = (doc) => doc.piernas.find((p) => p.accion === 'VENTA');
 
 test('rolar envía la orden pero deja la PMCC igual: el rol queda PENDIENTE', async () => {
     const doc = nuevaPMCC();
-    usar(doc);ds
+    usar(doc);
     prepararBroker();
 
     const r = await rolar(ID, {});
