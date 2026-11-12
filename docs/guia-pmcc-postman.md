@@ -121,7 +121,7 @@ ancho 80, débito 84.82.
 |---|---|---|---|
 | 0 | `GET /health` | Revisa que la API esté viva | `"status": "ok"`, `mongodb: "conectado"` |
 | 1 | `GET /account` | Lee tu cuenta paper de Alpaca | `status: "ACTIVE"`, `buying_power` y `options_trading_level` |
-| 2 | `GET /estrategias/ratio-spread/cadena/AAPL?...` | Lista las calls que existen en esa fecha | Strikes y precios reales; úsalos para elegir `k_short` (y cambia la fecha para la LEAPS) |
+| 2 | `GET /cadenas-opciones/AAPL/vivo?...` | Lista las calls que existen en esa fecha | Strikes y precios reales; úsalos para elegir `k_short` (y cambia la fecha para la LEAPS) |
 | 3 | `POST /estrategias/pmcc/analizar` | Calcula la estrategia **sin guardar** | `analisis` con débito, breakeven, ganancias, griegas y `avisos` |
 | 4 | `POST /estrategias/pmcc` | Guarda la PMCC en estado `BORRADOR` | `data._id` y los dos `simbolo_occ`. Postman guarda el id solo en `pmcc_id` |
 | 5 | `POST /estrategias/pmcc/{{pmcc_id}}/ejecutar` | Manda la orden de dos patas a Alpaca **paper** | `estado: "ENVIADA"` y un `orden_id` |
