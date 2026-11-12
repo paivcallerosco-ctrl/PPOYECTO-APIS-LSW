@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import config from '../../src/config/config.js';
 import PMCC from '../../src/api/v1/models/pmcc.js';
+import { TOKEN } from './ayuda.js';
 
 const api = 'http://localhost:3020/api/v1';
 const base = `${api}/estrategias/pmcc`;
@@ -42,7 +43,8 @@ const casoReal = {
 const enviar = async (ruta, metodo = 'GET', body) => {
     const res = await fetch(`${base}${ruta}`, {
         method: metodo,
-        headers: { 'Content-Type': 'application/json' },
+        // Token de prueba (firmado con el JWT_SECRET del .env): las rutas que guardan o mandan órdenes lo piden
+        headers: { 'Content-Type': 'application/json', ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, body: await res.json() };
@@ -56,6 +58,11 @@ const mongoListo = async (t) => {
     } catch { /* servidor apagado: la prueba fallará por su cuenta */ }
     t.skip('MongoDB no está conectado (/health no responde 200)');
     return false;
+};
+// Además del MongoDB, las pruebas que guardan necesitan el token (JWT_SECRET en el .env)
+const listo = async (t) => {
+    if (!TOKEN) { t.skip('Falta JWT_SECRET en el .env: no se puede firmar el token.'); return false; }
+    return mongoListo(t);
 };
 
 // Ids de PMCC creadas por estas pruebas, para borrarlas al final (no hay DELETE en la API).
@@ -126,13 +133,14 @@ test('GET /account: responde 200 (con llaves), 502 (Alpaca no responde) o 503 (s
 
 /* ---------- Guardado y ciclo de vida (recorren modelo y MongoDB) ---------- */
 
-test('PMCC POST /: una PMCC que no pasa las reglas no se guarda (400)', async () => {
+test('PMCC POST /: una PMCC que no pasa las reglas no se guarda (400)', async (t) => {
+    if (!TOKEN) { t.skip('Falta JWT_SECRET en el .env: no se puede firmar el token.'); return; }
     const { status } = await enviar('/', 'POST', { ...casoReal, k_leaps: 370, k_short: 265 });
     assert.equal(status, 400);
 });
 
 test('PMCC POST /: guarda la PMCC en BORRADOR con los símbolos OCC de las dos piernas', async (t) => {
-    if (!(await mongoListo(t))) return;
+    if (!(await listo(t))) return;
 
     const { status, body } = await enviar('/', 'POST', casoReal);
     if (body.data?._id) idsCreados.push(body.data._id);
@@ -150,7 +158,7 @@ test('PMCC POST /: guarda la PMCC en BORRADOR con los símbolos OCC de las dos p
 });
 
 test('PMCC ciclo en BORRADOR: ejecutar con primas del modelo da 422, seguimiento 400 y rolar 409', async (t) => {
-    if (!(await mongoListo(t))) return;
+    if (!(await listo(t))) return;
 
     // Sin prima_leaps ni prima_short las primas salen del modelo (MODELO): /ejecutar las rechaza.
     const { prima_leaps, prima_short, ...sinPrimas } = casoReal;
@@ -182,7 +190,7 @@ test('PMCC /:id/seguimiento: un id que no es ObjectId responde 400', async () =>
 });
 
 test('PMCC /:id/seguimiento: un id válido que no existe responde 404', async (t) => {
-    if (!(await mongoListo(t))) return;
+    if (!(await listo(t))) return;
     const { status } = await enviar('/000000000000000000000000/seguimiento');
     assert.equal(status, 404);
 });
