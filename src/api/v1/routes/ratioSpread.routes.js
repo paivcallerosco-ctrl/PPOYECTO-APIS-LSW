@@ -47,8 +47,9 @@ router.post('/analizar', RatioSpreadController.analizar);
  */
 router.post('/sugerir', RatioSpreadController.sugerir);
 
-/**
- * @openapi
+
+  //@openapi
+  /**
  * /estrategias/ratio-spread/cadena/{ticker}:
  *   get:
  *     tags: [Ratio Spread]
@@ -65,7 +66,7 @@ router.post('/sugerir', RatioSpreadController.sugerir);
  *     responses:
  *       200: { description: Cadena obtenida }
  */
-router.get('/cadena/:ticker', RatioSpreadController.getCadena);
+//router.get('/cadena/:ticker', RatioSpreadController.getCadena);
 
 /**
  * @openapi
