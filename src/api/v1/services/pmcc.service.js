@@ -4,6 +4,7 @@ import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from '../services/referencias.service.js';
 import { getBroker } from '../services/brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';
+import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
 import {
     MS_POR_ANIO, POR_DEFECTO, DELTA_MIN_LEAPS, VENTANA_CORTO, DELTA_CORTO,
     presente, r2, r4, mid, conPrecio, diasHasta, aniosHasta, fechaEnDias, snapshotsDe, leerCalls, candidatos,
@@ -419,18 +420,29 @@ export const ejecutar = async (id) => {
     }
 
     const broker = getBroker('alpaca');
-    const respuesta = await broker.enviarOrden(ordenMleg(debito, legs));
 
-    doc.estado = 'ENVIADA';
-    doc.broker = {
-        nombre: 'ALPACA',
-        orden_id: respuesta.id,
-        estado_orden: respuesta.status,
-        enviada_en: new Date(),
-    };
-    await doc.save();
+    // Candado: si llegan dos peticiones al mismo tiempo, solo una manda la orden; la otra recibe 409.
+    // Antes las dos leían BORRADOR y las dos mandaban la orden (dos PMCC reales en Alpaca).
+    await apartar(PMCC, doc, { 'broker.orden_id': { $in: [null] } }, `/estrategias/pmcc/${doc._id}/seguimiento`);
+    try {
+        // Un solo id por PMCC: aunque se repita la petición, Alpaca no acepta una segunda orden con este id
+        const clientOrderId = `pmcc-${doc._id}-abrir`;
+        const respuesta = await enviarSinDuplicar(broker, { ...ordenMleg(debito, legs), client_order_id: clientOrderId });
 
-    return { estado: doc.estado, orden_id: respuesta.id };
+        doc.estado = 'ENVIADA';
+        doc.broker = {
+            nombre: 'ALPACA',
+            orden_id: respuesta.id,
+            estado_orden: respuesta.status,
+            enviada_en: new Date(),
+            client_order_id: clientOrderId,
+        };
+        await doc.save();
+
+        return { estado: doc.estado, orden_id: respuesta.id, client_order_id: clientOrderId };
+    } finally {
+        await liberar(PMCC, doc._id);
+    }
 };
 
 // 4. Seguimiento
@@ -585,61 +597,74 @@ export const rolar = async (id, body = {}) => {
         );
     }
 
-    // Igual que ejecutar: positivo = débito, negativo = crédito (convención de Alpaca)
-    const respuesta = await broker.enviarOrden(ordenMleg(costoRecompra - primaNuevoCorto, [
-        { symbol: pataCorta.simbolo_occ, ratio_qty: '1', side: 'buy', position_intent: 'buy_to_close' },
-        { symbol: nuevo.occ, ratio_qty: '1', side: 'sell', position_intent: 'sell_to_open' },
-    ]));
+    // Candado: dos peticiones de rolar al mismo tiempo no mandan dos órdenes (la otra recibe 409)
+    await apartar(
+        PMCC, doc, { rolls: { $not: { $elemMatch: { estado: 'PENDIENTE' } } } }, `/estrategias/pmcc/${doc._id}/seguimiento`
+    );
+    try {
+        const clientOrderId = `pmcc-${doc._id}-rolar-${(doc.rolls?.length ?? 0) + 1}`;
+        // Igual que ejecutar: positivo = débito, negativo = crédito (convención de Alpaca)
+        const respuesta = await enviarSinDuplicar(broker, {
+            ...ordenMleg(costoRecompra - primaNuevoCorto, [
+                { symbol: pataCorta.simbolo_occ, ratio_qty: '1', side: 'buy', position_intent: 'buy_to_close' },
+                { symbol: nuevo.occ, ratio_qty: '1', side: 'sell', position_intent: 'sell_to_open' },
+            ]),
+            client_order_id: clientOrderId,
+        });
 
-    // La PMCC NO cambia todavía: la orden puede quedarse sin llenar (time_in_force day) y la cuenta seguiría con
-    // el corto viejo. Se guarda el rol como PENDIENTE y se aplica cuando Alpaca confirme el llenado
-    // (GET /estrategias/pmcc/:id/seguimiento).
-    const cortoAnterior = {
-        strike: Number(pataCorta.strike),
-        fecha_vencimiento: vencCorto,
-        prima_recompra: r4(costoRecompra),
-        simbolo_occ: pataCorta.simbolo_occ,
-    };
-    const cortoNuevo = {
-        strike: nuevo.strike,
-        fecha_vencimiento: new Date(nuevo.fecha_vencimiento),
-        prima: r4(primaNuevoCorto),
-        simbolo_occ: nuevo.occ,
-        volatilidad: Number(nuevo.iv ?? doc.mercado?.volatilidad ?? POR_DEFECTO.volatilidad),
-    };
+        // La PMCC NO cambia todavía: la orden puede quedarse sin llenar (time_in_force day) y la cuenta seguiría con
+        // el corto viejo. Se guarda el rol como PENDIENTE y se aplica cuando Alpaca confirme el llenado
+        // (GET /estrategias/pmcc/:id/seguimiento).
+        const cortoAnterior = {
+            strike: Number(pataCorta.strike),
+            fecha_vencimiento: vencCorto,
+            prima_recompra: r4(costoRecompra),
+            simbolo_occ: pataCorta.simbolo_occ,
+        };
+        const cortoNuevo = {
+            strike: nuevo.strike,
+            fecha_vencimiento: new Date(nuevo.fecha_vencimiento),
+            prima: r4(primaNuevoCorto),
+            simbolo_occ: nuevo.occ,
+            volatilidad: Number(nuevo.iv ?? doc.mercado?.volatilidad ?? POR_DEFECTO.volatilidad),
+        };
 
-    if (!Array.isArray(doc.rolls)) doc.rolls = [];
+        if (!Array.isArray(doc.rolls)) doc.rolls = [];
 
-    doc.rolls.push({
-        fecha: new Date(),
-        estado: 'PENDIENTE',
-        corto_anterior: cortoAnterior,
-        corto_nuevo: cortoNuevo,
-        debito_acumulado: r4(debitoAcumulado),
-        precio_subyacente: S0,
-        orden_id: respuesta.id,
-        estado_orden: String(respuesta.status ?? '').toUpperCase(),
-    });
+        doc.rolls.push({
+            fecha: new Date(),
+            estado: 'PENDIENTE',
+            corto_anterior: cortoAnterior,
+            corto_nuevo: cortoNuevo,
+            debito_acumulado: r4(debitoAcumulado),
+            precio_subyacente: S0,
+            orden_id: respuesta.id,
+            client_order_id: clientOrderId,
+            estado_orden: String(respuesta.status ?? '').toUpperCase(),
+        });
 
-    const rol = doc.rolls[doc.rolls.length - 1];
+        const rol = doc.rolls[doc.rolls.length - 1];
 
-    // Si Alpaca ya la reporta llena en la misma respuesta, se aplica de una vez
-    if (String(respuesta.status ?? '').toLowerCase() === 'filled') aplicarRol(doc, rol);
+        // Si Alpaca ya la reporta llena en la misma respuesta, se aplica de una vez
+        if (String(respuesta.status ?? '').toLowerCase() === 'filled') aplicarRol(doc, rol);
 
-    await doc.save();
+        await doc.save();
 
-    return {
-        estado: doc.estado,
-        estado_rol: rol.estado,
-        orden_id: respuesta.id,
-        corto_anterior: cortoAnterior,
-        corto_nuevo: cortoNuevo,
-        debito_acumulado: r4(debitoAcumulado),
-        mensaje: rol.estado === 'APLICADO'
-            ? 'La orden del rol se llenó: la pierna corta ya es el corto nuevo.'
-            : 'Orden del rol enviada. La pierna corta cambia cuando la orden se llene; consulta el seguimiento.',
-        pmcc: doc,
-    };
+        return {
+            estado: doc.estado,
+            estado_rol: rol.estado,
+            orden_id: respuesta.id,
+            corto_anterior: cortoAnterior,
+            corto_nuevo: cortoNuevo,
+            debito_acumulado: r4(debitoAcumulado),
+            mensaje: rol.estado === 'APLICADO'
+                ? 'La orden del rol se llenó: la pierna corta ya es el corto nuevo.'
+                : 'Orden del rol enviada. La pierna corta cambia cuando la orden se llene; consulta el seguimiento.',
+            pmcc: doc,
+        };
+    } finally {
+        await liberar(PMCC, doc._id);
+    }
 };
 
 // 6. Listar (?ticker=&estado=&limite=&pagina=)
