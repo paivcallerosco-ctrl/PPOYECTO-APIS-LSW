@@ -4,7 +4,7 @@ import Posicion from '../models/Posicion.js';
 import { griegas } from '../quant/valuar.js';
 import { validarObjectId, validarReferencias } from './referencias.service.js';
 import { getBroker } from './brokers/index.js';
-import { construirOCC } from '../utils/occ.js';
+import { construirOCC, leerOCC } from '../utils/occ.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 const MULTIPLICADOR = 100; // 1 contrato = 100 acciones
@@ -13,15 +13,27 @@ const TASA_POR_DEFECTO = 0.05;
 const VOL_POR_DEFECTO = 0.30;
 
 // La prima ya se cobró (la orden se llenó o se registró como hecha)
-const PRIMA_COBRADA = ['ABIERTA', 'ASIGNADA', 'EXPIRADA', 'CERRADA'];
-// La opción ya terminó: su prima es ganancia realizada
-const OPCION_TERMINADA = ['ASIGNADA', 'EXPIRADA', 'CERRADA'];
+const PRIMA_COBRADA = ['ABIERTA', 'ASIGNADA', 'EXPIRADA', 'CERRADA', 'RECOMPRADA'];
+// La opción ya terminó: su prima (menos lo que costó recomprarla, si se recompró) es ganancia realizada
+const OPCION_TERMINADA = ['ASIGNADA', 'EXPIRADA', 'CERRADA', 'RECOMPRADA'];
 // Estado de la orden en Alpaca → estado de la posición
 const ESTADO_POR_ORDEN = { filled: 'ABIERTA', canceled: 'CANCELADA', expired: 'CANCELADA', rejected: 'CANCELADA' };
 
 // Paginación de los listados
 const LIMITE_POR_DEFECTO = 50;
 const LIMITE_MAX = 200;
+
+// Candado al mandar una orden: si una petición se cae a la mitad, a los 2 minutos se puede volver a intentar
+const CANDADO_MS = 2 * 60 * 1000;
+// Regla del 50%: con la mitad de la prima ya ganada conviene recomprar y liberar el capital
+const META_CIERRE = 0.5;
+// Contrato nuevo al rolar: delta ≈ 0.30, 30-45 días, spread aceptable (igual que la recomendación del Wheel)
+const ROL_DELTA = { min: 0.15, max: 0.40, objetivo: 0.30 };
+const ROL_VENTANA = { desde: 30, hasta: 45, objetivo: 35 };
+const ROL_SPREAD_MAX = 0.20;
+const MS_POR_DIA = 24 * 60 * 60 * 1000;
+// Estados de una orden de Alpaca con los que ya no se va a llenar
+const ORDEN_MUERTA = ['canceled', 'expired', 'rejected'];
 
 const r2 = (x) => Number(Number(x).toFixed(2));
 const presente = (v) => v !== undefined && v !== null && v !== '';
@@ -45,17 +57,26 @@ const numeroEnRango = (valor, nombre, { min, max, porDefecto, minIncluido = fals
 
 const esOpcion = (p) => p.tipo_operacion !== 'ACCIONES';
 const primaTotal = (p) => (Number(p.prima_cobrada) || 0) * MULTIPLICADOR * (Number(p.contratos) || 0);
+// Prima que se quedó por acción: lo cobrado menos lo que costó recomprarla (0 si no se recompró)
+const primaNeta = (p) => (Number(p.prima_cobrada) || 0) - (p.estado === 'RECOMPRADA' ? Number(p.prima_recompra) || 0 : 0);
+// Ganancia realizada de una opción terminada (USD)
+const realizadoOpcion = (p) => primaNeta(p) * MULTIPLICADOR * (Number(p.contratos) || 0);
 const putAsignadoDe = (posiciones) =>
     posiciones.find((p) => p.tipo_operacion === 'CASH_SECURED_PUT' && p.estado === 'ASIGNADA');
 
 // Costo base por acción del ciclo (CLAUDE.md): K del put asignado − Σ primas cobradas por acción (put + calls).
 // Ciclos viejos sin put asignado: precio_entrada (que entonces ya traía descontada la prima del put).
+// Las calls recompradas cuentan con su prima neta; los puts rolados (recomprados antes del put asignado) también bajan
+// el costo base con lo que dejaron.
 const costoBaseCiclo = (posiciones) => {
     const primasCalls = posiciones
         .filter((p) => p.tipo_operacion === 'COVERED_CALL' && PRIMA_COBRADA.includes(p.estado))
-        .reduce((a, p) => a + (Number(p.prima_cobrada) || 0), 0);
+        .reduce((a, p) => a + primaNeta(p), 0);
+    const putsRolados = posiciones
+        .filter((p) => p.tipo_operacion === 'CASH_SECURED_PUT' && p.estado === 'RECOMPRADA')
+        .reduce((a, p) => a + primaNeta(p), 0);
     const put = putAsignadoDe(posiciones);
-    if (put) return put.strike - (Number(put.prima_cobrada) || 0) - primasCalls;
+    if (put) return put.strike - (Number(put.prima_cobrada) || 0) - putsRolados - primasCalls;
     const acciones = posiciones.find((p) => p.tipo_operacion === 'ACCIONES');
     return acciones ? Number(acciones.precio_entrada) - primasCalls : null;
 };
@@ -268,6 +289,13 @@ export const avanzar = async (id, body = {}) => {
         if (doc.estado !== 'ABIERTA') throw boom.conflict(`La posición ya no está abierta (estado: ${doc.estado}).`);
 
         const ahora = new Date();
+        // Si había una orden de cerrar o rolar esperando, ya no aplica: la opción venció o la asignaron
+        for (const o of doc.operaciones ?? []) {
+            if (o.estado === 'PENDIENTE') {
+                o.estado = 'CANCELADA';
+                o.actualizada_en = ahora;
+            }
+        }
 
         if (accion === 'EXPIRAR') {
             doc.estado = 'EXPIRADA';
@@ -343,7 +371,9 @@ export const resumenCiclo = async (ciclo_id) => {
 
     const opciones = posiciones.filter(esOpcion);
     const primasCobradas = opciones.filter((p) => PRIMA_COBRADA.includes(p.estado)).reduce((a, p) => a + primaTotal(p), 0);
-    const primasRealizadas = opciones.filter((p) => OPCION_TERMINADA.includes(p.estado)).reduce((a, p) => a + primaTotal(p), 0);
+    const primasRealizadas = opciones.filter((p) => OPCION_TERMINADA.includes(p.estado)).reduce((a, p) => a + realizadoOpcion(p), 0);
+    const costosRecompra = opciones.filter((p) => p.estado === 'RECOMPRADA')
+        .reduce((a, p) => a + (Number(p.prima_recompra) || 0) * MULTIPLICADOR * p.contratos, 0);
 
     const acciones = posiciones.find((p) => p.tipo_operacion === 'ACCIONES');
     const callEjercida = posiciones.find((p) => p.tipo_operacion === 'COVERED_CALL' && p.estado === 'CERRADA');
@@ -362,12 +392,14 @@ export const resumenCiclo = async (ciclo_id) => {
         calculado_en: new Date().toISOString(),
         primas_totales_cobradas: r2(primasCobradas),
         primas_realizadas: r2(primasRealizadas),
+        costos_recompra: r2(costosRecompra),
         pl_acciones_realizado: r2(plAcciones),
         pl_realizado_estimado: r2(primasRealizadas + plAcciones),
         costo_base_ajustado: costoBase === null ? null : r2(costoBase),
         historial: posiciones,
-        nota: 'P/L realizado = primas de opciones ya terminadas (expiradas, asignadas o ejercidas) + '
-            + '(strike de la call − strike del put) × 100 × contratos cuando las acciones se vendieron.',
+        nota: 'P/L realizado = primas de opciones ya terminadas (expiradas, asignadas, ejercidas o recompradas, '
+            + 'estas últimas menos lo que costó recomprarlas) + (strike de la call − strike del put) × 100 × contratos '
+            + 'cuando las acciones se vendieron.',
     };
 };
 
@@ -474,6 +506,68 @@ const verificarAntesDeEnviar = async (broker, doc, cot, limite) => {
     }
 };
 
+// ---------- Envío seguro de órdenes ----------
+
+// La operación de cerrar o rolar que sigue esperando en Alpaca (null si no hay)
+const operacionPendiente = (doc) => (doc.operaciones ?? []).find((o) => o.estado === 'PENDIENTE') ?? null;
+
+// Aparta la posición ANTES de llamar a Alpaca: solo una petición a la vez puede mandar una orden.
+// Es una sola operación atómica en MongoDB ("cámbiala solo si nadie la apartó"); si otra petición ya la apartó,
+// esta recibe 409 y no manda nada. Si una petición se cayó a la mitad, el candado vence a los 2 minutos.
+const apartar = async (doc, condiciones = {}) => {
+    const ahora = new Date();
+    const apartado = await Posicion.findOneAndUpdate(
+        {
+            _id: doc._id,
+            estado: doc.estado,
+            ...condiciones,
+            $or: [
+                { 'broker.enviando': { $ne: true } },
+                { 'broker.enviando_desde': { $lt: new Date(ahora.getTime() - CANDADO_MS) } },
+            ],
+        },
+        { $set: { 'broker.enviando': true, 'broker.enviando_desde': ahora } },
+        { new: true }
+    );
+    if (!apartado) {
+        throw boom.conflict(
+            'Otra solicitud ya está mandando una orden para esta posición (o la posición cambió). '
+            + `Espera unos segundos y consulta GET /estrategias/wheel/${doc._id}/seguimiento.`
+        );
+    }
+};
+
+// Quita el candado (siempre, haya salido bien o mal el envío)
+const liberar = async (id) => {
+    try {
+        await Posicion.updateOne({ _id: id }, { $unset: { 'broker.enviando': '', 'broker.enviando_desde': '' } });
+    } catch (error) {
+        console.error(`wheel: no se pudo quitar el candado de ${id} (vence solo en 2 minutos).`, error);
+    }
+};
+
+// Manda la orden con un client_order_id fijo. Alpaca no acepta dos órdenes con el mismo id: si la primera sí llegó
+// (aunque la respuesta se haya perdido), la segunda se rechaza y aquí se recupera la primera en vez de duplicarla.
+const enviarSinDuplicar = async (broker, orden) => {
+    try {
+        return await broker.enviarOrden(orden);
+    } catch (error) {
+        if (error.isBoom && error.output.statusCode === 503) throw error; // Alpaca sin configurar
+        const motivo = String(error.message);
+        if (/client_order_id/i.test(motivo) && /unique|exist|duplicate/i.test(motivo)) {
+            return broker.consultarOrdenPorClienteId(orden.client_order_id);
+        }
+        if (motivo.toLowerCase().includes('market hours')) {
+            throw boom.badRequest('La bolsa de valores está cerrada. Las órdenes de opciones solo se pueden enviar de 9:30 AM a 4:00 PM (hora de Nueva York).');
+        }
+        // Rechazos por la cuenta (fondos, acciones, permisos) son del cliente: 422, no 502
+        if (/insufficient|buying power|uncovered|not enough|not allowed|permission/i.test(motivo)) {
+            throw boom.badData(`Alpaca rechazó la orden: ${motivo}`);
+        }
+        throw boom.badGateway(`Alpaca rechazó la orden: ${motivo}`);
+    }
+};
+
 // 6. EJECUTAR EN ALPACA (orden límite de venta de la opción)
 // body opcional: { precio_limite: número | "BID" | "MID" }
 export const ejecutar = async (id, body = {}) => {
@@ -506,67 +600,63 @@ export const ejecutar = async (id, body = {}) => {
         throw error;
     }
 
-    const broker = getBroker('alpaca');
-    const cot = await cotizacion(broker, doc, simboloOCC);
-    const { limite, origen } = resolverLimite(doc, body, cot);
-    await verificarAntesDeEnviar(broker, doc, cot, limite);
-
-    const ordenPayload = {
-        symbol: simboloOCC,
-        qty: String(doc.contratos),
-        side: 'sell',
-        type: 'limit',
-        limit_price: limite.toFixed(2),
-        time_in_force: 'day',
-    };
-
-    let respuestaAlpaca;
-    try {
-        respuestaAlpaca = await broker.enviarOrden(ordenPayload);
-    } catch (error) {
-        if (error.isBoom && error.output.statusCode === 503) throw error; // Alpaca sin configurar
-        const motivo = String(error.message);
-        if (motivo.toLowerCase().includes('market hours')) {
-            throw boom.badRequest('La bolsa de valores está cerrada. Las órdenes de opciones solo se pueden enviar de 9:30 AM a 4:00 PM (hora de Nueva York).');
-        }
-        // Rechazos por la cuenta (fondos, acciones, permisos) son del cliente: 422, no 502
-        if (/insufficient|buying power|uncovered|not enough|not allowed|permission/i.test(motivo)) {
-            throw boom.badData(`Alpaca rechazó la orden: ${motivo}`);
-        }
-        throw boom.badGateway(`Alpaca rechazó la orden: ${motivo}`);
-    }
-
-    // Antes doc.broker y doc.simbolo_occ no existían en el esquema y Mongoose los descartaba al guardar
-    doc.estado = 'ENVIADA';
-    doc.simbolo_occ = simboloOCC;
-    // La prima queda con el límite enviado; /seguimiento la cambia por el precio real de ejecución
-    doc.prima_cobrada = limite;
-    doc.primas_totales = limite * MULTIPLICADOR * doc.contratos;
-    if (doc.tipo_operacion === 'CASH_SECURED_PUT') doc.costo_base_ajustado = r2(doc.strike - limite);
-    doc.broker = {
-        nombre: 'ALPACA',
-        orden_id: respuestaAlpaca.id,
-        estado_orden: String(respuestaAlpaca.status ?? '').toUpperCase(),
-        enviada_en: new Date(),
-    };
+    // Candado: solo una petición puede seguir de aquí en adelante (la otra recibe 409 sin mandar nada)
+    await apartar(doc, { 'broker.orden_id': { $in: [null] } });
 
     try {
-        await doc.save();
-    } catch (error) {
-        // La orden YA está en Alpaca: se deja el id en la consola para poder rastrearla
-        console.error(`wheel.ejecutar: la orden ${respuestaAlpaca.id} se envió a Alpaca pero no se pudo guardar en MongoDB.`, error);
-        throw boom.internal(error);
-    }
+        const broker = getBroker('alpaca');
+        const cot = await cotizacion(broker, doc, simboloOCC);
+        const { limite, origen } = resolverLimite(doc, body, cot);
+        await verificarAntesDeEnviar(broker, doc, cot, limite);
 
-    return {
-        message: 'Orden enviada a Alpaca exitosamente.',
-        estado: doc.estado,
-        orden_id: respuestaAlpaca.id,
-        simbolo_occ: simboloOCC,
-        precio_limite: limite,
-        origen_precio: origen,
-        alpaca: respuestaAlpaca,
-    };
+        // Un solo id por posición: aunque se repita la petición, Alpaca no acepta una segunda orden con este id
+        const clientOrderId = `wheel-${doc._id}-abrir`;
+        const respuestaAlpaca = await enviarSinDuplicar(broker, {
+            symbol: simboloOCC,
+            qty: String(doc.contratos),
+            side: 'sell',
+            type: 'limit',
+            limit_price: limite.toFixed(2),
+            time_in_force: 'day',
+            client_order_id: clientOrderId,
+        });
+
+        // Antes doc.broker y doc.simbolo_occ no existían en el esquema y Mongoose los descartaba al guardar
+        doc.estado = 'ENVIADA';
+        doc.simbolo_occ = simboloOCC;
+        // La prima queda con el límite enviado; /seguimiento la cambia por el precio real de ejecución
+        doc.prima_cobrada = limite;
+        doc.primas_totales = limite * MULTIPLICADOR * doc.contratos;
+        if (doc.tipo_operacion === 'CASH_SECURED_PUT') doc.costo_base_ajustado = r2(doc.strike - limite);
+        doc.broker = {
+            nombre: 'ALPACA',
+            orden_id: respuestaAlpaca.id,
+            estado_orden: String(respuestaAlpaca.status ?? '').toUpperCase(),
+            enviada_en: new Date(),
+            client_order_id: clientOrderId,
+        };
+
+        try {
+            await doc.save();
+        } catch (error) {
+            // La orden YA está en Alpaca: se deja el id en la consola para poder rastrearla
+            console.error(`wheel.ejecutar: la orden ${respuestaAlpaca.id} se envió a Alpaca pero no se pudo guardar en MongoDB.`, error);
+            throw boom.internal(error);
+        }
+
+        return {
+            message: 'Orden enviada a Alpaca exitosamente.',
+            estado: doc.estado,
+            orden_id: respuestaAlpaca.id,
+            client_order_id: clientOrderId,
+            simbolo_occ: simboloOCC,
+            precio_limite: limite,
+            origen_precio: origen,
+            alpaca: respuestaAlpaca,
+        };
+    } finally {
+        await liberar(doc._id);
+    }
 };
 
 // 7. SEGUIMIENTO DE LA ORDEN (ENVIADA → ABIERTA cuando se llena, CANCELADA si no)
@@ -577,8 +667,11 @@ export const seguimiento = async (id) => {
     if (!doc) throw boom.notFound('Posición no encontrada.');
     if (!doc.broker?.orden_id) throw boom.badRequest('Esta posición no tiene una orden enviada al broker.');
 
-    // Ya no está pendiente: no se vuelve a consultar a Alpaca
+    // La orden de apertura ya no está pendiente: no se vuelve a consultar. Si la posición está ABIERTA y tiene una
+    // orden de cerrar o rolar esperando, se consulta ESA orden (es lo único que todavía puede cambiar).
     if (doc.estado !== 'ENVIADA') {
+        const pendiente = doc.estado === 'ABIERTA' ? operacionPendiente(doc) : null;
+        if (pendiente) return revisarOperacion(doc, pendiente);
         return {
             estado: doc.estado,
             orden: {
@@ -586,6 +679,7 @@ export const seguimiento = async (id) => {
                 estado_orden: doc.broker.estado_orden ?? null,
                 precio_ejecucion: doc.broker.precio_ejecucion ?? null,
             },
+            ...(doc.operaciones?.length ? { operaciones: doc.operaciones.map(resumenOperacion) } : {}),
             desde_cache: true,
         };
     }
@@ -671,7 +765,7 @@ export const estadoEnVivo = async (ciclo_id) => {
 
     const primasRealizadas = posiciones
         .filter((p) => esOpcion(p) && OPCION_TERMINADA.includes(p.estado))
-        .reduce((a, p) => a + primaTotal(p), 0);
+        .reduce((a, p) => a + realizadoOpcion(p), 0);
 
     let plAbierto = 0;
     const detalles = [];
@@ -694,13 +788,25 @@ export const estadoEnVivo = async (ciclo_id) => {
             const { valor, fuente } = await valorOpcionActual(broker, p, precioActual);
             const pl = (p.prima_cobrada - valor) * MULTIPLICADOR * p.contratos;
             plAbierto += pl;
+            // Regla del 50%: qué parte de la prima ya se ganó (100% = la opción ya no vale nada)
+            const capturada = p.prima_cobrada > 0 ? (p.prima_cobrada - valor) / p.prima_cobrada : null;
+            const pendiente = operacionPendiente(p);
             detalles.push({
+                _id: String(p._id),
                 tipo: p.tipo_operacion === 'CASH_SECURED_PUT' ? 'PUT VENDIDO' : 'CALL VENDIDA',
                 strike: p.strike,
                 prima_cobrada: p.prima_cobrada,
                 valor_actual: r2(valor),
                 fuente_valor: fuente,
                 ganancia_flotante: r2(pl),
+                ganancia_capturada_pct: capturada === null ? null : r2(capturada * 100),
+                operacion_pendiente: pendiente ? pendiente.tipo : null,
+                sugerencia: pendiente
+                    ? `Tiene una orden de ${pendiente.tipo} pendiente: consulta GET /estrategias/wheel/${p._id}/seguimiento.`
+                    : capturada !== null && capturada >= META_CIERRE
+                        ? `Ya ganaste ${r2(capturada * 100)}% de la prima: considera cerrarla con POST /estrategias/wheel/${p._id}/cerrar `
+                            + 'y liberar el capital para otra.'
+                        : null,
             });
         }
     }
@@ -897,7 +1003,7 @@ export const sincronizar = async () => {
         });
     }
 
-    // Lo que hay en Alpaca y ninguna posición mandada desde la API explica
+    // Lo que hay en Alpaca y ninguna posición mandada desde la API explica (o lo explica solo en parte)
     const soloEnAlpaca = [...alpaca.entries()]
         .filter(([simbolo]) => !esperado.has(simbolo))
         .map(([simbolo, a]) => ({
@@ -924,5 +1030,501 @@ export const sincronizar = async () => {
         solo_en_api: soloEnApi,
         nota: 'Solo compara: no cambia nada ni en MongoDB ni en Alpaca. Se comparan solo las posiciones que se mandaron '
             + 'a Alpaca; las que solo existen en la API (pruebas o simulaciones) van en solo_en_api. Las sugerencias las aplicas tú.',
+    };
+};
+
+// ---------- Cerrar antes del vencimiento y rolar ----------
+
+const resumenOperacion = (o) => ({
+    tipo: o.tipo,
+    estado: o.estado,
+    orden_id: o.orden_id ?? null,
+    estado_orden: o.estado_orden ?? null,
+    precio_limite: o.precio_limite ?? null,
+    precio_ejecucion: o.precio_ejecucion ?? null,
+    nuevo: o.tipo === 'ROLAR' ? o.nuevo : undefined,
+    nueva_posicion_id: o.nueva_posicion_id ?? undefined,
+});
+
+// Guarda varios documentos juntos: o se guardan todos o ninguno (al rolar: la opción vieja y la nueva)
+const guardarJuntos = async (...docs) => {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+        for (const d of docs) await d.save({ session });
+        await session.commitTransaction();
+    } catch (error) {
+        await session.abortTransaction();
+        throw error.isBoom ? error : boom.internal(error);
+    } finally {
+        session.endSession();
+    }
+};
+
+// La opción se recompró a `precio` por acción: deja de estar abierta y su ganancia es prima − precio
+const marcarRecomprada = (doc, precio, ahora = new Date()) => {
+    doc.estado = 'RECOMPRADA';
+    doc.prima_recompra = r2(precio);
+    doc.fecha_cierre = ahora;
+};
+
+// Al rolar: la opción vieja queda RECOMPRADA y se arma (sin guardar) la nueva posición ABIERTA del mismo ciclo
+const armarRol = (doc, { recompra, strike, fecha_vencimiento, simbolo_occ, prima, broker = null, ahora = new Date() }) => {
+    marcarRecomprada(doc, recompra, ahora);
+    const esPut = doc.tipo_operacion === 'CASH_SECURED_PUT';
+    return new Posicion({
+        ticker: doc.ticker,
+        tipo_operacion: doc.tipo_operacion,
+        estado: 'ABIERTA',
+        strike,
+        fecha_vencimiento,
+        prima_cobrada: r2(prima),
+        contratos: doc.contratos,
+        fecha_apertura: ahora,
+        ciclo_id: doc.ciclo_id,
+        primas_totales: r2(prima * MULTIPLICADOR * doc.contratos),
+        simbolo_occ,
+        estrategia_id: doc.estrategia_id ?? null,
+        // Put: punto de equilibrio con todo lo que ha dejado el ciclo (prima nueva + lo que quedó del put rolado)
+        costo_base_ajustado: esPut ? r2(strike - prima - primaNeta(doc)) : null,
+        ...(broker ? { broker } : {}),
+    });
+};
+
+// Aplica una operación cuya orden ya se llenó. Regresa la nueva posición (solo ROLAR) sin guardar.
+const aplicarOperacion = (doc, op, orden, ahora = new Date()) => {
+    op.estado = 'APLICADA';
+    op.aplicada_en = ahora;
+    op.actualizada_en = ahora;
+    op.estado_orden = String(orden?.status ?? 'filled').toUpperCase();
+
+    if (op.tipo === 'CERRAR') {
+        const precio = Number(orden?.filled_avg_price);
+        op.precio_ejecucion = precio > 0 ? precio : op.precio_limite;
+        marcarRecomprada(doc, op.precio_ejecucion, ahora);
+        return null;
+    }
+
+    // ROLAR: el precio de cada pata viene en orden.legs; si Alpaca no lo trae se usan los mid de cuando se mandó
+    const piernas = orden?.legs ?? [];
+    const precioPata = (simbolo) => Number(piernas.find((l) => String(l.symbol).toUpperCase() === simbolo)?.filled_avg_price);
+    const recompra = precioPata(doc.simbolo_occ) > 0 ? precioPata(doc.simbolo_occ) : op.recompra_estimada;
+    const prima = precioPata(op.nuevo.simbolo_occ) > 0 ? precioPata(op.nuevo.simbolo_occ) : op.nuevo.prima_estimada;
+    op.precio_ejecucion = Number.isFinite(Number(orden?.filled_avg_price)) ? Number(orden.filled_avg_price) : null;
+
+    const nueva = armarRol(doc, {
+        recompra,
+        strike: op.nuevo.strike,
+        fecha_vencimiento: op.nuevo.fecha_vencimiento,
+        simbolo_occ: op.nuevo.simbolo_occ,
+        prima,
+        ahora,
+        broker: {
+            nombre: 'ALPACA',
+            orden_id: op.orden_id,
+            estado_orden: 'FILLED',
+            precio_ejecucion: r2(prima),
+            enviada_en: op.enviada_en,
+            client_order_id: op.client_order_id,
+        },
+    });
+    op.nueva_posicion_id = String(nueva._id);
+    return nueva;
+};
+
+// Guarda lo que cambió al aplicar (o no) una operación y recalcula el costo base si era una call
+const guardarOperacion = async (doc, nueva) => {
+    if (nueva) await guardarJuntos(nueva, doc);
+    else await doc.save();
+    if (doc.tipo_operacion === 'COVERED_CALL' && doc.estado !== 'ABIERTA') await actualizarCostoBaseAcciones(doc.ciclo_id);
+};
+
+// Consulta en Alpaca la orden de una operación PENDIENTE: llena → se aplica; cancelada/rechazada/expirada → CANCELADA
+const revisarOperacion = async (doc, op) => {
+    const orden = await getBroker('alpaca').consultarOrden(op.orden_id);
+    const estadoAlpaca = String(orden?.status ?? '').toLowerCase();
+    const llenado = Number(orden?.filled_qty ?? 0);
+    const ahora = new Date();
+    op.estado_orden = estadoAlpaca.toUpperCase();
+    op.actualizada_en = ahora;
+
+    let nueva = null;
+    let aviso = null;
+    if (estadoAlpaca === 'filled') {
+        nueva = aplicarOperacion(doc, op, orden, ahora);
+    } else if (ORDEN_MUERTA.includes(estadoAlpaca)) {
+        op.estado = 'CANCELADA';
+        if (llenado > 0) {
+            aviso = `Alpaca llenó ${llenado} de ${doc.contratos} contrato(s) antes de cancelar la orden: `
+                + 'la API no registra llenados parciales de esta operación; revisa la posición en Alpaca con /sincronizar.';
+        }
+    }
+    await guardarOperacion(doc, nueva);
+
+    return {
+        estado: doc.estado,
+        operacion: resumenOperacion(op),
+        ...(nueva ? { nueva_posicion: nueva } : {}),
+        ...(aviso ? { aviso } : {}),
+        orden_alpaca: orden,
+    };
+};
+
+// Revisa que la opción se pueda cerrar o rolar
+const cargarParaOperar = async (id, verbo) => {
+    validarObjectId(id);
+    const doc = await Posicion.findById(id);
+    if (!doc) throw boom.notFound('Posición no encontrada.');
+    if (!esOpcion(doc)) throw boom.badRequest(`Las ACCIONES no se pueden ${verbo}: solo el put o la call vendidos.`);
+    if (doc.estado !== 'ABIERTA') throw boom.conflict(`Solo se puede ${verbo} una opción ABIERTA (estado actual: ${doc.estado}).`);
+    const pendiente = operacionPendiente(doc);
+    if (pendiente) {
+        throw boom.conflict(
+            `Ya hay una orden de ${pendiente.tipo} pendiente (${pendiente.orden_id}). `
+            + `Consulta GET /estrategias/wheel/${doc._id}/seguimiento hasta que se llene o se cancele.`
+        );
+    }
+    return doc;
+};
+
+// Precio límite de una RECOMPRA: número, "MID" (por defecto, nunca arriba del ask) o "ASK" (se llena casi seguro)
+const resolverLimiteCompra = (doc, body, cot) => {
+    const pedido = body?.precio_limite;
+    if (presente(pedido) && Number.isFinite(Number(pedido))) {
+        const n = Number(pedido);
+        if (!(n > 0)) throw boom.badRequest('precio_limite debe ser mayor a 0.');
+        return { limite: r2(n), origen: 'PRECIO_LIMITE' };
+    }
+    const modo = presente(pedido) ? String(pedido).trim().toUpperCase() : 'MID';
+    if (!['MID', 'ASK'].includes(modo)) throw boom.badRequest('precio_limite debe ser un número, "MID" o "ASK".');
+    if (!cot) {
+        throw boom.badData(
+            `Alpaca no tiene cotización de ${doc.ticker} ${doc.strike} ahora (¿mercado cerrado?): manda precio_limite con un número.`
+        );
+    }
+    const limite = modo === 'ASK' ? r2(cot.ask) : Math.min(redondearTick(cot.mid), r2(cot.ask));
+    return { limite, origen: `${modo} de Alpaca (bid ${cot.bid}, ask ${cot.ask})` };
+};
+
+const sinPendientes = { operaciones: { $not: { $elemMatch: { estado: 'PENDIENTE' } } } };
+
+// 13. CERRAR ANTES DEL VENCIMIENTO (recomprar la opción vendida: buy_to_close)
+// body opcional: { precio_limite: número | "MID" | "ASK" }. En una posición simulada (sin orden en Alpaca) se
+// registra directo con el precio_limite que mandes.
+export const cerrar = async (id, body = {}) => {
+    const doc = await cargarParaOperar(id, 'cerrar');
+
+    if (!doc.broker?.orden_id) {
+        const precio = Number(body?.precio_limite);
+        if (!presente(body?.precio_limite) || !Number.isFinite(precio) || precio < 0) {
+            throw boom.badRequest('Esta posición es simulada (no está en Alpaca): manda precio_limite con lo que pagarías por recomprarla.');
+        }
+        marcarRecomprada(doc, precio);
+        await guardarOperacion(doc, null);
+        return {
+            estado: doc.estado,
+            simulacion: true,
+            ganancia_realizada: r2(realizadoOpcion(doc)),
+            mensaje: `Recompra simulada a $${r2(precio)}: te quedas con $${r2(realizadoOpcion(doc))} de la prima.`,
+        };
+    }
+
+    const broker = getBroker('alpaca');
+    const simbolo = simboloDe(doc);
+    const cot = await cotizacion(broker, doc, simbolo);
+    const { limite, origen } = resolverLimiteCompra(doc, body, cot);
+
+    await apartar(doc, sinPendientes);
+    try {
+        const clientOrderId = `wheel-${doc._id}-cerrar-${(doc.operaciones?.length ?? 0) + 1}`;
+        const resp = await enviarSinDuplicar(broker, {
+            symbol: simbolo,
+            qty: String(doc.contratos),
+            side: 'buy',
+            type: 'limit',
+            limit_price: limite.toFixed(2),
+            time_in_force: 'day',
+            position_intent: 'buy_to_close',
+            client_order_id: clientOrderId,
+        });
+
+        doc.operaciones.push({
+            tipo: 'CERRAR',
+            orden_id: resp.id,
+            client_order_id: clientOrderId,
+            estado_orden: String(resp.status ?? '').toUpperCase(),
+            precio_limite: limite,
+            recompra_estimada: cot ? r2(cot.mid) : null,
+        });
+        const op = doc.operaciones[doc.operaciones.length - 1];
+        if (String(resp.status ?? '').toLowerCase() === 'filled') aplicarOperacion(doc, op, resp);
+        await guardarOperacion(doc, null);
+
+        const ganancia = (doc.prima_cobrada - limite) * MULTIPLICADOR * doc.contratos;
+        return {
+            estado: doc.estado,
+            operacion: resumenOperacion(op),
+            origen_precio: origen,
+            ganancia_si_se_llena: r2(ganancia),
+            mensaje: op.estado === 'APLICADA'
+                ? 'La recompra se llenó: la opción quedó RECOMPRADA.'
+                : 'Orden de recompra enviada. La posición sigue ABIERTA hasta que se llene: consulta /seguimiento.',
+        };
+    } finally {
+        await liberar(doc._id);
+    }
+};
+
+// Contratos de la cadena con precio y delta (para escoger el nuevo al rolar)
+const leerContratos = (crudo, tipo) => {
+    const salida = [];
+    for (const [occ, snap] of Object.entries(crudo?.snapshots ?? {})) {
+        let meta;
+        try { meta = leerOCC(occ); } catch { continue; }
+        if (meta.tipo !== tipo) continue;
+        const bid = Number(snap?.latestQuote?.bp);
+        const ask = Number(snap?.latestQuote?.ap);
+        if (!(bid > 0) || !(ask >= bid)) continue;
+        salida.push({
+            occ,
+            strike: meta.strike,
+            fecha_vencimiento: meta.fecha_vencimiento,
+            bid,
+            ask,
+            mid: (bid + ask) / 2,
+            delta: Number.isFinite(Number(snap?.greeks?.delta)) ? Math.abs(Number(snap.greeks.delta)) : null,
+        });
+    }
+    return salida;
+};
+
+const fechaISO = (d) => new Date(d).toISOString().slice(0, 10);
+const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_DIA;
+
+// 14. ROLAR (recomprar la opción actual y vender otra más lejana en UNA sola orden mleg)
+// Put: mismo strike o más abajo y fuera del dinero ("roll down and out"): el colateral no sube.
+// Call: strike ≥ costo base y fuera del dinero, para no vender las acciones con pérdida.
+// Por defecto escoge delta ≈ 0.30 a 30-45 días; con { strike, fecha_vencimiento } usa ese contrato.
+// Solo rola si deja crédito, salvo que mandes permitir_debito: true.
+// Simulación (sin orden en Alpaca): manda { strike, fecha_vencimiento, prima_nueva, precio_recompra }.
+export const rolar = async (id, body = {}) => {
+    const doc = await cargarParaOperar(id, 'rolar');
+    const esPut = doc.tipo_operacion === 'CASH_SECURED_PUT';
+    const tipo = esPut ? 'PUT' : 'CALL';
+    const vencActual = new Date(doc.fecha_vencimiento).getTime();
+
+    let costoBase = null;
+    if (!esPut) costoBase = costoBaseCiclo(await Posicion.find({ ciclo_id: doc.ciclo_id }));
+
+    // Reglas del contrato nuevo (las mismas en simulación y en Alpaca)
+    const validarNuevo = (c, spot) => {
+        if (!(new Date(c.fecha_vencimiento).getTime() > vencActual)) return 'debe vencer después de la opción actual';
+        if (esPut && c.strike > doc.strike) return `el put nuevo no puede tener un strike mayor que el actual (${doc.strike}): subiría el colateral`;
+        if (esPut && spot != null && !(c.strike < spot)) return 'el put nuevo debe estar fuera del dinero (strike menor que el precio)';
+        if (!esPut && costoBase != null && c.strike < costoBase) return `el strike de la call debe ser ≥ costo base (${r2(costoBase)})`;
+        if (!esPut && spot != null && !(c.strike > spot)) return 'la call nueva debe estar fuera del dinero (strike mayor que el precio)';
+        return null;
+    };
+
+    if (!doc.broker?.orden_id) {
+        const strike = Number(body?.strike);
+        const recompra = Number(body?.precio_recompra);
+        const prima = Number(body?.prima_nueva);
+        const fecha = new Date(body?.fecha_vencimiento);
+        if (!(strike > 0) || !(prima >= 0) || !(recompra >= 0) || Number.isNaN(fecha.getTime())
+            || !presente(body?.precio_recompra) || !presente(body?.prima_nueva)) {
+            throw boom.badRequest(
+                'Esta posición es simulada (no está en Alpaca): manda strike, fecha_vencimiento, prima_nueva y precio_recompra.'
+            );
+        }
+        const motivo = validarNuevo({ strike, fecha_vencimiento: fecha }, null);
+        if (motivo) throw boom.badData(`No se puede rolar: ${motivo}.`);
+        const nueva = armarRol(doc, {
+            recompra,
+            strike,
+            fecha_vencimiento: fecha,
+            simbolo_occ: construirOCC({ ticker: doc.ticker, fecha_vencimiento: fecha, tipo, strike }),
+            prima,
+        });
+        await guardarOperacion(doc, nueva);
+        return {
+            estado: doc.estado,
+            simulacion: true,
+            credito_neto: r2((prima - recompra) * MULTIPLICADOR * doc.contratos),
+            nueva_posicion: nueva,
+            mensaje: `Rol simulado: recompraste a $${r2(recompra)} y vendiste ${tipo} ${strike} a $${r2(prima)}.`,
+        };
+    }
+
+    const broker = getBroker('alpaca');
+    const spots = await broker.obtenerSpot([doc.ticker]);
+    const spot = Number(spots?.[doc.ticker]);
+    if (!(spot > 0)) throw boom.badGateway(`No se pudo obtener el precio actual de ${doc.ticker}.`);
+
+    const simboloActual = simboloDe(doc);
+    const cotActual = await cotizacion(broker, doc, simboloActual);
+    if (!cotActual) throw boom.badData(`Alpaca no tiene cotización de la opción actual (${simboloActual}) ahora (¿mercado cerrado?).`);
+
+    // Ventana: 30-45 días desde hoy, y siempre después del vencimiento actual
+    const desde = Math.max(Date.now() + ROL_VENTANA.desde * MS_POR_DIA, vencActual + MS_POR_DIA);
+    const hasta = Math.max(Date.now() + ROL_VENTANA.hasta * MS_POR_DIA, desde + 15 * MS_POR_DIA);
+    const crudo = await broker.obtenerCadena(doc.ticker, {
+        vencimiento_desde: fechaISO(desde),
+        vencimiento_hasta: fechaISO(hasta),
+        tipo,
+    });
+    const contratos = leerContratos(crudo, tipo).filter((c) => !validarNuevo(c, spot));
+
+    let elegido;
+    if (presente(body?.strike) || presente(body?.fecha_vencimiento)) {
+        const fechaPedida = presente(body?.fecha_vencimiento) ? fechaISO(body.fecha_vencimiento) : null;
+        elegido = contratos.find((c) => c.strike === Number(body.strike) && (!fechaPedida || c.fecha_vencimiento === fechaPedida));
+        if (!elegido) {
+            throw boom.badData(
+                `No hay un ${tipo} ${body.strike} ${fechaPedida ?? ''} con precio que cumpla las reglas del rol `
+                + `(vence después del actual${esPut ? ', strike ≤ actual y fuera del dinero' : ', strike ≥ costo base y fuera del dinero'}).`
+            );
+        }
+    } else {
+        [elegido] = contratos
+            .filter((c) => c.delta != null && c.delta >= ROL_DELTA.min && c.delta <= ROL_DELTA.max)
+            .filter((c) => (c.ask - c.bid) / c.mid <= ROL_SPREAD_MAX)
+            .sort((a, b) => (Math.abs(a.delta - ROL_DELTA.objetivo) - Math.abs(b.delta - ROL_DELTA.objetivo))
+                || (Math.abs(diasHasta(a.fecha_vencimiento) - ROL_VENTANA.objetivo) - Math.abs(diasHasta(b.fecha_vencimiento) - ROL_VENTANA.objetivo)));
+        if (!elegido) {
+            throw boom.badData(
+                `No hay un ${tipo} con delta ${ROL_DELTA.min}-${ROL_DELTA.max}, spread aceptable y que cumpla las reglas del rol `
+                + 'en la cadena de Alpaca. Manda strike y fecha_vencimiento para escoger uno a mano.'
+            );
+        }
+    }
+
+    const credito = elegido.mid - cotActual.mid; // por acción; positivo = te pagan por rolar
+    if (!(credito > 0) && body?.permitir_debito !== true) {
+        throw boom.badData(
+            `Rolar a ${tipo} ${elegido.strike} (${elegido.fecha_vencimiento}) costaría $${r2(-credito)} por acción (débito). `
+            + 'Normalmente solo se rola si deja crédito; manda "permitir_debito": true si de todos modos quieres hacerlo.'
+        );
+    }
+    // Alpaca mleg: limit_price positivo = débito, negativo = crédito
+    const limite = r2(cotActual.mid - elegido.mid);
+
+    await apartar(doc, sinPendientes);
+    try {
+        const clientOrderId = `wheel-${doc._id}-rolar-${(doc.operaciones?.length ?? 0) + 1}`;
+        const resp = await enviarSinDuplicar(broker, {
+            order_class: 'mleg',
+            qty: String(doc.contratos),
+            type: 'limit',
+            limit_price: limite.toFixed(2),
+            time_in_force: 'day',
+            client_order_id: clientOrderId,
+            legs: [
+                { symbol: simboloActual, ratio_qty: '1', side: 'buy', position_intent: 'buy_to_close' },
+                { symbol: elegido.occ, ratio_qty: '1', side: 'sell', position_intent: 'sell_to_open' },
+            ],
+        });
+
+        doc.operaciones.push({
+            tipo: 'ROLAR',
+            orden_id: resp.id,
+            client_order_id: clientOrderId,
+            estado_orden: String(resp.status ?? '').toUpperCase(),
+            precio_limite: limite,
+            recompra_estimada: r2(cotActual.mid),
+            nuevo: {
+                strike: elegido.strike,
+                fecha_vencimiento: new Date(elegido.fecha_vencimiento),
+                simbolo_occ: elegido.occ,
+                prima_estimada: r2(elegido.mid),
+            },
+        });
+        const op = doc.operaciones[doc.operaciones.length - 1];
+        const nueva = String(resp.status ?? '').toLowerCase() === 'filled' ? aplicarOperacion(doc, op, resp) : null;
+        await guardarOperacion(doc, nueva);
+
+        return {
+            estado: doc.estado,
+            operacion: resumenOperacion(op),
+            credito_estimado: r2(credito * MULTIPLICADOR * doc.contratos),
+            ...(nueva ? { nueva_posicion: nueva } : {}),
+            mensaje: op.estado === 'APLICADA'
+                ? `Rol llenado: la opción vieja quedó RECOMPRADA y se abrió ${tipo} ${elegido.strike} (${elegido.fecha_vencimiento}).`
+                : `Orden del rol enviada (${tipo} ${elegido.strike}, ${elegido.fecha_vencimiento}). La posición no cambia hasta `
+                    + 'que se llene: consulta /seguimiento.',
+        };
+    } finally {
+        await liberar(doc._id);
+    }
+};
+
+// 15. DETECTAR ASIGNACIONES Y EXPIRACIONES en las actividades de Alpaca (OPASN = asignación, OPEXP = expiración)
+// aplicar = false → solo dice qué encontró (no cambia nada). aplicar = true → corre /avanzar en cada una.
+export const detectarEventos = async ({ aplicar = false } = {}) => {
+    const abiertas = await Posicion.find({
+        estado: 'ABIERTA',
+        tipo_operacion: { $in: TIPOS_OPCION },
+        'broker.orden_id': { $exists: true, $ne: null },
+    });
+    const base = { aplicado: aplicar, calculado_en: new Date().toISOString() };
+    if (abiertas.length === 0) return { ...base, eventos: [], sin_evento: [], nota: 'No hay opciones abiertas que se hayan mandado a Alpaca.' };
+
+    const desde = new Date(Math.min(...abiertas.map((p) => new Date(p.fecha_apertura ?? p.createdAt ?? Date.now()).getTime())));
+    const actividades = await getBroker('alpaca').obtenerActividades({ tipos: ['OPASN', 'OPEXP'], desde });
+
+    // La más reciente por símbolo (vienen de la más nueva a la más vieja)
+    const porSimbolo = new Map();
+    for (const a of actividades ?? []) {
+        const simbolo = String(a.symbol ?? '').toUpperCase();
+        if (simbolo && !porSimbolo.has(simbolo)) porSimbolo.set(simbolo, a);
+    }
+
+    const eventos = [];
+    const sinEvento = [];
+    for (const p of abiertas) {
+        let simbolo;
+        try { simbolo = simboloDe(p); } catch { continue; }
+        const a = porSimbolo.get(simbolo);
+        const vencida = new Date(p.fecha_vencimiento).getTime() <= Date.now();
+        if (!a) {
+            sinEvento.push({
+                _id: String(p._id),
+                simbolo,
+                fecha_vencimiento: fechaISO(p.fecha_vencimiento),
+                nota: vencida
+                    ? 'Ya venció y Alpaca todavía no reporta asignación ni expiración (suele aparecer la mañana siguiente).'
+                    : 'Sin eventos: sigue abierta.',
+            });
+            continue;
+        }
+        const accion = a.activity_type === 'OPEXP' ? 'EXPIRAR' : (p.tipo_operacion === 'CASH_SECURED_PUT' ? 'ASIGNAR' : 'EJERCER');
+        const evento = {
+            _id: String(p._id),
+            ciclo_id: p.ciclo_id,
+            simbolo,
+            evento: a.activity_type === 'OPEXP' ? 'EXPIRACION' : 'ASIGNACION',
+            fecha: a.date ?? null,
+            accion,
+        };
+        if (aplicar) {
+            try {
+                const r = await avanzar(String(p._id), { accion });
+                evento.aplicado = true;
+                evento.mensaje = r.mensaje;
+            } catch (error) {
+                evento.aplicado = false;
+                evento.error = error.output?.payload?.message ?? error.message;
+            }
+        }
+        eventos.push(evento);
+    }
+
+    return {
+        ...base,
+        eventos,
+        sin_evento: sinEvento,
+        nota: aplicar
+            ? 'Se aplicó /avanzar a cada evento encontrado (ver "aplicado" en cada uno).'
+            : 'Vista previa: no se cambió nada. Para aplicarlo usa POST /estrategias/wheel/detectar.',
     };
 };

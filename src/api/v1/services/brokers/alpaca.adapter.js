@@ -85,6 +85,31 @@ export const enviarOrden = async (orden) => {
     });
 };
 
+// Una orden por el client_order_id que le pusimos al enviarla. Sirve para recuperar una orden que Alpaca SÍ
+// recibió aunque la respuesta se perdió (corte de red o timeout): así no se manda una segunda vez.
+export const consultarOrdenPorClienteId = async (clientOrderId) => {
+    llaves();
+    const params = new URLSearchParams({ client_order_id: String(clientOrderId) });
+    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders:by_client_order_id?${params}`);
+};
+
+// Actividades de la cuenta que no son operaciones: asignaciones (OPASN) y expiraciones (OPEXP) de opciones, etc.
+// desde: fecha (Date o 'YYYY-MM-DD'). Devuelve [{ id, activity_type, date, symbol, qty, ... }].
+export const obtenerActividades = async ({ tipos = ['OPASN', 'OPEXP'], desde = null, porPagina = 100, maxPaginas = 10 } = {}) => {
+    llaves();
+    const params = new URLSearchParams({ activity_types: tipos.join(','), direction: 'desc', page_size: String(porPagina) });
+    if (desde) params.set('after', new Date(desde).toISOString());
+    const salida = [];
+    for (let pagina = 0; pagina < maxPaginas; pagina++) {
+        const data = await fetchJson(`${config.ALPACA_TRADING_URL}/v2/account/activities?${params}`);
+        const lote = Array.isArray(data) ? data : [];
+        salida.push(...lote);
+        if (lote.length < porPagina) break;
+        params.set('page_token', lote[lote.length - 1].id);
+    }
+    return salida;
+};
+
 export const cancelarOrden = async (id) => {
     llaves();
     const url = `${config.ALPACA_TRADING_URL}/v2/orders/${encodeURIComponent(id)}`;

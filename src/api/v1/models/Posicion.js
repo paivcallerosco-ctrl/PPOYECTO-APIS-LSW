@@ -2,18 +2,44 @@ import mongoose from 'mongoose';
 
 function esOpcion() { return this.tipo_operacion !== 'ACCIONES'; }
 function esAcciones() { return this.tipo_operacion === 'ACCIONES'; }
+function recomprada() { return this.estado === 'RECOMPRADA'; }
 // En BORRADOR la prima puede faltar: /ejecutar la toma de la cadena (bid o mid) si no la mandaron
 function opcionConPrima() { return this.tipo_operacion !== 'ACCIONES' && this.estado !== 'BORRADOR'; }
+
+const operacionSchema = new mongoose.Schema({
+    tipo             : { type: String, enum: ['CERRAR', 'ROLAR'], required: true },
+    estado           : { type: String, enum: ['PENDIENTE', 'APLICADA', 'CANCELADA'], default: 'PENDIENTE' },
+    orden_id         : String,
+    client_order_id  : String,
+    estado_orden     : String,
+    precio_limite    : Number,          // por acción: recompra (CERRAR) o neto del rol (ROLAR; negativo = crédito)
+    recompra_estimada: Number,          // mid de la opción actual al mandar la orden
+    precio_ejecucion : Number,
+    nuevo            : {                // solo ROLAR: el contrato que se vende
+        strike           : Number,
+        fecha_vencimiento: Date,
+        simbolo_occ      : String,
+        prima_estimada   : Number,
+    },
+    nueva_posicion_id: String,          // solo ROLAR: la posición que se crea al llenarse
+    enviada_en       : { type: Date, default: Date.now },
+    actualizada_en   : Date,
+    aplicada_en      : Date,
+}, { _id: false });
 
 const posicionSchema = new mongoose.Schema(
     {
         ticker        : { type: String, required: true, uppercase: true, trim: true },
         tipo_operacion: { type: String, enum: ['CASH_SECURED_PUT', 'COVERED_CALL', 'ACCIONES'], required: true },
-        estado        : { type: String, enum: ['BORRADOR', 'ENVIADA', 'ABIERTA', 'CERRADA', 'ASIGNADA', 'EXPIRADA', 'CANCELADA'], default: 'BORRADOR' },
+        // RECOMPRADA = la opción se recompró antes de vencer (cierre anticipado o rol): la ganancia es prima − recompra.
+        // CERRADA en una call significa EJERCIDA (las acciones se vendieron); por eso la recompra es otro estado.
+        estado        : { type: String, enum: ['BORRADOR', 'ENVIADA', 'ABIERTA', 'CERRADA', 'ASIGNADA', 'EXPIRADA', 'CANCELADA', 'RECOMPRADA'], default: 'BORRADOR' },
 
         strike           : { type: Number, min: 0, required: [esOpcion, 'strike es obligatorio para opciones.'] },
         fecha_vencimiento: { type: Date, required: [esOpcion, 'fecha_vencimiento es obligatoria para opciones.'] },
         prima_cobrada    : { type: Number, min: 0, required: [opcionConPrima, 'prima_cobrada es obligatoria para opciones que no están en BORRADOR.'] },
+        // Precio por acción pagado al recomprar la opción (solo en RECOMPRADA)
+        prima_recompra   : { type: Number, min: 0, required: [recomprada, 'prima_recompra es obligatoria en una posición RECOMPRADA.'] },
 
         contratos     : { type: Number, required: true, min: 1 },
         precio_entrada: { type: Number, min: 0, required: [esAcciones, 'precio_entrada es obligatorio para ACCIONES.'] },
@@ -42,7 +68,16 @@ const posicionSchema = new mongoose.Schema(
             precio_ejecucion: { type: Number },
             enviada_en      : { type: Date },
             actualizada_en  : { type: Date },
+            client_order_id : { type: String },
+            // Candado mientras se manda una orden: evita que dos peticiones al mismo tiempo manden dos órdenes
+            enviando        : { type: Boolean },
+            enviando_desde  : { type: Date },
         },
+
+        // Operaciones sobre una opción ya ABIERTA: cerrar antes del vencimiento (recompra) o rolar.
+        // PENDIENTE = la orden está en Alpaca y la posición no cambia todavía; APLICADA = se llenó y ya se aplicó;
+        // CANCELADA = Alpaca la canceló, rechazó o expiró y la posición se quedó como estaba.
+        operaciones: { type: [operacionSchema], default: [] },
     },
     { timestamps: true, versionKey: false }
 );
