@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { PERFILES, hoyMercado } from '../lib/mockData';
 import { USAR_API } from '../services/screenerApi';
 
-export type Vista = 'screener' | 'posiciones' | 'ordenes';
+export type Vista = 'screener' | 'posiciones' | 'ordenes' | 'clase';
 
 interface Props { vista: Vista; onTicker: (t: string) => void }
 
@@ -17,7 +17,7 @@ const mercadoAbierto = () => {
   return !['Sat', 'Sun'].includes(p.weekday) && m >= 570 && m < 960;
 };
 
-const SECCIONES: [Vista, string][] = [['screener', 'Screener'], ['posiciones', 'Posiciones'], ['ordenes', 'Órdenes']];
+const SECCIONES: [Vista, string][] = [['screener', 'Screener'], ['posiciones', 'Posiciones'], ['ordenes', 'Órdenes'], ['clase', 'Usuarios']];
 
 export default function TopBar({ vista, onTicker }: Props) {
   const [q, setQ] = useState('');

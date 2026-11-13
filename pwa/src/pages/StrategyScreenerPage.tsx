@@ -1,6 +1,7 @@
-// FIC: Página única del screener de estrategias (3 modos). Orden visual: empresa → GRÁFICA ARRIBA → cores |
+//Página única del screener de estrategias (3 modos). Orden visual: empresa → GRÁFICA ARRIBA → cores |
 // recomendadas + desglose | panel operativo → noticias e institucionales.
-// FIC: Single strategy-screener page (3 modes) with the chart on top.
+//  Single strategy-screener page (3 modes) with the chart on top.
+import { Usuarios } from '../components/Usuarios';
 import { useEffect, useMemo, useState } from 'react';
 import type { CoreConfig, Evaluacion, Modo, PlanInput, StrategyId } from '../types/screener';
 import TopBar, { type Vista } from '../components/TopBar';
@@ -38,7 +39,7 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
 // Navegación por hash (#/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html)
 const vistaDeHash = (): Vista => {
   const h = window.location.hash.replace(/^#\/?/, '');
-  return h === 'posiciones' || h === 'ordenes' ? h : 'screener';
+  return h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'screener';
 };
 
 export default function StrategyScreenerPage() {
@@ -105,6 +106,7 @@ export default function StrategyScreenerPage() {
       <TopBar vista={vista} onTicker={cambiarTicker} />
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
+         {vista === 'clase' && <main className="page"><Usuarios /></main>}
       {vista === 'screener' && <main className="page">
         <QuoteHeader a={a} />
 
