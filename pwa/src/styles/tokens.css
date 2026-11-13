@@ -1,0 +1,30 @@
+/* FIC: Variables de diseño (tema oscuro). Todo el CSS usa estas variables; nada de Tailwind ni MUI.
+   FIC: Design tokens (dark theme); all styles reference these variables. */
+:root {
+  --bg: #0b0e13;
+  --panel: #11151c;
+  --panel-2: #161b24;
+  --panel-3: #1b212c;
+  --line: #242b37;
+  --line-soft: #1a202a;
+  --text: #d3d9e2;
+  --text-strong: #f2f5f9;
+  --muted: #8b95a6;
+  --dim: #5d6677;
+  --accent: #4c9be8;
+  --accent-soft: rgba(76, 155, 232, 0.14);
+  --up: #22b573;
+  --up-soft: rgba(34, 181, 115, 0.14);
+  --down: #ef5350;
+  --down-soft: rgba(239, 83, 80, 0.14);
+  --amber: #e3a03b;
+  --amber-soft: rgba(227, 160, 59, 0.14);
+  --cyan: #3fb6c9;
+  --news: #d9b44a;
+  --sma20: #e3a03b;
+  --sma50: #b48ead;
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --radius: 3px;
+  color-scheme: dark;
+}

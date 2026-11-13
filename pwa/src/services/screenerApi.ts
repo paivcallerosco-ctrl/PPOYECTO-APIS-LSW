@@ -1,0 +1,175 @@
+// FIC: Servicios HTTP hacia el backend del equipo (Express, puerto 3020). Solo fetch nativo, AbortSignal opcional,
+// 2 reintentos en 5xx/429 (backoff 1 s / 2 s). Las rutas que guardan o mandan órdenes llevan el token de POST /auth.
+// FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
+import type { StrategyId } from '../types/screener';
+
+// En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
+export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1';
+// La sección "Recomendaciones reales" siempre usa la API; VITE_USAR_API=false la apaga (solo demo).
+export const USAR_API = import.meta.env.VITE_USAR_API !== 'false';
+
+interface Respuesta<T> {
+  message: string;
+  data: T;
+  success: boolean;
+}
+
+export class ErrorApi extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+// ---- Sesión (token JWT de POST /auth) ----
+const CLAVE_SESION = 'balines.sesion';
+
+export interface Sesion {
+  token: string;
+  expira_en: string;
+  usuario: { id: string; nombre: string; email: string };
+}
+
+export const leerSesion = (): Sesion | null => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(CLAVE_SESION) ?? 'null') as Sesion | null;
+    if (!s || new Date(s.expira_en).getTime() <= Date.now()) return null;
+    return s;
+  } catch {
+    return null;
+  }
+};
+
+const guardarSesion = (s: Sesion | null) => {
+  try {
+    if (s) sessionStorage.setItem(CLAVE_SESION, JSON.stringify(s));
+    else sessionStorage.removeItem(CLAVE_SESION);
+  } catch { /* sin almacenamiento: la sesión dura lo que la pestaña */ }
+  window.dispatchEvent(new Event(EVENTO_SESION));
+};
+
+/** Avisa a todos los componentes cuando se inicia o cierra sesión. */
+export const EVENTO_SESION = 'balines:sesion';
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}, intentos = 2): Promise<T> => {
+  const sesion = leerSesion();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...((init.headers as Record<string, string>) ?? {}) };
+  if (sesion && !headers.Authorization) headers.Authorization = `Bearer ${sesion.token}`;
+
+  for (let k = 0; ; k++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API_URL}${ruta}`, { ...init, headers });
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') throw error;
+      throw new ErrorApi('No hay conexión con la API. ¿Está corriendo "npm run dev" en la carpeta del backend?', 0);
+    }
+    if ((res.status >= 500 || res.status === 429) && k < intentos) {
+      await esperar(1000 * (k + 1));
+      continue;
+    }
+    let cuerpo: Respuesta<T> | null = null;
+    try {
+      cuerpo = (await res.json()) as Respuesta<T>;
+    } catch { /* respuesta sin JSON */ }
+    if (res.status === 401) guardarSesion(null);
+    if (!res.ok || !cuerpo || cuerpo.success === false) throw new ErrorApi(cuerpo?.message || `HTTP ${res.status}`, res.status);
+    return cuerpo.data;
+  }
+};
+
+export const iniciarSesion = async (email: string, password: string): Promise<Sesion> => {
+  const s = await fetchConReintento<Sesion>('/auth', { method: 'POST', body: JSON.stringify({ email, password }) }, 0);
+  guardarSesion(s);
+  return s;
+};
+
+export const cerrarSesion = () => guardarSesion(null);
+
+// ---- Lecturas (libres, no piden token) ----
+
+export const getSalud = (signal?: AbortSignal) =>
+  fetchConReintento<{ status: string; servicios: Record<string, string> }>('/health', { signal }, 0);
+
+/** GET /recomendaciones: modos LIBRE (sin params), ESTRATEGIA (?estrategia=) y EMPRESA (?ticker=). */
+export const getRecomendaciones = (params: { estrategia?: StrategyId; ticker?: string; refrescar?: boolean }, signal?: AbortSignal) => {
+  const q = new URLSearchParams();
+  if (params.estrategia) q.set('estrategia', params.estrategia);
+  if (params.ticker) q.set('ticker', params.ticker);
+  if (params.refrescar) q.set('refrescar', 'true');
+  return fetchConReintento<RespuestaRecomendaciones>(`/recomendaciones${q.toString() ? `?${q}` : ''}`, { signal });
+};
+
+// ---- Escrituras (piden token) ----
+
+export const RUTA: Record<StrategyId, string> = {
+  pmcc: '/estrategias/pmcc',
+  wheel: '/estrategias/wheel',
+  ratio_backspread: '/estrategias/ratio-spread',
+  gamma_scalping: '/estrategias/gamma-scalping',
+};
+
+/** Gamma Scalping no tiene /:id/ejecutar (se maneja con /:id/ajustar), las otras tres sí. */
+export const puedeEjecutar = (e: StrategyId) => e !== 'gamma_scalping';
+
+const idDe = (doc: Record<string, unknown>): string | null => {
+  const id = doc._id ?? doc.id ?? (doc.posicion as Record<string, unknown> | undefined)?._id ?? (doc.posicion as Record<string, unknown> | undefined)?.id;
+  return id == null ? null : String(id);
+};
+
+/** Paso 1 de "Iniciar operación": guarda la posición (queda en BORRADOR) con el body_para_guardar de /recomendaciones. */
+export const guardarPosicion = async (estrategia: StrategyId, body: unknown) => {
+  const doc = await fetchConReintento<Record<string, unknown>>(RUTA[estrategia], { method: 'POST', body: JSON.stringify(body) }, 0);
+  return { id: idDe(doc), doc };
+};
+
+/** Paso 2: manda la orden a Alpaca paper. Solo después de que la persona lo confirma. */
+export const ejecutarPosicion = (estrategia: StrategyId, id: string) =>
+  fetchConReintento<Record<string, unknown>>(`${RUTA[estrategia]}/${encodeURIComponent(id)}/ejecutar`, { method: 'POST' }, 0);
+
+export const eliminarPosicion = (estrategia: StrategyId, id: string) =>
+  fetchConReintento<unknown>(`${RUTA[estrategia]}/${encodeURIComponent(id)}`, { method: 'DELETE' }, 0);
+
+// ---- Forma de las respuestas de /recomendaciones (solo los campos que usa la pantalla) ----
+
+export interface EmpresaRecomendada {
+  ticker: string;
+  puntaje?: number;
+  precio?: number;
+  spot?: number;
+  motivo?: string;
+  variante?: string;
+  contrato?: Record<string, any>;
+  monte_carlo?: { probabilidad_ganancia?: number; descripcion?: string };
+  backtest?: { pl_total?: number; descripcion?: string };
+  body_para_guardar?: Record<string, any>;
+  [k: string]: any;
+}
+
+export interface ResultadoEstrategia {
+  criterio?: string;
+  empresas: EmpresaRecomendada[];
+  descartadas?: { ticker: string; motivo?: string; razon?: string }[];
+  error?: string;
+}
+
+export interface EfectoApi { accion: string; factor: number; motivo: string }
+
+export interface RespuestaRecomendaciones {
+  modo: 'LIBRE' | 'ESTRATEGIA' | 'EMPRESA';
+  ticker?: string;
+  actualizado_en: string;
+  mercado_abierto: boolean;
+  precio?: number;
+  poder_compra?: number | null;
+  fuente_datos?: Record<string, string>;
+  tecnico?: { sesgo: string; puntaje: number; evidencia: string[] } | null;
+  noticias?: { nivel: string; tono: string; eventos: string[]; titulares: { titular: string; fecha: string; fuente: string; url: string; tono: string }[] } | null;
+  estrategias_aptas?: { estrategia: StrategyId; detalle: EmpresaRecomendada[]; noticias: EfectoApi | null; tecnico: EfectoApi | null }[];
+  estrategias_no_aptas?: { estrategia: StrategyId; motivos: string[]; noticias: EfectoApi | null; tecnico: EfectoApi | null }[];
+  pmcc?: ResultadoEstrategia;
+  wheel?: ResultadoEstrategia;
+  ratio_backspread?: ResultadoEstrategia;
+  gamma_scalping?: ResultadoEstrategia;
+}

@@ -15,7 +15,9 @@
     "pact:consumer": "node --require ./tests/setup.cjs --test tests/contrato/pmcc.consumer.pact.test.js tests/contrato/wheel.consumer.pact.test.js tests/contrato/estrategias.consumer.pact.test.js",
     "pact:provider": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/contrato/pmcc.provider.pact.test.js tests/contrato/wheel.provider.pact.test.js tests/contrato/estrategias.provider.pact.test.js",
     "test:contrato": "npm run pact:consumer && npm run pact:provider",
-    "limpiar:wheel": "babel-node --config-file ./src/.babelrc scripts/limpiar-pruebas-wheel.js"
+    "limpiar:wheel": "babel-node --config-file ./src/.babelrc scripts/limpiar-pruebas-wheel.js",
+    "pwa:instalar": "npm --prefix pwa install",
+    "pwa": "npm --prefix pwa run dev"
   },
   "keywords": [],
   "author": "",
@@ -43,5 +45,11 @@
     "@babel/preset-env": "^7.29.7",
     "@pact-foundation/pact": "^17.1.4",
     "nodemon": "3.1.11"
+  },
+  "nodemonConfig": {
+    "ignore": [
+      "pwa/*",
+      "Claude outputs/*"
+    ]
   }
 }
