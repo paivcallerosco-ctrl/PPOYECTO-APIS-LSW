@@ -1,0 +1,35 @@
+@api = http://localhost:3020/api/v1
+# Token de POST /auth (ver auth.http)
+@token = PEGA_AQUI_TU_TOKEN
+
+##############################################################################
+# INTERACTIVE BROKERS (x-broker: ibkr), cuenta PAPER
+# Antes: Client Portal Gateway corriendo, sesión iniciada en https://localhost:5000 e IBKR_ACCOUNT_ID=DU... en el .env
+##############################################################################
+
+### 1. Cuenta. 200 con broker "ibkr" y poder_compra. 503 si falta IBKR_ACCOUNT_ID o no iniciaste sesión en el gateway
+GET {{api}}/account
+x-broker: ibkr
+
+### 2. Cadena de puts de AAPL de un vencimiento (cambia la fecha por un viernes que exista)
+GET {{api}}/cadenas-opciones/AAPL/vivo?vencimiento=2026-12-18&tipo=put
+x-broker: ibkr
+
+### 3. Ejecutar una posición del Wheel en IBKR (pon el id de un BORRADOR). Solo con la bolsa abierta
+POST {{api}}/estrategias/wheel/ID_DE_LA_POSICION/ejecutar
+Content-Type: application/json
+Authorization: Bearer {{token}}
+x-broker: ibkr
+
+{ "precio_limite": "MID" }
+
+### 4. Seguimiento: ya NO necesita la cabecera (la posición guardó broker.nombre = IBKR). Con x-broker: alpaca → 409
+GET {{api}}/estrategias/wheel/ID_DE_LA_POSICION/seguimiento
+
+### 5. Órdenes de la sesión del gateway
+GET {{api}}/orders?status=all
+x-broker: ibkr
+
+### 6. Cabecera inválida → 400
+GET {{api}}/account
+x-broker: robinhood

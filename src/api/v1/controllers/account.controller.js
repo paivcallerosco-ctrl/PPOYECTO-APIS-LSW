@@ -1,10 +1,10 @@
 import { OK } from '../../../middlewares/resp.handler.js';
-import { getBroker } from '../services/brokers/index.js';
+import { getBroker, nombreBroker } from '../services/brokers/index.js';
 
 export const getCuenta = async (req, res, next) => {
     try {
-        const brokerNombre = req.query.broker || 'alpaca';
-        const broker = getBroker(brokerNombre);
+        const broker = getBroker(req.query.broker || 'alpaca');
+        const brokerNombre = nombreBroker(req.query.broker || 'alpaca'); // la cabecera x-broker gana
         const c = await broker.obtenerCuenta();
         res.status(200).json(OK('Cuenta del broker obtenida.', {
             broker: brokerNombre,

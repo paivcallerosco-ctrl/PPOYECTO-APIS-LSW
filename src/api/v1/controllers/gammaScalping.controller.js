@@ -28,3 +28,18 @@ export const seguimiento = async (req, res, next) => {
         res.status(200).json(OK('Seguimiento de la posición de Gamma Scalping.', resultado));
     } catch (error) { next(error); }
 };
+
+export const listar = async (req, res, next) => {
+    try { res.status(200).json(OK('Posiciones de Gamma Scalping.', await GammaService.listar(req.query))); }
+    catch (error) { next(error); }
+};
+
+export const obtener = async (req, res, next) => {
+    try { res.status(200).json(OK('Posición de Gamma Scalping.', await GammaService.obtener(req.params.id))); }
+    catch (error) { next(error); }
+};
+
+export const eliminar = async (req, res, next) => {
+    try { res.status(200).json(OK('Posición de Gamma Scalping eliminada.', await GammaService.eliminar(req.params.id, req.query))); }
+    catch (error) { next(error); }
+};

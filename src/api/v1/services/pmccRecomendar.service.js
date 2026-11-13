@@ -1,42 +1,88 @@
 // Recomendación PMCC para GET /recomendaciones: las 5 mejores empresas para un PMCC, cada una con su
 // LEAPS y su call corto ya escogidos, sin que el usuario mande nada.
-// Funciona en dos etapas para gastar pocas llamadas a Alpaca:
-//   1. Con las barras diarias (ya descargadas en lote) se ordenan todas las acciones por tendencia y liquidez.
-//   2. Solo a las FINALISTAS se les pide la cadena de opciones y se corre el optimizador de PMCC.
+// Funciona en tres etapas para gastar pocas llamadas a Alpaca:
+//   1. Con las barras diarias de 3 meses (ya descargadas en lote) se ordenan todas las acciones por tendencia y liquidez.
+//   2. A las mejores de la etapa 1 se les piden 2 años de precios (el plazo del LEAPS) y se descartan las que
+//      no son viables: las que bajaron en esos 2 años o tuvieron una caída de más de 50%.
+//   3. Solo a las FINALISTAS viables se les pide la cadena de opciones y se corre el optimizador de PMCC.
 // Los pesos son una propuesta del equipo; se cambian aquí.
+import { getBroker } from './brokers/index.js';
+import { volatilidadRealizada } from '../quant/volatilidad.js';
 import { optimizar } from './pmccOptimizar.service.js';
+import { r2, r4 } from '../utils/pmcc.utils.js';
 
 const TOP = 5;
 const FINALISTAS = 8;
 const CONCURRENCIA = 4;     // optimizaciones a la vez (cada una pide 2 cadenas a Alpaca)
 const MIN_BARRAS = 50;      // para el promedio de 50 días
 
+// Historial de 2 años (etapa 2)
+const REVISAR_2A = 16;           // cuántas de la etapa 1 se revisan con 2 años (de ahí salen las 8 finalistas)
+const DIAS_2A = 760;             // días de calendario que se piden a Alpaca (~2 años + margen)
+const BARRAS_2A = 504;           // ~2 años de días hábiles
+const MIN_BARRAS_2A = 400;       // con menos, la empresa no tiene 2 años de historial completo
+const RENDIMIENTO_2A_MIN = 0;    // en 2 años el precio debe haber subido
+const CAIDA_MAX_PERMITIDA = -0.50; // la peor caída desde un máximo no puede pasar de -50%
+
 const PESOS = {
-    combinacion: 0.40,  // la mejor combinación LEAPS + corto: rendimiento mensual, retorno máximo y colchón
-    tendencia: 0.30,    // qué tan arriba está el precio de su promedio de 50 días
-    leaps_barato: 0.20, // volatilidad real (HV 60 días) menos la IV del LEAPS: positivo = LEAPS barato
+    combinacion: 0.35,  // la mejor combinación LEAPS + corto: rendimiento mensual, retorno máximo y colchón
+    historia_2a: 0.25,  // 2 años: rendimiento, peor caída y % de días sobre su promedio de 200 días
+    tendencia: 0.15,    // qué tan arriba está el precio de su promedio de 50 días (últimos 3 meses)
+    leaps_barato: 0.15, // volatilidad real de 2 años menos la IV del LEAPS: positivo = LEAPS barato
     liquidez: 0.10,     // volumen en dólares y spread bid-ask de los contratos
 };
 
-const r4 = (x) => Number(Number(x).toFixed(4));
-const r2 = (x) => Number(Number(x).toFixed(2));
 const deltaR = (x) => (Number.isFinite(x) ? Number(x.toFixed(3)) : null);
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 const promedio = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const usd = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
-// Volatilidad histórica anualizada de los últimos `n` rendimientos diarios (logarítmicos)
-const volatilidadHistorica = (cierres, n = 60) => {
-    const c = cierres.slice(-(n + 1));
+// Volatilidad histórica anualizada de los últimos `n` rendimientos (core quant/volatilidad.js).
+// Igual que antes: exige al menos 40 rendimientos.
+const volatilidadHistorica = (cierres, n = 60) => volatilidadRealizada(cierres, n, 40);
 
-    if (c.length < 41) return null;
-    const rend = [];
+// Etapa 2: comportamiento de los últimos 2 años. null si no hay historial suficiente.
+export const metricasHistoria = (barras, spot) => {
+    const cierres = (Array.isArray(barras) ? barras : []).map((b) => b.c).filter(Number.isFinite);
 
-    for (let i = 1; i < c.length; i++) rend.push(Math.log(c[i] / c[i - 1]));
-    const m = promedio(rend);
-    const varianza = rend.reduce((a, x) => a + (x - m) ** 2, 0) / (rend.length - 1);
+    if (cierres.length < MIN_BARRAS_2A || !(spot > 0)) return null;
 
-    return Math.sqrt(varianza * 252);
+    // Peor caída: la mayor baja desde el máximo anterior (por ejemplo -0.35 = cayó 35%)
+    let maximo = cierres[0];
+    let caidaMax = 0;
+
+    for (const c of cierres) {
+        if (c > maximo) maximo = c;
+        caidaMax = Math.min(caidaMax, c / maximo - 1);
+    }
+
+    // % de días con el cierre arriba de su promedio de 200 días
+    let suma = cierres.slice(0, 200).reduce((a, b) => a + b, 0);
+    let arriba = 0;
+
+    for (let i = 200; i < cierres.length; i++) {
+        if (cierres[i] > suma / 200) arriba++;
+        suma += cierres[i] - cierres[i - 200];
+    }
+
+    return {
+        rendimiento_2a: spot / cierres[0] - 1,
+        caida_max_2a: caidaMax,
+        dias_sobre_sma200: arriba / (cierres.length - 200),
+        hv_2a: volatilidadHistorica(cierres, cierres.length - 1),
+        dias_con_datos: cierres.length,
+    };
+};
+
+// Motivo por el que una empresa no es viable con su historial de 2 años (null = sí es viable)
+const noViable = (h) => {
+    if (!h) return 'No tiene 2 años completos de precios para revisar su comportamiento.';
+
+    if (h.rendimiento_2a <= RENDIMIENTO_2A_MIN) return `En 2 años no subió (cambio de ${pct(h.rendimiento_2a)}).`;
+
+    if (h.caida_max_2a < CAIDA_MAX_PERMITIDA) return `En 2 años llegó a caer ${pct(-h.caida_max_2a)} desde un máximo.`;
+
+    return null;
 };
 
 // Etapa 1: métricas de la acción con sus barras diarias
@@ -94,7 +140,9 @@ const armarMotivo = (a, mejor, ivLeaps) => {
         ? `Tendencia alcista: precio ${pct(a.tendencia)} sobre su promedio de 50 días`
         : `Sin tendencia alcista clara (precio ${pct(a.tendencia)} contra su promedio de 50 días)`);
 
-    if (ivLeaps != null && a.hv60 != null) partes.push(`IV del LEAPS ${pct(ivLeaps)} contra HV ${pct(a.hv60)}`);
+    if (a.h) partes.push(`en 2 años subió ${pct(a.h.rendimiento_2a)} con una caída máxima de ${pct(a.h.caida_max_2a)}`);
+
+    if (ivLeaps != null && a.h?.hv_2a != null) partes.push(`IV del LEAPS ${pct(ivLeaps)} contra HV de 2 años ${pct(a.h.hv_2a)}`);
     partes.push(`débito de ${usd(mejor.debito_por_contrato)} USD por contrato`);
 
     return partes.join('; ');
@@ -108,20 +156,47 @@ const armarMotivo = (a, mejor, ivLeaps) => {
  * @param {number|null} datos.poder_compra          poder de compra para opciones; null si no se pudo leer
  * @param {string} [datos.broker]
  */
+/* t = ticker ('WMT') · a/b = empresa (b al comparar) · c = candidata
+   x, y = comparar puntajes · i = índice (desde 0) · h = historia 2 años
+   r... = rango 0 a 1 · res = respuesta del optimizador · mejor = mejor LEAPS + corto */
 export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, broker = 'alpaca' }) => {
     // Etapa 1: tendencia y liquidez con barras (sin llamadas extra a Alpaca)
     const acciones = universo.map((t) => metricasAccion(t, barras[t], spots[t])).filter(Boolean);
     const rTend = rango(acciones, (a) => a.tendencia);
     const rLiq = rango(acciones, (a) => a.volumen_dolar_20d);
 
-    const finalistas = [...acciones]
+    const ordenadas = [...acciones]
         .sort((a, b) =>
             Number(b.alcista) - Number(a.alcista) ||
             (0.7 * rTend(b) + 0.3 * rLiq(b)) - (0.7 * rTend(a) + 0.3 * rLiq(a)))
-        .slice(0, FINALISTAS);
+        .slice(0, REVISAR_2A);
 
-    // Etapa 2: cadena de opciones y optimizador solo para las finalistas
+    // Etapa 2: 2 años de precios en una sola llamada a Alpaca, solo para las mejores de la etapa 1
     const descartadas = [];
+    let barras2a = {};
+    let errorHistoria = null;
+
+    try {
+        barras2a = await getBroker(broker).obtenerBars({
+            symbols: ordenadas.map((a) => a.ticker), timeframe: '1Day', limit: BARRAS_2A, dias: DIAS_2A, feed: 'iex',
+        }) ?? {};
+    } catch (error) {
+        errorHistoria = 'No se pudo leer el historial de 2 años en Alpaca; intenta de nuevo más tarde.';
+        console.warn(`recomendarPMCC: no se pudo leer el historial de 2 años: ${error.message}`);
+    }
+
+    const finalistas = [];
+
+    for (const a of ordenadas) {
+        if (finalistas.length >= FINALISTAS) break;
+        a.h = metricasHistoria(barras2a[a.ticker], a.spot);
+        const motivo = errorHistoria ?? noViable(a.h);
+
+        if (motivo) descartadas.push({ ticker: a.ticker, motivo });
+        else finalistas.push(a);
+    }
+
+    // Etapa 3: cadena de opciones y optimizador solo para las finalistas
 
     const resultados = await enLotes(finalistas, CONCURRENCIA, async (a) => {
         try {
@@ -150,11 +225,14 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
 
     // Puntaje 0..100 comparando a las candidatas entre sí
     const ivLeaps = (c) => c.mejor.iv_alpaca?.leaps ?? c.mejor.body_para_guardar.volatilidad;
-    const barato = (c) => (c.a.hv60 != null && ivLeaps(c) != null ? c.a.hv60 - ivLeaps(c) : null);
+    const barato = (c) => (c.a.h.hv_2a != null && ivLeaps(c) != null ? c.a.h.hv_2a - ivLeaps(c) : null);
     const rRend = rango(candidatas, (c) => c.mejor.metricas.rendimiento_mensual);
     const rRet = rango(candidatas, (c) => c.mejor.metricas.retorno_max);
     const rCol = rango(candidatas, (c) => c.mejor.metricas.colchon);
     const rTendC = rango(candidatas, (c) => c.a.tendencia);
+    const rRend2a = rango(candidatas, (c) => c.a.h.rendimiento_2a);
+    const rCaida2a = rango(candidatas, (c) => c.a.h.caida_max_2a);   // menos negativa = mejor
+    const rSma200 = rango(candidatas, (c) => c.a.h.dias_sobre_sma200);
     const rBarato = rango(candidatas, barato);
     const rVol = rango(candidatas, (c) => c.a.volumen_dolar_20d);
     const rSpread = rango(candidatas, (c) => c.mejor.metricas.spread_promedio, true);
@@ -164,6 +242,7 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
             c,
             puntaje: r2(100 * (
                 PESOS.combinacion * (rRend(c) + rRet(c) + rCol(c)) / 3 +
+                PESOS.historia_2a * (rRend2a(c) + rCaida2a(c) + rSma200(c)) / 3 +
                 PESOS.tendencia * rTendC(c) +
                 PESOS.leaps_barato * rBarato(c) +
                 PESOS.liquidez * (rVol(c) + rSpread(c)) / 2
@@ -198,6 +277,10 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
                     sma20: r2(a.sma20),
                     sma50: r2(a.sma50),
                     hv60: a.hv60 != null ? r4(a.hv60) : null,
+                    rendimiento_2a: r4(a.h.rendimiento_2a),
+                    caida_max_2a: r4(a.h.caida_max_2a),
+                    dias_sobre_sma200: r4(a.h.dias_sobre_sma200),
+                    hv_2a: a.h.hv_2a != null ? r4(a.h.hv_2a) : null,
                     iv_leaps: ivLeaps(c) != null ? r4(ivLeaps(c)) : null,
                     rendimiento_mensual: mejor.metricas.rendimiento_mensual,
                     retorno_max: mejor.metricas.retorno_max,
@@ -212,7 +295,8 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
 
     return {
         criterio: PESOS,
-        descripcion: 'Tendencia alcista (precio sobre sus promedios de 20 y 50 días), LEAPS con delta de 0.80 o más '
+        descripcion: 'Tendencia alcista (precio sobre sus promedios de 20 y 50 días), comportamiento de los últimos 2 años '
+            + '(que haya subido y sin caídas de más de 50%), LEAPS con delta de 0.80 o más '
             + 'y la mejor combinación LEAPS + corto según /estrategias/pmcc/optimizar.',
         acciones_con_datos: acciones.length,
         finalistas: finalistas.map((a) => a.ticker),

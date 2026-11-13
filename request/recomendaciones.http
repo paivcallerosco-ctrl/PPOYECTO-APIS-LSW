@@ -1,0 +1,25 @@
+@api = http://localhost:3020/api/v1
+
+### Modo 1 — LIBRE: las 5 mejores empresas de cada estrategia
+GET {{api}}/recomendaciones
+
+### Modo 1 forzando un cálculo nuevo (sin memoria)
+GET {{api}}/recomendaciones?refrescar=true
+
+### Modo 2 — ESTRATEGIA: solo The Wheel
+GET {{api}}/recomendaciones?estrategia=wheel
+
+### Modo 2 con alias (gamma → gamma_scalping)
+GET {{api}}/recomendaciones?estrategia=gamma
+
+### Modo 3 — EMPRESA: qué estrategias le quedan a NVIDIA y por qué las demás no
+GET {{api}}/recomendaciones?ticker=NVDA
+
+### Modo 3 con una sola estrategia
+GET {{api}}/recomendaciones?ticker=AAPL&estrategia=wheel
+
+### Errores esperados: estrategia inválida → 400
+GET {{api}}/recomendaciones?estrategia=iron_condor
+
+### Ticker que no existe → 404
+GET {{api}}/recomendaciones?ticker=ZZZZZ

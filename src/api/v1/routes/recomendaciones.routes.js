@@ -8,14 +8,27 @@ const router = Router();
  * /recomendaciones:
  *   get:
  *     tags: [Recomendaciones]
- *     summary: Las 5 mejores empresas para cada estrategia, sin parámetros
+ *     summary: Las mejores empresas por estrategia, en 3 modos (libre, por estrategia o por empresa)
  *     description: >
- *       Calcula en segundo plano y guarda en memoria las recomendaciones de cada estrategia
- *       (cada 5 minutos con el mercado abierto y cada hora con el mercado cerrado). Cada petición
- *       responde con lo guardado; solo la primera después de arrancar el servidor espera el cálculo.
- *       Hoy incluye PMCC y Gamma Scalping; wheel y ratio_backspread aparecen en "pendientes".
- *       Datos del plan gratuito de Alpaca: acciones del feed IEX y opciones del feed indicative.
+ *       Modo LIBRE (sin parámetros): las 5 mejores empresas de cada estrategia (PMCC, Gamma Scalping, The Wheel y
+ *       Ratio/Backspread). Modo ESTRATEGIA (?estrategia=): solo esa estrategia, con el mismo cálculo del modo libre.
+ *       Modo EMPRESA (?ticker=): qué estrategias le quedan a esa empresa, con el contrato sugerido, y por qué las
+ *       demás no (motivos de cada recomendador). Se puede combinar ?ticker= con ?estrategia= para evaluar solo una.
+ *       Los resultados se guardan en memoria (5 minutos con el mercado abierto y 1 hora cerrado). Cada actualización
+ *       baja también las noticias de las últimas 72 h (Alpaca/Benzinga): The Wheel descarta las empresas con noticias
+ *       fuertes o negativas. Datos del plan gratuito de Alpaca: acciones del feed IEX y opciones del feed indicative.
  *     parameters:
+ *       - in: query
+ *         name: estrategia
+ *         required: false
+ *         schema: { type: string, enum: [pmcc, gamma_scalping, wheel, ratio_backspread] }
+ *         description: "Modo ESTRATEGIA. También acepta gamma, ratio, backspread y the_wheel."
+ *       - in: query
+ *         name: ticker
+ *         required: false
+ *         schema: { type: string }
+ *         example: NVDA
+ *         description: Modo EMPRESA.
  *       - in: query
  *         name: refrescar
  *         required: false
@@ -24,8 +37,14 @@ const router = Router();
  *     responses:
  *       200:
  *         description: >
- *           actualizado_en, mercado_abierto, proxima_actualizacion y, por estrategia, la lista "empresas"
- *           (ticker, puntaje, motivo, contrato sugerido y body_para_guardar).
+ *           Siempre trae modo (LIBRE, ESTRATEGIA o EMPRESA), actualizado_en y proxima_actualizacion.
+ *           LIBRE/ESTRATEGIA: por estrategia la lista "empresas" (ticker, puntaje, motivo, contrato sugerido, noticias
+ *           y body_para_guardar), descartadas y noticias_relevantes. EMPRESA: estrategias_aptas (con detalle y efecto
+ *           de noticias) y estrategias_no_aptas (con motivos).
+ *       400:
+ *         description: estrategia o ticker inválidos
+ *       404:
+ *         description: Alpaca no tiene precio para ese ticker
  *       503:
  *         description: Faltan las llaves de Alpaca en el .env
  */

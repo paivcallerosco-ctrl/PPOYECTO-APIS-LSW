@@ -10,10 +10,10 @@ import { leerOCC } from '../utils/occ.js';
 import CadenaOpciones from '../models/CadenaOpciones.js';
 
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
-const TARGET_DELTA_K1 = 0.50;
-const DELTA_K2_MIN = 0.25;
-const DELTA_K2_MAX = 0.30;
-const DELTA_K2_TARGET = 0.275;
+export const TARGET_DELTA_K1 = 0.50;
+export const DELTA_K2_MIN = 0.25;
+export const DELTA_K2_MAX = 0.30;
+export const DELTA_K2_TARGET = 0.275;
 const MAX_COMBOS_ANALIZAR = 40;
 const TOP_DEFAULT = 5;
 const TOP_MAX = 20;
@@ -30,11 +30,11 @@ const calcularT = (fecha) => {
     if (isNaN(d)) return null;
     return (d.getTime() - Date.now()) / MS_POR_ANIO;
 };
-const deltaDe = (c) => {
+export const deltaDe = (c) => {
     const d = c.alpaca?.delta ?? c.delta;
     return d == null ? null : Math.abs(Number(d));
 };
-const precioMedio = (c) => {
+export const precioMedio = (c) => {
     if (c.bid != null && c.ask != null) {
         const mid = (Number(c.bid) + Number(c.ask)) / 2;
         if (Number.isFinite(mid) && mid > 0) return mid;
@@ -96,7 +96,7 @@ const obtenerSpot = async ({ ticker, broker, mercado }) => {
 };
 
 // Genera combinaciones K1×K2 según tipo
-const generarCombinaciones = (contratos, tipo) => {
+export const generarCombinaciones = (contratos, tipo) => {
     const conDelta = contratos
         .map((c) => ({ ...c, deltaAbs: deltaDe(c), primaMid: precioMedio(c) }))
         .filter((c) => c.deltaAbs != null && c.primaMid != null);
@@ -125,7 +125,7 @@ const generarCombinaciones = (contratos, tipo) => {
 };
 
 // Score: crédito positivo, ganancia ilimitada, pérdida baja, breakevens cerca del spot
-const puntuar = (analisis, spot) => {
+export const puntuar = (analisis, spot) => {
     const credito = Number(analisis.credito_neto) || 0;
     const perdidaMax = analisis.max_perdida != null ? Math.abs(Number(analisis.max_perdida)) : 50;
     const ganaIlim = analisis.ganancia_ilimitada ? 1 : 0;
@@ -160,24 +160,30 @@ export const sugerir = async (body) => {
     // 2) Vencimiento y T (si no viene, se infiere el más cercano futuro)
     let vencimiento = body.vencimiento;
     if (!vencimiento) {
+        //Saca las fechas de los contratos, deja solo las futuras y los ordena.
         const futuros = contratos
             .map((c) => c.fecha_vencimiento)
             .filter((f) => calcularT(f) > 0)
             .sort();
         if (futuros.length === 0) throw boom.badRequest('No hay vencimientos futuros en la cadena.');
+        //Si no hay fechas futuras se queda con la primera
         vencimiento = futuros[0];
     }
     const T = calcularT(vencimiento);
+    //Si t no es mayor que 0 osea fecha pasada
     if (!(T > 0)) throw boom.badRequest(`El vencimiento ${vencimiento} no es futuro.`);
 
-    // 3) Spot y mercado
+    // 3) Spot y mercado, obtiene el precio de la acción y la tasa
     const spot = await obtenerSpot({ ticker, broker, mercado: body.mercado });
     if (!spot) throw boom.badRequest('No se pudo obtener el precio spot del subyacente.');
-    const r = Number(body.mercado?.tasa_libre_riesgo ?? 0.05);
+    //Y evita un error si no mandasre mercado, en vez de fallar queda vacio, yy en caso contrario pone por defecto 5%
+    const r = Number(body.mercado?.tasa_libre_riesgo ?? 0.05); //obtiene ela tasa libre de riesgo y la guarda en r.
     if (!Number.isFinite(r)) throw boom.badRequest('mercado.tasa_libre_riesgo debe ser numérico.');
 
-    // 4) Combinaciones
+    // 4) Combinaciones 
+
     const combos = generarCombinaciones(contratos.filter((c) => c.fecha_vencimiento === vencimiento), tipo);
+    //De todos los contratos de la cadena se queda con solo lo que vencen en la fecha elegida anteriormente.
     if (combos.length === 0) {
         throw boom.badRequest('No se encontraron combinaciones válidas con K1(Δ≈0.50) y K2(Δ≈0.25–0.30) para ese vencimiento.');
     }

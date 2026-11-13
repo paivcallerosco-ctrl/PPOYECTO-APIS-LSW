@@ -435,6 +435,10 @@ export const ajustar = async (id, body = {}) => {
         });
     }
 
+    // Lo que se leyó de la base: si cambia antes de guardar, otra solicitud ajustó al mismo tiempo
+    const accionesLeidas = doc.posicion_acciones;
+    const ajustesLeidos = doc.ajustes.length;
+
     // Libro de acciones: compras restan efectivo, ventas lo suman
     const firmado = accion === 'COMPRA' ? cantidad : -cantidad;
 
@@ -444,7 +448,7 @@ export const ajustar = async (id, body = {}) => {
 
     const despues = estadoActual(doc, S, ahora, vol);
 
-    doc.ajustes.push({
+    const nuevoAjuste = {
         fecha: ahora,
         precio_subyacente: S,
         accion,
@@ -453,11 +457,29 @@ export const ajustar = async (id, body = {}) => {
         delta_antes: antes.delta.total,
         delta_despues: despues.delta.total,
         pl_acumulado: despues.resultado.pl_total,
-    });
+    };
 
-    await doc.save();
+    // Control de concurrencia: se guarda SOLO si la posición sigue como se leyó (mismas acciones y mismo número
+    // de ajustes). Con doc.save() dos ajustes simultáneos calculaban sobre la misma foto y el segundo pisaba al
+    // primero: quedaban dos ajustes en el historial pero las acciones de uno solo.
+    const actualizado = await GammaScalping.findOneAndUpdate(
+        { _id: doc._id, estado: 'ABIERTA', posicion_acciones: accionesLeidas, ajustes: { $size: ajustesLeidos } },
+        {
+            $set: {
+                posicion_acciones: doc.posicion_acciones,
+                caja_acciones: doc.caja_acciones,
+                costos_acumulados: doc.costos_acumulados,
+            },
+            $push: { ajustes: nuevoAjuste },
+        },
+        { new: true }
+    );
 
-    const ultimo = doc.ajustes[doc.ajustes.length - 1];
+    if (!actualizado) {
+        throw boom.conflict('Otra solicitud ajustó esta posición al mismo tiempo. Consulta el seguimiento y vuelve a intentar.');
+    }
+
+    const ultimo = actualizado.ajustes[actualizado.ajustes.length - 1];
 
     return {
         rebalanceado: true,
@@ -472,6 +494,49 @@ export const ajustar = async (id, body = {}) => {
             pl_acumulado: redondear(ultimo.pl_acumulado, 2),
         },
         seguimiento: redondearObj(despues),
-        posicion: doc,
+        posicion: actualizado,
     };
+};
+
+// ---------- GET /estrategias/gamma-scalping (?ticker=&estado=&limite=&pagina=) ----------
+
+export const listar = async (query = {}) => {
+    const filtro = {};
+    if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();
+    if (presente(query.estado)) filtro.estado = String(query.estado).trim().toUpperCase();
+    const limite = Math.min(Math.max(Number.parseInt(query.limite, 10) || 50, 1), 200);
+    const pagina = Math.max(Number.parseInt(query.pagina, 10) || 1, 1);
+
+    const [total, items] = await Promise.all([
+        GammaScalping.countDocuments(filtro),
+        GammaScalping.find(filtro).sort({ createdAt: -1 }).skip((pagina - 1) * limite).limit(limite),
+    ]);
+
+    return { total, pagina, limite, items };
+};
+
+// ---------- GET /estrategias/gamma-scalping/:id ----------
+
+export const obtener = async (id) => {
+    validarObjectId(id);
+    const doc = await GammaScalping.findById(id);
+
+    if (!doc) throw boom.notFound('Posición de Gamma Scalping no encontrada.');
+
+    return doc;
+};
+
+// ---------- DELETE /estrategias/gamma-scalping/:id (ABIERTA pide ?confirmar=true) ----------
+// Este módulo no manda órdenes al broker: borrar solo quita el registro de MongoDB.
+
+export const eliminar = async (id, query = {}) => {
+    const doc = await obtener(id);
+
+    if (doc.estado === 'ABIERTA' && String(query.confirmar) !== 'true') {
+        throw boom.conflict('La posición está ABIERTA y tiene ajustes registrados: manda ?confirmar=true para borrarla.');
+    }
+
+    await doc.deleteOne();
+
+    return doc;
 };

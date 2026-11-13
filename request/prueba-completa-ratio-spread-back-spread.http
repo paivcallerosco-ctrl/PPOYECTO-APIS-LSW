@@ -2,12 +2,19 @@
 
 @api = http://localhost:3020/api/v1
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
+# Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
+# necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.
+@vencimiento = 2027-01-15
+
 ### 1. Health Check
 GET {{api}}/health
 
 ### 2. Cadena Real (Alpaca)
 # Obtenemos la cadena real para ver qué opciones hay
-GET {{api}}/estrategias/ratio-spread/cadena/AAPL?vencimiento=2026-12-18&tipo=CALL
+GET {{api}}/cadenas-opciones/AAPL/vivo?vencimiento={{vencimiento}}&tipo=CALL
 
 ### 3. Sugerencia de Strikes (Fase 5)
 # El sistema busca los mejores deltas (0.50 y 0.25-0.30) en la cadena
@@ -18,7 +25,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo": "CALL",
   "variante": "BACKSPREAD",
-  "vencimiento": "2026-12-18",
+  "vencimiento": "{{vencimiento}}",
   "top": 3
 }
 
@@ -36,6 +43,7 @@ Content-Type: application/json
 ### 5. Guardar Posición (Fase 3)
 # Guardamos en Mongo en estado BORRADOR (Copia el _id que devuelva)
 POST {{api}}/estrategias/ratio-spread
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -50,6 +58,7 @@ Content-Type: application/json
 ### 6. Ejecutar en Alpaca (Fase 6)
 # Reemplaza ID_AQUI con el ID del paso 5. Requiere horario de mercado.
 POST {{api}}/estrategias/ratio-spread/ID_AQUI/ejecutar
+Authorization: Bearer {{token}}
 
 ### 7. Seguimiento (Fase 6)
 # Reemplaza ID_AQUI con el ID del paso 5

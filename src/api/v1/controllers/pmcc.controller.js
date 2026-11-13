@@ -31,3 +31,18 @@ export const optimizar = async (req, res, next) => {
     try { res.status(200).json(OK('Mejores PMCC encontradas', await optimizarPMCC(req.body))); }
     catch (error) { next(error); }
 };
+
+export const listar = async (req, res, next) => {
+    try { res.status(200).json(OK('Posiciones PMCC', await PMCCService.listar(req.query))); }
+    catch (error) { next(error); }
+};
+
+export const obtener = async (req, res, next) => {
+    try { res.status(200).json(OK('Posición PMCC', await PMCCService.obtener(req.params.id))); }
+    catch (error) { next(error); }
+};
+
+export const eliminar = async (req, res, next) => {
+    try { res.status(200).json(OK('PMCC eliminada', await PMCCService.eliminar(req.params.id))); }
+    catch (error) { next(error); }
+};

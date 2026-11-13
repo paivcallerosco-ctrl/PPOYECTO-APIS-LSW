@@ -35,6 +35,9 @@ const MUNDO = {
     CALMA: { spot: 90, hv: 0.12, iv: 0.30, spread: 0.05 },
     OTRA1: { spot: 110, hv: 0.40, iv: 0.33, spread: 0.06 },
     OTRA2: { spot: 60, hv: 0.38, iv: 0.36, spread: 0.06 },
+    OTRA3: { spot: 130, hv: 0.43, iv: 0.34, spread: 0.05 },
+    OTRA4: { spot: 170, hv: 0.42, iv: 0.35, spread: 0.05 },
+    OTRA5: { spot: 95, hv: 0.39, iv: 0.34, spread: 0.05 },
 };
 const universo = Object.keys(MUNDO);
 
@@ -79,6 +82,7 @@ const cadenaDe = (ticker) => {
                 if (medio < 0.05) continue;
                 snapshots[construirOCC({ ticker, fecha_vencimiento: fecha, tipo, strike: k })] = {
                     latestQuote: { bp: medio * (1 - spread / 2), ap: medio * (1 + spread / 2) },
+                    dailyBar: { v: tipo === 'CALL' ? 120 : 100 },
                     impliedVolatility: iv,
                     greeks: { delta: null },
                 };
@@ -121,18 +125,18 @@ const main = async () => {
         afirmar(res.descartadas.some((d) => d.ticker === 'ILIQUIDA'), 'debía aparecer en descartadas');
     });
 
-    probar('Las acciones con IV mayor a HV (CARA, CALMA) quedan fuera del top o marcadas sin ventaja', () => {
-        for (const e of res.empresas.filter((x) => ['CARA', 'CALMA'].includes(x.ticker))) {
-            afirmar(e.con_ventaja === false, `${e.ticker} debía marcarse sin ventaja`);
-            afirmar(e.motivo.includes('OJO'), `${e.ticker} debía traer la advertencia en el motivo`);
-        }
-        afirmar(tickers.indexOf('CARA') === -1 || tickers.indexOf('CARA') >= 3, 'CARA no debía quedar entre las primeras');
+    probar('Todas las empresas recomendadas cumplen HV mayor que IV', () => {
+        afirmar(res.empresas.every((e) => e.con_ventaja === true && e.metricas.ventaja_vol > 0), 'hay una recomendación sin ventaja de volatilidad');
+        afirmar(!tickers.includes('CARA') && !tickers.includes('CALMA') && !tickers.includes('JUSTA'), 'entró una empresa sin HV > IV');
+        afirmar(res.descartadas.some((d) => d.ticker === 'CARA' && d.motivo.includes('no supera la IV')), 'CARA debe explicar por qué se descartó');
     });
 
     probar('Cada empresa trae contrato, cobertura, métricas, backtest y body_para_guardar', () => {
         for (const e of res.empresas) {
             afirmar(e.contrato.call.occ && e.contrato.put.occ, `${e.ticker}: faltan los símbolos OCC`);
             afirmar(e.contrato.debito_por_contrato > 0, `${e.ticker}: débito inválido`);
+            afirmar(e.contrato.call.volumen > 0 && e.contrato.put.volumen > 0, `${e.ticker}: falta volumen de alguna pierna`);
+            afirmar(e.metricas.volumen_minimo_opciones > 0, `${e.ticker}: falta volumen mínimo de opciones`);
             afirmar(Number.isInteger(e.cobertura.acciones_iniciales), `${e.ticker}: acciones no enteras`);
             afirmar(e.cobertura.precio_rebalanceo_baja < e.precio && e.cobertura.precio_rebalanceo_sube > e.precio, `${e.ticker}: niveles de rebalanceo`);
             afirmar(e.metricas.volatilidad_equilibrio > 0 && e.metricas.movimiento_breakeven_dia > 0, `${e.ticker}: faltan métricas`);

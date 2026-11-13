@@ -26,11 +26,21 @@ import gammaScalpingRoutes from './gammaScalping.routes.js';
 import systemRoutes from './system.routes.js';
 import monitorRoutes from './monitor.routes.js';
 import recomendacionesRoutes from './recomendaciones.routes.js';
+import noticiasRoutes from './noticias.routes.js';
+import mercadoRoutes from './mercado.routes.js';
+import indicadoresRoutes from './indicadores.routes.js';
+import authRoutes from './auth.routes.js';
+import { contexto } from '../../../middlewares/contexto.middleware.js';
+import { protegerEscrituras } from '../../../middlewares/auth.middleware.js';
 
 const routerAPI = (app) => {
   const router = Router();
   const api = config.API_URL;
   app.use(api, router);
+  // Fase 7: cabeceras x-broker / x-mode / x-database y token para las rutas que mandan órdenes o cambian datos
+  router.use(contexto);
+  router.use(protegerEscrituras);
+  router.use('/auth', authRoutes);
 
   // Sistema
   router.use('/health', healthRoutes);
@@ -68,6 +78,9 @@ const routerAPI = (app) => {
   router.use('/', coberturasRoutes);
 
   router.use('/recomendaciones', recomendacionesRoutes);
+  router.use('/noticias', noticiasRoutes);
+  router.use('/indicadores', indicadoresRoutes);
+  router.use('/mercado', mercadoRoutes);
 
   return router;
 };

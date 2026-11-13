@@ -1,7 +1,18 @@
 @api = http://localhost:3020/api/v1
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
+# Fechas relativas a hoy (REST Client las calcula en cada petición): así estas pruebas no caducan.
+@hoy = {{$datetime "YYYY-MM-DD"}}
+@vence35 = {{$datetime "YYYY-MM-DD" 35 d}}
+
 ### 0. Las 5 mejores empresas para Gamma Scalping (sin parámetros; ver "gamma_scalping" en la respuesta)
 GET {{api}}/recomendaciones
+
+#####
+### 0.1. Refrescar las recomendaciones (sin parámetros; ver "gamma_scalping" en la respuesta)
+GET http://localhost:3020/api/v1/recomendaciones?refrescar=true
 
 ### 1. Analizar un STRADDLE en el dinero (la estructura recomendada)
 # Caso de referencia: S=100, σ=30%, T=0.25 → vender 13 acciones, Γ 0.0525, θ −0.065/día
@@ -12,7 +23,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "umbral_delta_acciones": 10,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
@@ -26,7 +37,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 2,
   "primas": { "call": 6.10, "put": 5.80 },
   "ivs": { "call": 0.31, "put": 0.32 },
@@ -45,7 +56,7 @@ Content-Type: application/json
   "estructura": "STRANGLE",
   "strike_call": 155,
   "strike_put": 145,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
 }
@@ -58,7 +69,7 @@ Content-Type: application/json
   "ticker": "AAPL",
   "tipo_opcion": "CALL",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "mercado": { "precio_subyacente": 150, "T": 0.25, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
 }
@@ -71,26 +82,28 @@ Content-Type: application/json
 
 ### 6. Guardar como BORRADOR
 POST {{api}}/estrategias/gamma-scalping
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
 }
 
 ### 7. Guardar y ABRIR (registra la cobertura inicial al precio de entrada). Copia el _id de la respuesta.
 POST {{api}}/estrategias/gamma-scalping
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
   "ticker": "AAPL",
   "estructura": "STRADDLE",
   "strike": 150,
-  "fecha_vencimiento": "2026-12-18",
+  "fecha_vencimiento": "{{vence35}}",
   "cantidad_contratos": 1,
   "abrir": true,
   "mercado": { "precio_subyacente": 150, "tasa_libre_riesgo": 0.05, "volatilidad": 0.30 }
@@ -106,12 +119,14 @@ GET {{api}}/estrategias/gamma-scalping/{{id}}/seguimiento?precio_subyacente=156
 
 ### 10. Ajustar automático: el servidor calcula cuántas acciones operar (solo si la delta salió del umbral)
 POST {{api}}/estrategias/gamma-scalping/{{id}}/ajustar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_subyacente": 156 }
 
 ### 11. Ajuste manual: registrar una operación que ya hiciste
 POST {{api}}/estrategias/gamma-scalping/{{id}}/ajustar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_subyacente": 156, "accion": "VENTA", "cantidad_acciones": 20 }

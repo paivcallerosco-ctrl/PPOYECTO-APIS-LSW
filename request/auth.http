@@ -1,0 +1,82 @@
+@api = http://localhost:3020/api/v1
+
+##############################################################################
+# AUTENTICACIÓN (Fase 7)
+# Las rutas que mandan órdenes o cambian datos (POST, PUT, DELETE) piden el token de /auth.
+# Las de cálculo (/analizar, /optimizar, /sugerir, /quant, /metrics, /payoff-matrix) y todas las GET son libres.
+# 1) Pon tu email y password abajo (NO subas este archivo con tu password real: déjalo con los de ejemplo).
+# 2) Corre el paso 1, copia "token" de la respuesta y pégalo en la línea @token de cada .http que uses.
+##############################################################################
+
+@email = ivan.crud@mail.com
+@password = secreto1
+
+### 1. Iniciar sesión (Supabase). Debe dar 200 con { token, expira_en, usuario }
+# @name login
+POST {{api}}/auth
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+### 2. ¿De quién es el token? Debe dar 200 con tu email
+GET {{api}}/auth/yo
+Authorization: Bearer {{login.response.body.$.data.token}}
+
+### 3. Iniciar sesión con un usuario de MongoDB (cabecera x-database)
+POST {{api}}/auth
+Content-Type: application/json
+x-database: mongo
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+### 4. Password incorrecto → 401 "Email o password incorrectos."
+POST {{api}}/auth
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "no-es-esta" }
+
+### 5. Falta el password → 400
+POST {{api}}/auth
+Content-Type: application/json
+
+{ "email": "{{email}}" }
+
+### 6. Crear una posición SIN token → 401
+POST {{api}}/estrategias/wheel
+Content-Type: application/json
+
+{ "ticker": "AAPL", "tipo_operacion": "CASH_SECURED_PUT", "strike": 330, "fecha_vencimiento": "2027-01-15", "prima_cobrada": 4.15, "simulacion": true }
+
+### 7. Token inventado → 401 "Token inválido."
+GET {{api}}/auth/yo
+Authorization: Bearer esto-no-es-un-token
+
+### 8. Analizar NO pide token → 200
+POST {{api}}/estrategias/wheel/analizar
+Content-Type: application/json
+
+{ "ticker": "AAPL", "tipo_operacion": "CASH_SECURED_PUT", "strike": 330, "fecha_vencimiento": "2027-01-15", "prima_cobrada": 4.15, "contratos": 1, "precio_subyacente": 345, "volatilidad": 0.30 }
+
+##############################################################################
+# CABECERAS DE CONTEXTO: x-broker, x-mode, x-database
+##############################################################################
+
+### 9. x-broker: webull → 503 "Webull no está configurado" (hasta tener llaves y sandbox)
+GET {{api}}/account
+x-broker: webull
+
+### 10. x-broker inválido → 400
+GET {{api}}/account
+x-broker: robinhood
+
+### 11. x-mode: offline en una ruta que consulta al broker → 409
+GET {{api}}/cadenas-opciones/AAPL/vivo
+x-mode: offline
+
+### 12. x-mode: offline en una ruta que solo lee la base → 200 (y /underlyings?spot=true regresa spot null)
+GET {{api}}/underlyings?spot=true
+x-mode: offline
+
+### 13. x-database: mongo en /usuarios
+GET {{api}}/usuarios
+x-database: mongo

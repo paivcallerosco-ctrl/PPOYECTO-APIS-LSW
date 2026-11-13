@@ -1,0 +1,16 @@
+@api = http://localhost:3020/api/v1
+
+### 1. Salud del servicio (200 "ok" con MongoDB conectado; 503 "degradado" sin MongoDB)
+GET {{api}}/health
+
+### 2. Contrato OpenAPI completo en JSON (lo que muestra Swagger)
+GET {{api}}/sp/json
+
+### 3. Resumen del servicio: nombre, versión, entorno, rutas y salud
+GET {{api}}/sp/v1
+
+### 4. Métricas en formato Prometheus (peticiones, latencias y errores por endpoint)
+GET {{api}}/monitor/metrics
+
+### 5. Analítica de uso por endpoint (JSON)
+GET {{api}}/monitor/uso

@@ -1,20 +1,26 @@
 import boom from '@hapi/boom';
 import PMCC from '../models/pmcc.js';
-import { construirOCC, leerOCC } from '../utils/occ.js';
+import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from '../services/referencias.service.js';
-import { getBroker } from '../services/brokers/index.js';
+import { getBroker, getBrokerDeOrden, nombreParaGuardar } from '../services/brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';
+import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
+import {
+    MS_POR_ANIO, POR_DEFECTO, DELTA_MIN_LEAPS, VENTANA_CORTO, DELTA_CORTO,
+    presente, r2, r4, mid, conPrecio, diasHasta, aniosHasta, fechaEnDias, snapshotsDe, leerCalls, candidatos,
+} from '../utils/pmcc.utils.js';
 
-const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
-const MS_POR_DIA = 24 * 60 * 60 * 1000;
+// Estados en los que la orden ya no cambia: seguimiento no vuelve a consultar Alpaca
+const ESTADOS_TERMINALES = ['ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA', 'RECHAZADA'];
 
-// Regla de CLAUDE.md: el LEAPS va en el dinero con delta de 0.80 o más
-export const DELTA_MIN_LEAPS = 0.80;
-
-// Parámetros del nuevo corto al rolar (mismos objetivos que el optimizador)
-const VENTANA_CORTO = { desde: 30, hasta: 45, objetivo: 35 };
-const DELTA_CORTO = { min: 0.15, max: 0.40, objetivo: 0.30 };
-const SPREAD_MAX = 0.15;
+// Estado de la orden en Alpaca → estado del PMCC
+const ESTADO_POR_ORDEN = {
+    filled: 'ABIERTA',
+    partially_filled: 'PARCIAL',
+    canceled: 'CANCELADA',
+    rejected: 'RECHAZADA',
+    expired: 'EXPIRADA',
+};
 
 const cargar = async (id) => {
     validarObjectId(id);
@@ -31,44 +37,18 @@ const bsCall = (S, K, T, r, v, q = 0) =>
 
 const griegasCall = (S, K, T, r, v, q = 0) => griegas('CALL', S, K, T, r, v, q);
 
-const r4 = (x) => Number(x.toFixed(4));
-const r2 = (x) => Number(x.toFixed(2));
 const redondearObj = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Number(v.toFixed(6))]));
-
-/* ---------- Helpers de cadena para el rol ---------- */
-const presente = (v) => v !== undefined && v !== null && v !== '';
-const mid = (c) => (Number(c.bid) + Number(c.ask)) / 2;
-const spreadRel = (c) => (Number(c.ask) - Number(c.bid)) / mid(c);
-const conPrecio = (c) => Number(c.bid) > 0 && Number(c.ask) > 0 && Number(c.ask) >= Number(c.bid);
-const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_DIA;
-const fechaEnDias = (dias) => new Date(Date.now() + dias * MS_POR_DIA).toISOString().slice(0, 10);
 const fechaISO = (fecha) => new Date(fecha).toISOString().slice(0, 10);
-const aniosHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_ANIO;
-const snapshotsDe = (crudo) => crudo?.snapshots ?? crudo ?? {};
 
-const leerCalls = (snapshots) => {
-    const salida = [];
-
-    for (const [occ, snap] of Object.entries(snapshots ?? {})) {
-        let meta;
-
-        try { meta = leerOCC(occ); } catch { continue; }
-
-        if (meta.tipo !== 'CALL') continue;
-
-        salida.push({
-            occ,
-            strike: meta.strike,
-            fecha_vencimiento: meta.fecha_vencimiento,
-            bid: snap?.latestQuote?.bp ?? null,
-            ask: snap?.latestQuote?.ap ?? null,
-            delta: snap?.greeks?.delta != null ? Number(snap.greeks.delta) : null,
-            iv: snap?.impliedVolatility != null ? Number(snap.impliedVolatility) : null,
-        });
-    }
-
-    return salida;
-};
+// Orden de varias patas (mleg) de Alpaca. limit positivo = débito, negativo = crédito.
+const ordenMleg = (limit, legs) => ({
+    order_class: 'mleg',
+    qty: '1',
+    type: 'limit',
+    limit_price: limit.toFixed(2),
+    time_in_force: 'day',
+    legs,
+});
 
 const resolverSpot = async ({ body, doc, ticker, broker }) => {
     if (presente(body.precio_subyacente)) {
@@ -104,24 +84,43 @@ const tercerViernes = (f) => {
     return new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth(), 1 + offset + 14));
 };
 
-// Devuelve { fecha: 'YYYY-MM-DD', T } a partir de fecha exacta o de T
-const resolverVencimiento = (fecha, T) => {
+// Devuelve { fecha: 'YYYY-MM-DD', T } a partir de fecha exacta o de T.
+// Sin fecha ni T válido antes daba 500 ("Invalid time value"); ahora responde 400.
+const resolverVencimiento = (fecha, T, etiqueta) => {
     if (fecha) {
         const f = new Date(fecha);
 
-        if (Number.isNaN(f.getTime())) throw boom.badRequest(`Fecha inválida: ${fecha}`);
+        if (Number.isNaN(f.getTime())) throw boom.badRequest(`Fecha inválida en ${etiqueta}: ${fecha}`);
 
-        return { fecha: f.toISOString().slice(0, 10), T: (f.getTime() - Date.now()) / MS_POR_ANIO };
+        return { fecha: f.toISOString().slice(0, 10), T: aniosHasta(f) };
     }
 
     const t = Number(T);
+
+    if (!presente(T) || !Number.isFinite(t) || !(t > 0) || t > 10) {
+        throw boom.badRequest(`Falta el vencimiento: manda ${etiqueta} (fecha) o T en años mayor a 0 y hasta 10.`);
+    }
     const f = tercerViernes(new Date(Date.now() + t * MS_POR_ANIO));
 
     return { fecha: f.toISOString().slice(0, 10), T: t };
 };
 
+// Número del mercado: si no viene usa el valor por defecto; si viene debe estar en el rango.
+const numeroMercado = (valor, porDefecto, nombre, { min, max, minIncluido = false }) => {
+    if (!presente(valor)) return porDefecto;
+    const n = Number(valor);
+    const arriba = minIncluido ? n >= min : n > min;
+
+    if (!Number.isFinite(n) || !arriba || n > max) {
+        throw boom.badRequest(`${nombre} debe ser un número ${minIncluido ? 'mayor o igual a' : 'mayor que'} ${min} y hasta ${max}.`);
+    }
+
+    return n;
+};
+
 /* ---------- P/L al vencimiento de la pata corta, con la LEAPS aún viva ---------- */
-const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito }) => {
+// Lo usan analizar (al abrir) y rolar (con el débito acumulado).
+const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito, griegasLargo, griegasCorto }) => {
     const Tr = Tleaps - Tshort;
     const pl = (S) => bsCall(S, kLeaps, Tr, r, vol, q) - Math.max(S - kShort, 0) - debito;
 
@@ -139,12 +138,116 @@ const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito })
         prev = { S, v };
     }
 
+    const ancho = kShort - kLeaps;
+    const griegasNetas = {};
+
+    for (const k of Object.keys(griegasCorto)) {
+        griegasNetas[k] = Number((griegasLargo[k] - griegasCorto[k]).toFixed(6));
+    }
+
+    const maxGanancia = r2(maxG);
+    const maxPerdida = r2(-debito);
+
     return {
         debito_neto: r4(debito),
         breakevens: breakeven === null ? null : r2(breakeven),
-        max_ganancia: r2(maxG),
+        max_ganancia: maxGanancia,
         precio_max_ganancia: r2(precioMaxG),
-        max_perdida: r2(-debito),
+        max_perdida: maxPerdida,
+        ancho_strikes: r2(ancho),
+        margen_ancho_debito: r2(ancho - debito),
+        griegas_netas: griegasNetas,
+        por_contrato: {
+            debito_neto: r2(debito * 100),
+            max_ganancia: r2(maxGanancia * 100),
+            max_perdida: r2(maxPerdida * 100),
+        },
+    };
+};
+
+/* ---------- Rol pendiente: la PMCC solo cambia cuando la orden del rol se llena ---------- */
+const rolPendiente = (doc) => (doc.rolls ?? []).find((r) => r.estado === 'PENDIENTE') ?? null;
+
+// Copia el corto nuevo del rol a la pierna VENTA y recalcula el análisis con el débito acumulado.
+// Se llama solo cuando Alpaca confirma que la orden del rol se llenó.
+const aplicarRol = (doc, rol, ahora = new Date()) => {
+    const pataCorta = doc.piernas.find((p) => p.accion === 'VENTA' && p.tipo === 'CALL');
+    const pataLeaps = doc.piernas.find((p) => p.accion === 'COMPRA' && p.tipo === 'CALL');
+    const nuevo = rol.corto_nuevo;
+    const S0 = Number(rol.precio_subyacente ?? doc.mercado?.precio_subyacente);
+    const Tn = Math.max(aniosHasta(nuevo.fecha_vencimiento), 0);
+    const r = Number(doc.mercado?.tasa_libre_riesgo ?? POR_DEFECTO.tasa);
+    const q = Number(doc.mercado?.dividendos ?? POR_DEFECTO.dividendos);
+    const vol = Number(nuevo.volatilidad ?? doc.mercado?.volatilidad ?? POR_DEFECTO.volatilidad);
+    const griegasNuevas = redondearObj(griegasCall(S0, nuevo.strike, Tn, r, vol, q));
+
+    pataCorta.strike = nuevo.strike;
+    pataCorta.fecha_vencimiento = new Date(nuevo.fecha_vencimiento);
+    pataCorta.T = r4(Tn);
+    pataCorta.volatilidad = vol;
+    pataCorta.prima = r4(nuevo.prima);
+    pataCorta.prima_origen = 'MERCADO';
+    pataCorta.prima_modelo = r4(bsCall(S0, nuevo.strike, Tn, r, vol, q));
+    pataCorta.simbolo_occ = nuevo.simbolo_occ;
+    pataCorta.griegas = griegasNuevas;
+
+    doc.mercado.T_short = r4(Tn);
+
+    // Recalcular análisis con la base de costo acumulada
+    const Tleaps = Math.max(aniosHasta(pataLeaps.fecha_vencimiento), 0);
+    doc.analisis = analisisPMCC({
+        S0,
+        kLeaps: Number(pataLeaps.strike),
+        kShort: Number(nuevo.strike),
+        Tleaps,
+        Tshort: Tn,
+        r,
+        vol,
+        q,
+        debito: Number(rol.debito_acumulado),
+        griegasLargo: griegasCall(S0, Number(pataLeaps.strike), Tleaps, r, vol, q),
+        griegasCorto: griegasNuevas,
+    });
+
+    rol.estado = 'APLICADO';
+    rol.aplicado_en = ahora;
+};
+
+// Estados de Alpaca con los que la orden del rol ya no se va a llenar
+const ORDEN_MUERTA = ['canceled', 'rejected', 'expired'];
+
+// Si hay un rol PENDIENTE consulta su orden en Alpaca: llena → lo aplica; cancelada/rechazada/expirada → CANCELADO;
+// otro estado → solo actualiza estado_orden. Guarda el documento y devuelve el resumen del rol (null si no hay).
+const revisarRolPendiente = async (doc) => {
+    const rol = rolPendiente(doc);
+
+    if (!rol) return null;
+
+    const orden = await getBrokerDeOrden(doc.broker?.nombre).consultarOrden(rol.orden_id);
+    const estadoAlpaca = String(orden?.status ?? '').toLowerCase();
+    const llenado = Number(orden?.filled_qty ?? 0);
+    const precio = Number(orden?.filled_avg_price);
+    const ahora = new Date();
+
+    rol.estado_orden = estadoAlpaca.toUpperCase();
+    rol.actualizado_en = ahora;
+
+    if (Number.isFinite(precio) && precio !== 0) rol.precio_ejecucion = precio;
+
+    if (estadoAlpaca === 'filled' || (ORDEN_MUERTA.includes(estadoAlpaca) && llenado > 0)) {
+        aplicarRol(doc, rol, ahora);
+    } else if (ORDEN_MUERTA.includes(estadoAlpaca)) {
+        rol.estado = 'CANCELADO';
+    }
+
+    await doc.save();
+
+    return {
+        estado: rol.estado,
+        orden_id: rol.orden_id,
+        estado_orden: estadoAlpaca,
+        corto_nuevo: rol.corto_nuevo,
+        debito_acumulado: rol.debito_acumulado,
     };
 };
 
@@ -155,24 +258,24 @@ export const analizar = (body) => {
     }
 
     const S0 = Number(body.precio_subyacente);
-    const r = Number(body.tasa_libre_riesgo ?? 0.05);
-    const vol = Number(body.volatilidad ?? 0.30);
-    const q = Number(body.dividendos ?? 0);
+    const r = numeroMercado(body.tasa_libre_riesgo, POR_DEFECTO.tasa, 'tasa_libre_riesgo', { min: -0.1, max: 1, minIncluido: true });
+    const vol = numeroMercado(body.volatilidad, POR_DEFECTO.volatilidad, 'volatilidad', { min: 0, max: 5 });
+    const q = numeroMercado(body.dividendos, POR_DEFECTO.dividendos, 'dividendos', { min: 0, max: 1, minIncluido: true });
     const kLeaps = Number(body.k_leaps);
     const kShort = Number(body.k_short);
 
-    if (!(S0 > 0)) throw boom.badRequest('precio_subyacente debe ser mayor que 0.');
+    if (!(S0 > 0) || !Number.isFinite(S0)) throw boom.badRequest('precio_subyacente debe ser mayor que 0.');
 
-    const vL = resolverVencimiento(body.fecha_leaps, body.T_leaps);
-    const vS = resolverVencimiento(body.fecha_short, body.T_short);
+    const vL = resolverVencimiento(body.fecha_leaps, body.T_leaps, 'fecha_leaps');
+    const vS = resolverVencimiento(body.fecha_short, body.T_short, 'fecha_short');
 
     if (!(vS.T > 0)) throw boom.badRequest('El vencimiento de la pata corta ya pasó o T_short es inválido.');
 
     if (!(vL.T > vS.T)) throw boom.badRequest('La LEAPS debe vencer después de la pata corta.');
 
     // Validación de strikes
-    if (!Number.isFinite(kLeaps) || !Number.isFinite(kShort)) {
-        throw boom.badRequest('k_leaps y k_short deben ser números.');
+    if (!(kLeaps > 0) || !(kShort > 0) || !Number.isFinite(kLeaps) || !Number.isFinite(kShort)) {
+        throw boom.badRequest('k_leaps y k_short deben ser números mayores que 0.');
     }
 
     if (!(kLeaps < kShort)) {
@@ -220,23 +323,21 @@ export const analizar = (body) => {
         );
     }
 
-    const analisis = analisisPMCC({ S0, kLeaps, kShort, Tleaps: vL.T, Tshort: vS.T, r, vol, q, debito });
+    const analisis = analisisPMCC({
+        S0, kLeaps, kShort, Tleaps: vL.T, Tshort: vS.T, r, vol, q, debito,
+        griegasLargo: piernas[0].griegas,
+        griegasCorto: piernas[1].griegas,
+    });
 
-    analisis.ancho_strikes = r2(ancho);
-    analisis.margen_ancho_debito = r2(ancho - debito);
+    const avisos = [
+        'Las patas tienen vencimientos distintos: el P/L al vencimiento se mide en el más cercano (' +
+        `${vS.fecha}); el valor de la pata larga se estima con el modelo.`,
+    ];
 
-    const gNeta = {};
-
-    for (const k of Object.keys(piernas[0].griegas)) {
-        gNeta[k] = Number((piernas[0].griegas[k] - piernas[1].griegas[k]).toFixed(6));
+    // Regla de CLAUDE.md: el LEAPS vence en más de un año (se avisa; el optimizador busca desde 365 días)
+    if (vL.T < 1) {
+        avisos.push(`El LEAPS vence en ${Math.round(vL.T * 365)} días: la regla del PMCC pide más de un año.`);
     }
-
-    analisis.griegas_netas = gNeta;
-    analisis.por_contrato = {
-        debito_neto: r2(debito * 100),
-        max_ganancia: r2(analisis.max_ganancia * 100),
-        max_perdida: r2(analisis.max_perdida * 100),
-    };
 
     return {
         ticker: String(body.ticker).toUpperCase(),
@@ -244,10 +345,7 @@ export const analizar = (body) => {
         k_short: kShort,
         piernas,
         analisis,
-        avisos: [
-            'Las patas tienen vencimientos distintos: el P/L al vencimiento se mide en el más cercano (' +
-            `${vS.fecha}); el valor de la pata larga se estima con el modelo.`,
-        ],
+        avisos,
     };
 };
 
@@ -262,9 +360,9 @@ export const crear = async (body) => {
             precio_subyacente: Number(body.precio_subyacente),
             T_leaps: a.piernas[0].T,
             T_short: a.piernas[1].T,
-            tasa_libre_riesgo: body.tasa_libre_riesgo ?? 0.05,
-            volatilidad: body.volatilidad ?? 0.30,
-            dividendos: body.dividendos ?? 0,
+            tasa_libre_riesgo: body.tasa_libre_riesgo ?? POR_DEFECTO.tasa,
+            volatilidad: body.volatilidad ?? POR_DEFECTO.volatilidad,
+            dividendos: body.dividendos ?? POR_DEFECTO.dividendos,
         },
         piernas: a.piernas.map((p) => ({
             ...p,
@@ -321,28 +419,30 @@ export const ejecutar = async (id) => {
         throw boom.badRequest('No se pudo calcular el débito neto de la posición.');
     }
 
-    const ordenPayload = {
-        order_class: 'mleg',
-        qty: '1',
-        type: 'limit',
-        limit_price: debito.toFixed(2),
-        time_in_force: 'day',
-        legs,
-    };
-
     const broker = getBroker('alpaca');
-    const respuesta = await broker.enviarOrden(ordenPayload);
 
-    doc.estado = 'ENVIADA';
-    doc.broker = {
-        nombre: 'ALPACA',
-        orden_id: respuesta.id,
-        estado_orden: respuesta.status,
-        enviada_en: new Date(),
-    };
-    await doc.save();
+    // Candado: si llegan dos peticiones al mismo tiempo, solo una manda la orden; la otra recibe 409.
+    // Antes las dos leían BORRADOR y las dos mandaban la orden (dos PMCC reales en Alpaca).
+    await apartar(PMCC, doc, { 'broker.orden_id': { $in: [null] } }, `/estrategias/pmcc/${doc._id}/seguimiento`);
+    try {
+        // Un solo id por PMCC: aunque se repita la petición, Alpaca no acepta una segunda orden con este id
+        const clientOrderId = `pmcc-${doc._id}-abrir`;
+        const respuesta = await enviarSinDuplicar(broker, { ...ordenMleg(debito, legs), client_order_id: clientOrderId });
 
-    return { estado: doc.estado, orden_id: respuesta.id };
+        doc.estado = 'ENVIADA';
+        doc.broker = {
+            nombre: nombreParaGuardar('alpaca'), // /seguimiento y /rolar usan este broker
+            orden_id: respuesta.id,
+            estado_orden: respuesta.status,
+            enviada_en: new Date(),
+            client_order_id: clientOrderId,
+        };
+        await doc.save();
+
+        return { estado: doc.estado, orden_id: respuesta.id, client_order_id: clientOrderId };
+    } finally {
+        await liberar(PMCC, doc._id);
+    }
 };
 
 // 4. Seguimiento
@@ -351,11 +451,13 @@ export const seguimiento = async (id) => {
 
     if (!doc.broker?.orden_id) throw boom.badRequest('No hay orden enviada.');
 
-    // Estados terminales: no volvemos a consultar Alpaca ni sobreescribimos nada
-    const ESTADOS_TERMINALES = ['ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA', 'RECHAZADA'];
-
+    // Estados terminales: la orden de APERTURA no se vuelve a consultar. Si la PMCC está ABIERTA y tiene un rol
+    // pendiente, se consulta la orden del rol (es lo único que todavía puede cambiar).
     if (ESTADOS_TERMINALES.includes(doc.estado)) {
+        const rol = doc.estado === 'ABIERTA' ? await revisarRolPendiente(doc) : null;
+
         return {
+            ...(rol ? { rol } : {}),
             estado: doc.estado,
             orden_alpaca: {
                 id: doc.broker.orden_id,
@@ -367,21 +469,12 @@ export const seguimiento = async (id) => {
         };
     }
 
-    const broker = getBroker('alpaca');
+    const broker = getBrokerDeOrden(doc.broker?.nombre);
     const orden = await broker.consultarOrden(doc.broker.orden_id);
 
     const estadoAlpaca = String(orden.status ?? '').toLowerCase();
 
-    // Mapeo de estados de Alpaca a estados del PMCC
-    const mapa = {
-        filled: 'ABIERTA',
-        partially_filled: 'PARCIAL',
-        canceled: 'CANCELADA',
-        rejected: 'RECHAZADA',
-        expired: 'EXPIRADA',
-    };
-
-    if (mapa[estadoAlpaca]) doc.estado = mapa[estadoAlpaca];
+    if (ESTADO_POR_ORDEN[estadoAlpaca]) doc.estado = ESTADO_POR_ORDEN[estadoAlpaca];
 
     // Si se canceló o expiró pero ya se había llenado algo, queda PARCIAL (no CANCELADA/EXPIRADA)
     const llenado = Number(orden.filled_qty ?? 0);
@@ -389,11 +482,11 @@ export const seguimiento = async (id) => {
     if ((estadoAlpaca === 'canceled' || estadoAlpaca === 'expired') && llenado > 0) {
         doc.estado = 'PARCIAL';
     }
-    
+
     const precio = Number(orden.filled_avg_price);
 
     doc.broker.estado_orden = estadoAlpaca.toUpperCase();
-    doc.broker.cantidad_ejecutada = Number(orden.filled_qty ?? 0);
+    doc.broker.cantidad_ejecutada = llenado;
     doc.broker.actualizada_en = new Date();
 
     if (Number.isFinite(precio) && precio > 0) doc.broker.precio_ejecucion = precio;
@@ -409,6 +502,15 @@ export const rolar = async (id, body = {}) => {
 
     if (doc.estado !== 'ABIERTA') throw boom.conflict('Solo se puede rolar una PMCC en ABIERTA.');
 
+    const pendiente = rolPendiente(doc);
+
+    if (pendiente) {
+        throw boom.conflict(
+            `Ya hay un rol pendiente (orden ${pendiente.orden_id}). Consulta GET /estrategias/pmcc/${doc._id}/seguimiento ` +
+            'hasta que se llene o se cancele antes de rolar otra vez.'
+        );
+    }
+
     const pataCorta = doc.piernas.find((p) => p.accion === 'VENTA' && p.tipo === 'CALL');
     const pataLeaps = doc.piernas.find((p) => p.accion === 'COMPRA' && p.tipo === 'CALL');
 
@@ -423,7 +525,8 @@ export const rolar = async (id, body = {}) => {
     if (vencCorto.getTime() <= Date.now()) throw boom.badData('La pata corta ya venció; no se puede rolar.');
 
     const ticker = doc.ticker;
-    const broker = getBroker('alpaca');
+    // Si la PMCC ya se mandó, se rola en el broker donde se abrió
+    const broker = doc.broker?.orden_id ? getBrokerDeOrden(doc.broker?.nombre) : getBroker('alpaca');
     const S0 = await resolverSpot({ body, doc, ticker, broker });
 
     // Cadena de la ventana 30-45 días para elegir el nuevo corto
@@ -434,20 +537,13 @@ export const rolar = async (id, body = {}) => {
     });
 
     const vencLeaps = new Date(pataLeaps.fecha_vencimiento).getTime();
-    const nuevos = leerCalls(snapshotsDe(crudoNuevos))
-        .filter((c) => conPrecio(c) && c.delta != null)
-        .filter((c) => c.delta >= DELTA_CORTO.min && c.delta <= DELTA_CORTO.max)
-        .filter((c) => spreadRel(c) <= SPREAD_MAX)
-        .filter((c) => c.strike > S0)
-        .filter((c) => new Date(c.fecha_vencimiento).getTime() < vencLeaps)
-        .sort((a, b) => {
-            const porDelta = Math.abs(a.delta - DELTA_CORTO.objetivo) - Math.abs(b.delta - DELTA_CORTO.objetivo);
-
-            if (porDelta !== 0) return porDelta;
-
-            return Math.abs(diasHasta(a.fecha_vencimiento) - VENTANA_CORTO.objetivo) -
-                Math.abs(diasHasta(b.fecha_vencimiento) - VENTANA_CORTO.objetivo);
-        });
+    // Mismo filtro que el optimizador; si empatan en delta, gana el vencimiento más cercano a 35 días
+    const nuevos = candidatos(leerCalls(snapshotsDe(crudoNuevos)), {
+        ...DELTA_CORTO,
+        filtroExtra: (c) => c.strike > S0 && new Date(c.fecha_vencimiento).getTime() < vencLeaps,
+        desempate: (a, b) => Math.abs(diasHasta(a.fecha_vencimiento) - VENTANA_CORTO.objetivo) -
+            Math.abs(diasHasta(b.fecha_vencimiento) - VENTANA_CORTO.objetivo),
+    });
 
     if (!nuevos.length) {
         throw boom.badData(
@@ -464,18 +560,13 @@ export const rolar = async (id, body = {}) => {
         tipo: 'CALL',
     });
 
-    const snapActual = snapshotsDe(crudoActual)[pataCorta.simbolo_occ];
+    const cortoActual = leerCalls(snapshotsDe(crudoActual)).find((c) => c.occ === pataCorta.simbolo_occ);
 
-    if (!snapActual) {
+    if (!cortoActual) {
         throw boom.badData(
             `No se encontró el corto actual (${pataCorta.simbolo_occ}) en la cadena de su vencimiento.`
         );
     }
-
-    const cortoActual = {
-        bid: snapActual?.latestQuote?.bp ?? null,
-        ask: snapActual?.latestQuote?.ap ?? null,
-    };
 
     if (!conPrecio(cortoActual)) throw boom.badData('El corto actual no tiene precio válido en la cadena.');
 
@@ -507,117 +598,104 @@ export const rolar = async (id, body = {}) => {
         );
     }
 
-    // Igual que ejecutar: positivo = débito, negativo = crédito (convención de Alpaca)
-    const limitPrice = mid(cortoActual) - primaNuevoCorto;
+    // Candado: dos peticiones de rolar al mismo tiempo no mandan dos órdenes (la otra recibe 409)
+    await apartar(
+        PMCC, doc, { rolls: { $not: { $elemMatch: { estado: 'PENDIENTE' } } } }, `/estrategias/pmcc/${doc._id}/seguimiento`
+    );
+    try {
+        const clientOrderId = `pmcc-${doc._id}-rolar-${(doc.rolls?.length ?? 0) + 1}`;
+        // Igual que ejecutar: positivo = débito, negativo = crédito (convención de Alpaca)
+        const respuesta = await enviarSinDuplicar(broker, {
+            ...ordenMleg(costoRecompra - primaNuevoCorto, [
+                { symbol: pataCorta.simbolo_occ, ratio_qty: '1', side: 'buy', position_intent: 'buy_to_close' },
+                { symbol: nuevo.occ, ratio_qty: '1', side: 'sell', position_intent: 'sell_to_open' },
+            ]),
+            client_order_id: clientOrderId,
+        });
 
-    const ordenPayload = {
-        order_class: 'mleg',
-        qty: '1',
-        type: 'limit',
-        limit_price: limitPrice.toFixed(2),
-        time_in_force: 'day',
-        legs: [
-            {
-                symbol: pataCorta.simbolo_occ,
-                ratio_qty: '1',
-                side: 'buy',
-                position_intent: 'buy_to_close',
-            },
-            {
-                symbol: nuevo.occ,
-                ratio_qty: '1',
-                side: 'sell',
-                position_intent: 'sell_to_open',
-            },
-        ],
-    };
-
-    const respuesta = await broker.enviarOrden(ordenPayload);
-
-    // Datos del corto anterior antes de reemplazar la pierna
-    const cortoAnterior = {
-        strike: Number(pataCorta.strike),
-        fecha_vencimiento: vencCorto,
-        prima_recompra: r4(costoRecompra),
-    };
-
-    const Tn = Math.max(aniosHasta(nuevo.fecha_vencimiento), 0);
-    const r = Number(doc.mercado?.tasa_libre_riesgo ?? 0.05);
-    const q = Number(doc.mercado?.dividendos ?? 0);
-    const vol = Number(nuevo.iv ?? doc.mercado?.volatilidad ?? 0.30);
-    const primaModelo = bsCall(S0, nuevo.strike, Tn, r, vol, q);
-    const griegasNuevas = redondearObj(griegasCall(S0, nuevo.strike, Tn, r, vol, q));
-
-    pataCorta.strike = nuevo.strike;
-    pataCorta.fecha_vencimiento = new Date(nuevo.fecha_vencimiento);
-    pataCorta.T = r4(Tn);
-    pataCorta.volatilidad = vol;
-    pataCorta.prima = r4(primaNuevoCorto);
-    pataCorta.prima_origen = 'MERCADO';
-    pataCorta.prima_modelo = r4(primaModelo);
-    pataCorta.simbolo_occ = nuevo.occ;
-    pataCorta.griegas = griegasNuevas;
-
-    doc.mercado.T_short = r4(Tn);
-
-    // Recalcular análisis con la base de costo acumulada
-    const Tleaps = Math.max(aniosHasta(pataLeaps.fecha_vencimiento), 0);
-    const griegasLeaps = griegasCall(S0, Number(pataLeaps.strike), Tleaps, r, vol, q);
-    const griegasNetas = {};
-
-    for (const k of Object.keys(griegasNuevas)) {
-        griegasNetas[k] = Number((griegasLeaps[k] - griegasNuevas[k]).toFixed(6));
-    }
-
-    const analisis = analisisPMCC({
-        S0,
-        kLeaps: Number(pataLeaps.strike),
-        kShort: Number(nuevo.strike),
-        Tleaps,
-        Tshort: Tn,
-        r,
-        vol,
-        q,
-        debito: debitoAcumulado,
-    });
-
-    analisis.ancho_strikes = r2(ancho);
-    analisis.margen_ancho_debito = r2(ancho - debitoAcumulado);
-    analisis.griegas_netas = griegasNetas;
-    analisis.por_contrato = {
-        debito_neto: r2(debitoAcumulado * 100),
-        max_ganancia: r2(analisis.max_ganancia * 100),
-        max_perdida: r2(analisis.max_perdida * 100),
-    };
-    doc.analisis = analisis;
-
-    if (!Array.isArray(doc.rolls)) doc.rolls = [];
-
-    doc.rolls.push({
-        fecha: new Date(),
-        corto_anterior: cortoAnterior,
-        corto_nuevo: {
+        // La PMCC NO cambia todavía: la orden puede quedarse sin llenar (time_in_force day) y la cuenta seguiría con
+        // el corto viejo. Se guarda el rol como PENDIENTE y se aplica cuando Alpaca confirme el llenado
+        // (GET /estrategias/pmcc/:id/seguimiento).
+        const cortoAnterior = {
+            strike: Number(pataCorta.strike),
+            fecha_vencimiento: vencCorto,
+            prima_recompra: r4(costoRecompra),
+            simbolo_occ: pataCorta.simbolo_occ,
+        };
+        const cortoNuevo = {
             strike: nuevo.strike,
             fecha_vencimiento: new Date(nuevo.fecha_vencimiento),
             prima: r4(primaNuevoCorto),
-        },
-        debito_acumulado: r4(debitoAcumulado),
-        orden_id: respuesta.id,
-        estado_orden: respuesta.status,
-    });
+            simbolo_occ: nuevo.occ,
+            volatilidad: Number(nuevo.iv ?? doc.mercado?.volatilidad ?? POR_DEFECTO.volatilidad),
+        };
 
-    await doc.save();
+        if (!Array.isArray(doc.rolls)) doc.rolls = [];
 
-    return {
-        estado: doc.estado,
-        orden_id: respuesta.id,
-        corto_anterior: cortoAnterior,
-        corto_nuevo: {
-            strike: nuevo.strike,
-            fecha_vencimiento: nuevo.fecha_vencimiento,
-            prima: r4(primaNuevoCorto),
-        },
-        debito_acumulado: r4(debitoAcumulado),
-        pmcc: doc,
-    };
+        doc.rolls.push({
+            fecha: new Date(),
+            estado: 'PENDIENTE',
+            corto_anterior: cortoAnterior,
+            corto_nuevo: cortoNuevo,
+            debito_acumulado: r4(debitoAcumulado),
+            precio_subyacente: S0,
+            orden_id: respuesta.id,
+            client_order_id: clientOrderId,
+            estado_orden: String(respuesta.status ?? '').toUpperCase(),
+        });
+
+        const rol = doc.rolls[doc.rolls.length - 1];
+
+        // Si Alpaca ya la reporta llena en la misma respuesta, se aplica de una vez
+        if (String(respuesta.status ?? '').toLowerCase() === 'filled') aplicarRol(doc, rol);
+
+        await doc.save();
+
+        return {
+            estado: doc.estado,
+            estado_rol: rol.estado,
+            orden_id: respuesta.id,
+            corto_anterior: cortoAnterior,
+            corto_nuevo: cortoNuevo,
+            debito_acumulado: r4(debitoAcumulado),
+            mensaje: rol.estado === 'APLICADO'
+                ? 'La orden del rol se llenó: la pierna corta ya es el corto nuevo.'
+                : 'Orden del rol enviada. La pierna corta cambia cuando la orden se llene; consulta el seguimiento.',
+            pmcc: doc,
+        };
+    } finally {
+        await liberar(PMCC, doc._id);
+    }
+};
+
+// 6. Listar (?ticker=&estado=&limite=&pagina=)
+export const listar = async (query = {}) => {
+    const filtro = {};
+    if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();
+    if (presente(query.estado)) filtro.estado = String(query.estado).trim().toUpperCase();
+    const limite = Math.min(Math.max(Number.parseInt(query.limite, 10) || 50, 1), 200);
+    const pagina = Math.max(Number.parseInt(query.pagina, 10) || 1, 1);
+
+    const [total, items] = await Promise.all([
+        PMCC.countDocuments(filtro),
+        PMCC.find(filtro).sort({ createdAt: -1 }).skip((pagina - 1) * limite).limit(limite),
+    ]);
+
+    return { total, pagina, limite, items };
+};
+
+// 7. Obtener una
+export const obtener = async (id) => cargar(id);
+
+// 8. Eliminar: solo si no tiene nada vivo en Alpaca
+export const eliminar = async (id) => {
+    const doc = await cargar(id);
+
+    if (['ENVIADA', 'PARCIAL', 'ABIERTA'].includes(doc.estado)) {
+        throw boom.conflict(`No se puede borrar una PMCC en ${doc.estado}: tiene una orden o posición viva en Alpaca. Ciérrala allá primero.`);
+    }
+
+    await doc.deleteOne();
+
+    return doc;
 };

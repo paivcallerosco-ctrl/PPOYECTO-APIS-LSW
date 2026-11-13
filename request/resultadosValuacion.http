@@ -1,5 +1,8 @@
 @api = http://localhost:3020/api/v1/resultados-valuacion
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
 ### GET - Todos
 GET {{api}}
 
@@ -8,6 +11,7 @@ GET {{api}}/PEGA_AQUI_EL_ID
 
 ### POST - Guardar una valuación (datos de ejemplo)
 POST {{api}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {

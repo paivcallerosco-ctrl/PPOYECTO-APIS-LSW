@@ -14,14 +14,13 @@ import { ivNewtonRaphson } from '../quant/iv.js';
 import {
     MULTIPLICADOR,
     DIAS_HABILES_ANIO,
-    volatilidadRealizada,
-    volatilidadParkinson,
     perfilGamma,
     accionesDeCobertura,
     nivelesRebalanceo,
     simularCobertura,
     monteCarloGamma,
 } from '../quant/gammaScalping.js';
+import { volatilidadRealizada, volatilidadParkinson } from '../quant/volatilidad.js';
 import { getBroker } from './brokers/index.js';
 import { leerOCC } from '../utils/occ.js';
 
@@ -44,7 +43,7 @@ const PESOS = {
     backtest: 0.25,       // qué habría dado la cobertura con los movimientos reales de los últimos días
     spread: 0.15,         // spread bid-ask del straddle (menos es mejor): cada rebalanceo y la salida lo pagan
     tendencia_vol: 0.15,  // HV de 5 días contra HV de 20: >1 = la acción se está moviendo más ahora
-    liquidez: 0.10,       // volumen en dólares de la acción
+    liquidez: 0.10,       // volumen negociado de las dos opciones del straddle
 };
 
 const r2 = (x) => Number(Number(x).toFixed(2));
@@ -135,6 +134,8 @@ const agruparCadena = (snapshots) => {
             ask: snap?.latestQuote?.ap ?? null,
             delta: snap?.greeks?.delta ?? null,
             iv: snap?.impliedVolatility ?? null,
+            // Volumen diario negociado del contrato de opción, no el de la acción subyacente.
+            volumen: Number.isFinite(Number(snap?.dailyBar?.v)) ? Number(snap.dailyBar.v) : null,
         };
 
         ((porFecha[meta.fecha_vencimiento] ??= {})[meta.strike] ??= {})[meta.tipo === 'CALL' ? 'call' : 'put'] = c;
@@ -189,6 +190,11 @@ const evaluarFinalista = async (a, broker) => {
     if (!(ivC > 0) || !(ivP > 0)) return { descarte: 'No se pudo obtener la volatilidad implícita del straddle.' };
 
     const ivProm = (ivC + ivP) / 2;
+    // Usamos el menor volumen de las dos piernas: la liquidez del straddle queda limitada
+    // por la pierna menos negociada. Si Alpaca no entrega volumen, queda como null.
+    const volumenOpcionesMin = Number.isFinite(call.volumen) && Number.isFinite(put.volumen)
+        ? Math.min(call.volumen, put.volumen)
+        : null;
     const mercado = { precio_subyacente: a.spot, tasa_libre_riesgo: TASA_LIBRE_RIESGO, volatilidad: ivProm };
     const legs = valuarPiernas(
         [
@@ -196,7 +202,7 @@ const evaluarFinalista = async (a, broker) => {
             { accion: 'COMPRA', tipo: 'PUT', strike: mejor.k, cantidad: 1, prima: mid(put), iv: ivP, fecha_vencimiento: fecha },
         ],
         mercado
-    );
+    );3
     const m = { S: a.spot, r: TASA_LIBRE_RIESGO, q: 0 };
     const perfil = perfilGamma(legs, m);
     const Tmin = Math.min(...legs.map((p) => p.T));
@@ -217,7 +223,7 @@ const evaluarFinalista = async (a, broker) => {
     const { objetivo: acciones } = accionesDeCobertura(perfil.delta_neta);
 
     return {
-        fecha, mejor, call, put, ivC, ivP, ivProm, legs, perfil, prima, acciones,
+        fecha, mejor, call, put, ivC, ivP, ivProm, volumenOpcionesMin, legs, perfil, prima, acciones,
         backtest: { ...backtest, retorno: prima > 0 ? backtest.pl_total / prima : null },
         mc,
         niveles: nivelesRebalanceo(legs, m, UMBRAL_DELTA, acciones),
@@ -248,7 +254,7 @@ const armarMotivo = (a, e, ventaja) => {
  * @param {string} [datos.broker]
  */
 export const recomendarGammaScalping = async ({ universo, spots, barras, poder_compra, broker = 'alpaca' }) => {
-    // Etapa 1: movimiento y liquidez con barras (sin llamadas extra a Alpaca)
+    // Etapa 1: movimiento y liquidez con barras 
     const acciones = universo.map((t) => metricasAccion(t, barras[t], spots[t])).filter(Boolean);
     const descartadas = [];
 
@@ -257,7 +263,7 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
         if (poder_compra != null && a.spot * MULTIPLICADOR * COSTO_MIN_STRADDLE > poder_compra) {
             descartadas.push({ ticker: a.ticker, motivo: `Un straddle de ${a.ticker} costaría más que el poder de compra (${usd(poder_compra)} USD).` });
 
-            return false;
+             return false;
         }
 
         return true;
@@ -270,7 +276,8 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
         .sort((a, b) => (0.5 * rHv(b) + 0.3 * rPark(b) + 0.2 * rLiq(b)) - (0.5 * rHv(a) + 0.3 * rPark(a) + 0.2 * rLiq(a)))
         .slice(0, FINALISTAS);
 
-    // Etapa 2: cadena de opciones solo para las finalistas
+    // Etapa 2: Analizar cadena de opciones solo para las finalistas
+    
     const resultados = await enLotes(finalistas, CONCURRENCIA, async (a) => {
         try {
             const e = await evaluarFinalista(a, broker);
@@ -289,7 +296,7 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
         }
     });
 
-    const candidatas = resultados.filter(Boolean).filter(({ a, e }) => {
+    const candidatasConCapital = resultados.filter(Boolean).filter(({ a, e }) => {
         if (poder_compra != null && e.prima > poder_compra) {
             descartadas.push({ ticker: a.ticker, motivo: `El straddle (${usd(e.prima)} USD) no cabe en el poder de compra (${usd(poder_compra)} USD).` });
 
@@ -299,13 +306,29 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
         return true;
     });
 
-    // Puntaje 0..100 comparando a las candidatas entre sí
+    // Regla obligatoria de Gamma Scalping: solo recomendar si la HV supera la IV que
+    // se pagaría por el straddle. Las empresas sin ventaja se explican en descartadas.
+    const candidatas = candidatasConCapital.filter(({ a, e }) => {
+        const ventajaVol = a.hv_ref / e.ivProm - 1;
+
+        if (!(ventajaVol > 0)) {
+            descartadas.push({
+                ticker: a.ticker,
+                motivo: `Se descarta: HV de referencia (${pct(a.hv_ref)}) no supera la IV del straddle (${pct(e.ivProm)}).`,
+            });
+            return false;
+        }
+
+        return true;
+    });
+
+    // Puntaje comparando a las candidatas entre sí
     const ventaja = ({ a, e }) => a.hv_ref / e.ivProm - 1;
-    const rVen = rango(candidatas, ventaja);
-    const rBack = rango(candidatas, ({ e }) => e.backtest.retorno);
-    const rSpread = rango(candidatas, ({ e }) => e.spread_promedio, true);
-    const rTend = rango(candidatas, ({ a }) => a.tendencia_vol);
-    const rVol = rango(candidatas, ({ a }) => a.volumen_dolar_20d);
+    const rVen = rango(candidatas, ventaja);//Clasifica las empresas según su ventaja de volatilidad
+    const rBack = rango(candidatas, ({ e }) => e.backtest.retorno);//Clasifica las empresas
+    const rSpread = rango(candidatas, ({ e }) => e.spread_promedio, true);//Clasifica las empresas según su ventaja de volatilidad
+    const rTend = rango(candidatas, ({ a }) => a.tendencia_vol);//Clasifica las empresas según su tendencia de volatilidad
+    const rVol = rango(candidatas, ({ e }) => e.volumenOpcionesMin);//Clasifica las empresas según el volumen negociado de sus opciones
 
     const empresas = candidatas
         .map((c) => ({
@@ -337,8 +360,8 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
                     strike: e.mejor.k,
                     vencimiento: e.fecha,
                     dias_al_vencimiento: Math.round(diasHasta(e.fecha)),
-                    call: { occ: e.call.occ, prima: r2(mid(e.call)), iv: r4(e.ivC), delta: e.call.delta != null ? r4(e.call.delta) : null },
-                    put: { occ: e.put.occ, prima: r2(mid(e.put)), iv: r4(e.ivP), delta: e.put.delta != null ? r4(e.put.delta) : null },
+                    call: { occ: e.call.occ, prima: r2(mid(e.call)), iv: r4(e.ivC), delta: e.call.delta != null ? r4(e.call.delta) : null, volumen: e.call.volumen },
+                    put: { occ: e.put.occ, prima: r2(mid(e.put)), iv: r4(e.ivP), delta: e.put.delta != null ? r4(e.put.delta) : null, volumen: e.put.volumen },
                     debito_por_contrato: r2(e.prima),
                 },
                 cobertura: {
@@ -365,6 +388,7 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
                     theta_dia_por_contrato: r2(p.theta_dia_por_contrato),
                     vega_1pct_por_contrato: r2(p.vega_1pct_por_contrato),
                     spread_promedio: r4(e.spread_promedio),
+                    volumen_minimo_opciones: e.volumenOpcionesMin,
                     volumen_dolar_20d: Math.round(a.volumen_dolar_20d),
                 },
                 backtest: {

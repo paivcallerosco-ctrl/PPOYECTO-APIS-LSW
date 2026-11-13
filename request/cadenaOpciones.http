@@ -1,6 +1,9 @@
 //Cadena de Opciones
 @api = http://localhost:3020/api/v1/cadenas-opciones
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
 ### GET - Todas las cadenas de opciones
 GET {{api}}
 
@@ -10,6 +13,7 @@ GET {{api}}/6ac6fec23b646bb972e17d59
 //POST
 ### Agregar una cadena de opciones
 POST {{api}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {

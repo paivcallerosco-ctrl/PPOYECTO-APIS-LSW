@@ -1,5 +1,6 @@
 // Adaptador de Alpaca (paper trading por defecto).
-// Contrato: sin llaves → boom.serverUnavailable (503); error del broker → boom.badGateway (502).
+// Contrato: sin llaves → boom.serverUnavailable (503); error del broker o sin respuesta a tiempo → boom.badGateway (502).
+// config.ALPACA_TRADING_URL y config.ALPACA_DATA_URL son URLs base SIN versión: aquí se agrega /v2 o /v1beta1.
 import boom from '@hapi/boom';
 import config from '../../../../config/config.js';
 
@@ -15,14 +16,30 @@ const headers = () => ({
     'Content-Type': 'application/json',
 });
 
-const fetchJson = async (url, options = {}) => {
-    let res;
+// fetch con límite de tiempo: si Alpaca no responde, la petición no se queda colgada
+const fetchAlpaca = async (url, options = {}) => {
     try {
-        res = await fetch(url, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
+        return await fetch(url, {
+            ...options,
+            headers: { ...headers(), ...(options.headers || {}) },
+            signal: AbortSignal.timeout(config.ALPACA_TIMEOUT_MS),
+        });
     } catch (error) {
+        if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+            throw boom.badGateway(`Alpaca no respondió en ${config.ALPACA_TIMEOUT_MS} ms.`);
+        }
         throw boom.badGateway(`No se pudo conectar con Alpaca: ${error.message}`);
     }
-    const texto = await res.text();
+};
+
+const fetchJson = async (url, options = {}) => {
+    const res = await fetchAlpaca(url, options);
+    let texto;
+    try {
+        texto = await res.text();
+    } catch (error) {
+        throw boom.badGateway(`Alpaca cortó la respuesta: ${error.message}`);
+    }
     let body = {};
     try { body = texto ? JSON.parse(texto) : {}; } catch { body = { raw: texto }; }
     if (!res.ok) {
@@ -36,12 +53,12 @@ const fetchJson = async (url, options = {}) => {
 
 export const obtenerCuenta = async () => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/account`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/account`);
 };
 
 export const obtenerPosiciones = async () => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/positions`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/positions`);
 };
 
 export const listarOrdenes = async ({ status, after, until, limit } = {}) => {
@@ -52,26 +69,51 @@ export const listarOrdenes = async ({ status, after, until, limit } = {}) => {
     if (until) params.set('until', until);
     if (limit) params.set('limit', limit);
     const qs = params.toString();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/orders${qs ? `?${qs}` : ''}`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders${qs ? `?${qs}` : ''}`);
 };
 
 export const consultarOrden = async (id) => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/orders/${encodeURIComponent(id)}`);
+    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders/${encodeURIComponent(id)}`);
 };
 
 export const enviarOrden = async (orden) => {
     llaves();
-    return fetchJson(`${config.ALPACA_TRADING_URL}/orders`, {
+    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders`, {
         method: 'POST',
         body: JSON.stringify(orden),
     });
 };
 
+// Una orden por el client_order_id que le pusimos al enviarla. Sirve para recuperar una orden que Alpaca SÍ
+// recibió aunque la respuesta se perdió (corte de red o timeout): así no se manda una segunda vez.
+export const consultarOrdenPorClienteId = async (clientOrderId) => {
+    llaves();
+    const params = new URLSearchParams({ client_order_id: String(clientOrderId) });
+    return fetchJson(`${config.ALPACA_TRADING_URL}/v2/orders:by_client_order_id?${params}`);
+};
+
+// Actividades de la cuenta que no son operaciones: asignaciones (OPASN) y expiraciones (OPEXP) de opciones, etc.
+// desde: fecha (Date o 'YYYY-MM-DD'). Devuelve [{ id, activity_type, date, symbol, qty, ... }].
+export const obtenerActividades = async ({ tipos = ['OPASN', 'OPEXP'], desde = null, porPagina = 100, maxPaginas = 10 } = {}) => {
+    llaves();
+    const params = new URLSearchParams({ activity_types: tipos.join(','), direction: 'desc', page_size: String(porPagina) });
+    if (desde) params.set('after', new Date(desde).toISOString());
+    const salida = [];
+    for (let pagina = 0; pagina < maxPaginas; pagina++) {
+        const data = await fetchJson(`${config.ALPACA_TRADING_URL}/v2/account/activities?${params}`);
+        const lote = Array.isArray(data) ? data : [];
+        salida.push(...lote);
+        if (lote.length < porPagina) break;
+        params.set('page_token', lote[lote.length - 1].id);
+    }
+    return salida;
+};
+
 export const cancelarOrden = async (id) => {
     llaves();
-    const url = `${config.ALPACA_TRADING_URL}/orders/${encodeURIComponent(id)}`;
-    const res = await fetch(url, { method: 'DELETE', headers: headers() });
+    const url = `${config.ALPACA_TRADING_URL}/v2/orders/${encodeURIComponent(id)}`;
+    const res = await fetchAlpaca(url, { method: 'DELETE' });
     if (res.status === 204 || res.ok) return { id, cancelada: true };
     const body = await res.json().catch(() => ({}));
     throw boom.badGateway(`Alpaca: ${body?.message || `No se pudo cancelar la orden ${id}`}`);
@@ -117,7 +159,7 @@ export const obtenerSpot = async (tickers) => {
         .map((x) => String(x).trim().toUpperCase()).filter(Boolean);
     if (!lista.length) return {};
     const params = new URLSearchParams({ symbols: lista.join(','), feed: 'iex' });
-    // 👇 CAMBIO: Acciones usan /v2/
+    // Acciones: Data API /v2
     const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/snapshots?${params}`);
     const mapa = data?.snapshots ?? data ?? {};
     const out = {};
@@ -158,7 +200,7 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
         });
         try {
             for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
-                // 👇 CAMBIO: Acciones usan /v2/
+                // Acciones: Data API /v2
                 const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/bars?${params}`);
                 for (const [sym, barras] of Object.entries(data?.bars ?? {})) {
                     (salida[sym] ??= []).push(...(barras ?? []));
@@ -173,5 +215,43 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
 
     const porSimbolo = Math.max(Number(limit) || 0, 1);
     for (const sym of Object.keys(salida)) salida[sym] = salida[sym].slice(-porSimbolo);
+    return salida;
+};
+
+// Noticias (Benzinga vía Alpaca) de uno o varios tickers, de la más nueva a la más vieja.
+// Devuelve [{ id, titular, resumen, fuente, url, fecha, tickers }]. horas = ventana hacia atrás desde ahora.
+export const obtenerNoticias = async ({ symbols, horas = 72, porPagina = 50, maxPaginas = 6 } = {}) => {
+    llaves();
+    const lista = (Array.isArray(symbols) ? symbols : [symbols])
+        .map((x) => String(x ?? '').trim().toUpperCase()).filter(Boolean);
+    if (lista.length === 0) return [];
+
+    const params = new URLSearchParams({
+        symbols: lista.join(','),
+        start: new Date(Date.now() - horas * 60 * 60 * 1000).toISOString(),
+        end: new Date().toISOString(),
+        limit: String(porPagina),
+        sort: 'desc',
+        include_content: 'false',
+    });
+
+    const salida = [];
+    for (let pagina = 0; pagina < maxPaginas; pagina++) {
+        // Noticias: Data API /v1beta1
+        const data = await fetchJson(`${config.ALPACA_DATA_URL}/v1beta1/news?${params}`);
+        for (const n of data?.news ?? []) {
+            salida.push({
+                id: n.id,
+                titular: n.headline ?? '',
+                resumen: n.summary ?? '',
+                fuente: n.source ?? null,
+                url: n.url ?? null,
+                fecha: n.created_at ?? n.updated_at ?? null,
+                tickers: (n.symbols ?? []).map((s) => String(s).toUpperCase()),
+            });
+        }
+        if (!data?.next_page_token) break;
+        params.set('page_token', data.next_page_token);
+    }
     return salida;
 };
