@@ -1,9 +1,13 @@
-// FIC: Página única del screener de estrategias (3 modos). Orden visual: empresa → GRÁFICA ARRIBA → cores |
+//Página única del screener de estrategias (3 modos). Orden visual: empresa → GRÁFICA ARRIBA → cores |
 // recomendadas + desglose | panel operativo → noticias e institucionales.
-// FIC: Single strategy-screener page (3 modes) with the chart on top.
-import { useMemo, useState } from 'react';
+//  Single strategy-screener page (3 modes) with the chart on top.
+import { Usuarios } from '../components/Usuarios';
+import { useEffect, useMemo, useState } from 'react';
 import type { CoreConfig, Evaluacion, Modo, PlanInput, StrategyId } from '../types/screener';
-import TopBar from '../components/TopBar';
+import TopBar, { type Vista } from '../components/TopBar';
+import PosicionesPage from './PosicionesPage';
+import OrdenesPage from './OrdenesPage';
+import useMercado from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
 import CandleChart, { type Capas, type Resaltado } from '../components/CandleChart';
 import CoresPanel from '../components/CoresPanel';
@@ -32,7 +36,19 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'volumen', nombre: 'Volumen', color: 'var(--dim)' },
 ];
 
+// Navegación por hash (#/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html)
+const vistaDeHash = (): Vista => {
+  const h = window.location.hash.replace(/^#\/?/, '');
+  return h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'screener';
+};
+
 export default function StrategyScreenerPage() {
+  const [vista, setVista] = useState<Vista>(vistaDeHash);
+  useEffect(() => {
+    const cambiar = () => { setVista(vistaDeHash()); window.scrollTo({ top: 0 }); };
+    window.addEventListener('hashchange', cambiar);
+    return () => window.removeEventListener('hashchange', cambiar);
+  }, []);
   const [ticker, setTicker] = useState('TSLA');
   const [modo, setModo] = useState<Modo>('EMPRESA');
   const [filtro, setFiltro] = useState<StrategyId>('wheel');
@@ -43,7 +59,9 @@ export default function StrategyScreenerPage() {
   const [resaltado, setResaltado] = useState<Resaltado | null>(null);
   const [animar, setAnimar] = useState(0);
 
-  const a = analizar(ticker);
+  // Velas y noticias reales del backend; mientras cargan (o si fallan) la gráfica usa la demo
+  const mercado = useMercado(ticker);
+  const a = analizar(ticker, mercado.datos);
 
   // Evaluaciones de la lista según el modo (los pesos solo cambian la suma, el resto viene de memoria)
   const grupos: Grupo[] = useMemo(() => {
@@ -53,7 +71,7 @@ export default function StrategyScreenerPage() {
   }, [modo, filtro, config, a]);
 
   const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId }>(() => ({ ticker: 'TSLA', estrategia: grupos[0].filas[0].estrategia }));
-  const ev = evaluar(analizar(seleccion.ticker), seleccion.estrategia, config, override);
+  const ev = evaluar(seleccion.ticker === ticker ? a : analizar(seleccion.ticker), seleccion.estrategia, config, override);
   const capas: Capas = {
     sr: config.sr.activo, tendencia: config.tendencia.activo, institucional: config.institucional.activo,
     noticias: config.noticias.activo, calendario: config.calendario.activo, operacion: extra.operacion, volumen: extra.volumen,
@@ -67,6 +85,7 @@ export default function StrategyScreenerPage() {
   };
 
   const cambiarTicker = (t: string) => {
+    if (vista !== 'screener') window.location.hash = '#/screener';
     setTicker(t);
     const mejor = ordenar(ESTRATEGIAS.map((e) => evaluar(analizar(t), e.id, config)))[0];
     setSeleccion({ ticker: t, estrategia: mejor.estrategia });
@@ -84,21 +103,29 @@ export default function StrategyScreenerPage() {
 
   return (
     <>
-      <TopBar onTicker={cambiarTicker} />
-      <main className="page">
+      <TopBar vista={vista} onTicker={cambiarTicker} />
+      {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
+      {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
+         {vista === 'clase' && <main className="page"><Usuarios /></main>}
+      {vista === 'screener' && <main className="page">
         <QuoteHeader a={a} />
 
         <section className="panel" aria-label="Gráfica histórica de velas">
           <div className="chart-bar">
             <b className="num" style={{ color: 'var(--text-strong)' }}>{ticker}</b>
             <span className="muted" style={{ fontSize: 12 }}>Diario</span>
+            {mercado.cargando
+              ? <span className="tag">Cargando velas…</span>
+              : a.fuente === 'REAL'
+                ? <span className="tag ok" title="GET /mercado/barras y GET /noticias. Institucional y calendario siguen siendo demo.">Velas reales · Alpaca IEX</span>
+                : <span className="tag warn" title={mercado.motivoDemo ?? undefined}>DEMO{mercado.motivoDemo ? ` · ${mercado.motivoDemo.slice(0, 70)}` : ''}</span>}
             <div className="seg">
               {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={rango === v ? 'on' : ''} onClick={() => setRango(v as number)}>{t}</button>)}
             </div>
             <div className="layers" role="group" aria-label="Capas de la gráfica">
               {CHIPS.map((c) => (
                 <button key={c.id} type="button" className={`chip ${capas[c.id] ? 'on' : ''}`} style={{ color: capas[c.id] ? undefined : 'var(--dim)' }} aria-pressed={capas[c.id]} onClick={() => toggleCapa(c.id)}>
-                  <i style={{ background: c.color }} />{c.nombre}
+                  <i style={{ background: c.color }} />{c.nombre}{a.fuente === 'REAL' && (c.id === 'institucional' || c.id === 'calendario') ? ' · demo' : ''}
                 </button>
               ))}
             </div>
@@ -126,7 +153,7 @@ export default function StrategyScreenerPage() {
           }} />
         )}
 
-        <h2 className="demo-t">Análisis visual (datos de demostración)</h2>
+        <h2 className="demo-t">Análisis visual {a.fuente === 'REAL' ? '(velas reales; institucional, calendario y fundamentales de demostración)' : '(datos de demostración)'}</h2>
         <div className="main">
           <CoresPanel config={config} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))} onRestablecer={() => setConfig(configInicial())} />
           <div className="center">
@@ -138,8 +165,8 @@ export default function StrategyScreenerPage() {
         </div>
 
         <EventTables a={a} resaltado={resaltado} onResaltar={setResaltado} />
-        <p className="foot">La sección «Recomendaciones reales» viene del backend (Alpaca paper). La gráfica, los cores y el panel operativo de abajo usan datos de demostración mientras no existan /mercado/barras y los demás endpoints de QUE-DEBE-LLEVAR.md. Información educativa, no es asesoría de inversión. El sistema sugiere, la persona decide y ejecuta.</p>
-      </main>
+        <p className="foot">«Recomendaciones reales», las velas y las noticias vienen del backend (Alpaca paper). Institucional, calendario, fundamentales y el panel operativo de abajo son de demostración hasta que existan sus endpoints (ver QUE-DEBE-LLEVAR.md). Información educativa, no es asesoría de inversión. El sistema sugiere, la persona decide y ejecuta.</p>
+      </main>}
     </>
   );
 }

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StrategyId } from '../types/screener';
 import { ESTRATEGIAS, colorEstrategia, nombreEstrategia } from '../lib/strategies';
 import { n0, n2 } from '../lib/format';
-import { PERFILES } from '../lib/mockData';
 import {
   cerrarSesion, EVENTO_SESION, ejecutarPosicion, eliminarPosicion, ErrorApi, getRecomendaciones, guardarPosicion, iniciarSesion, leerSesion,
   puedeEjecutar, type EmpresaRecomendada, type RespuestaRecomendaciones, type Sesion,
@@ -27,7 +26,7 @@ interface Props {
 const IDS: StrategyId[] = ['pmcc', 'wheel', 'ratio_backspread', 'gamma_scalping'];
 
 /** Sesión actual; se actualiza al entrar, salir o cuando vence el token. */
-const useSesion = () => {
+export const useSesion = () => {
   const [sesion, setSesion] = useState<Sesion | null>(leerSesion);
   useEffect(() => {
     const leer = () => setSesion(leerSesion());
@@ -212,7 +211,7 @@ function Encabezado({ r }: { r: RespuestaRecomendaciones }) {
 }
 
 /** Inicio de sesión con POST /auth. El token vive solo en esta pestaña (sessionStorage). */
-function SesionBox() {
+export function SesionBox() {
   const sesion = useSesion();
   const [abierto, setAbierto] = useState(false);
   const [email, setEmail] = useState('');
@@ -290,7 +289,7 @@ function Operar({ fila, onCerrar, onVerEnGrafica }: { fila: Fila; onCerrar: () =
       <div className="panel-h">
         <h2>{nombreEstrategia(estrategia)} · {e.ticker}</h2>
         <span className="sp" />
-        {onVerEnGrafica && PERFILES.some((p) => p.ticker === e.ticker) && <button type="button" className="ghost" onClick={() => onVerEnGrafica(e.ticker, estrategia)}>Ver en la gráfica (demo)</button>}
+        {onVerEnGrafica && <button type="button" className="ghost" onClick={() => onVerEnGrafica(e.ticker, estrategia)}>Ver en la gráfica</button>}
         <button type="button" className="ghost" onClick={onCerrar} aria-label="Cerrar">✕</button>
       </div>
       <p className="num" style={{ margin: '4px 0' }}>{contratoTxt(estrategia, e)}</p>

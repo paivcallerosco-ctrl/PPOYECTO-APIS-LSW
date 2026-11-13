@@ -114,6 +114,8 @@ export interface Analisis {
   volUsdM: number;
   calidadFinanciera: number; // 0..100
   calidadLiquidez: number; // 0..100
+  /** REAL = velas (y noticias) del backend; DEMO = todo generado. Institucional, calendario y fundamentales siempre son demo. */
+  fuente?: 'REAL' | 'DEMO';
 }
 
 export interface Pierna {

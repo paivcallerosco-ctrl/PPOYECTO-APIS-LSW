@@ -27,6 +27,7 @@ import systemRoutes from './system.routes.js';
 import monitorRoutes from './monitor.routes.js';
 import recomendacionesRoutes from './recomendaciones.routes.js';
 import noticiasRoutes from './noticias.routes.js';
+import mercadoRoutes from './mercado.routes.js';
 import indicadoresRoutes from './indicadores.routes.js';
 import authRoutes from './auth.routes.js';
 import { contexto } from '../../../middlewares/contexto.middleware.js';
@@ -79,6 +80,7 @@ const routerAPI = (app) => {
   router.use('/recomendaciones', recomendacionesRoutes);
   router.use('/noticias', noticiasRoutes);
   router.use('/indicadores', indicadoresRoutes);
+  router.use('/mercado', mercadoRoutes);
 
   return router;
 };

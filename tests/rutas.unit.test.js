@@ -313,3 +313,43 @@ test('x-broker: ibkr sin IBKR_ACCOUNT_ID → 503 "IBKR no está configurado" (la
     assert.match(r.json.message, /IBKR no está configurado/);
     assert.equal(r.headers.get('x-broker'), 'ibkr');
 });
+
+// ---------- /mercado/barras (velas de la gráfica de la PWA) ----------
+
+test('GET /mercado/barras: velas ordenadas de la más vieja a la más nueva con { t, o, h, l, c, v }', async () => {
+    const original = alpaca.obtenerBars;
+    let pedido;
+    alpaca.obtenerBars = async (opciones) => {
+        pedido = opciones;
+        return { AAPL: [
+            { t: '2026-11-11T05:00:00Z', o: 171, h: 174, l: 170, c: 173, v: 1200 },
+            { t: '2026-11-10T05:00:00Z', o: 170, h: 172, l: 169, c: 171, v: 1000 },
+        ] };
+    };
+    try {
+        const r = await pedir('/mercado/barras?ticker=aapl&dias=120');
+        assert.equal(r.status, 200);
+        assert.equal(r.json.data.ticker, 'AAPL');
+        assert.deepEqual(r.json.data.barras.map((b) => b.c), [171, 173]);
+        assert.deepEqual(Object.keys(r.json.data.barras[0]), ['t', 'o', 'h', 'l', 'c', 'v']);
+        assert.equal(pedido.limit, 120);
+        assert.equal(pedido.timeframe, '1Day');
+    } finally {
+        alpaca.obtenerBars = original;
+    }
+});
+
+test('GET /mercado/barras: sin ticker o dias fuera de rango → 400; sin barras → 404; es libre (no pide token)', async () => {
+    assert.equal((await pedir('/mercado/barras')).status, 400);
+    assert.equal((await pedir('/mercado/barras?ticker=AAPL&dias=5')).status, 400);
+    assert.equal((await pedir('/mercado/barras?ticker=AAPL&dias=abc')).status, 400);
+    const original = alpaca.obtenerBars;
+    alpaca.obtenerBars = async () => ({});
+    try {
+        const r = await pedir('/mercado/barras?ticker=ZZZZ', { sinToken: true });
+        assert.equal(r.status, 404);
+        assert.match(r.json.message, /no tiene barras/);
+    } finally {
+        alpaca.obtenerBars = original;
+    }
+});
