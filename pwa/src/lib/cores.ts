@@ -193,7 +193,8 @@ const memo = new Map<string, Precalculo>();
 
 /** Plan + Monte Carlo + backtest + sub-puntajes (no dependen de los pesos, se guardan en memoria). */
 export const precalcular = (a: Analisis, id: StrategyId, override?: Parameters<typeof construirPlan>[2]): Precalculo => {
-  const clave = `${a.perfil.ticker}|${id}|${JSON.stringify(override ?? {})}`;
+  // La fuente y la última vela van en la clave: al llegar las velas reales no se reusa el cálculo hecho con la demo
+  const clave = `${a.perfil.ticker}|${a.fuente ?? 'DEMO'}|${a.velas[a.velas.length - 1]?.fecha}|${a.velas.length}|${id}|${JSON.stringify(override ?? {})}`;
   const g = memo.get(clave);
   if (g) return g;
   const plan = construirPlan(a, id, override);

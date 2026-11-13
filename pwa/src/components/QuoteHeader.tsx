@@ -7,6 +7,9 @@ export default function QuoteHeader({ a }: { a: Analisis }) {
   const f = a.perfil.fundamentales;
   const n = a.velas.length;
   const res = a.calendario.find((e) => e.tipo === 'RESULTADOS');
+  // Con velas reales, lo que no sale de ellas sigue siendo demo: se marca con * para no confundirlo con un dato real
+  const real = a.fuente === 'REAL';
+  const DEMO = new Set(['Cap.', 'P/E', 'Deuda/EBITDA', 'Altman Z', 'Piotroski', 'Crec. ingr.', 'Margen op.', 'IV', 'IV Rank', 'Resultados']);
   const datos: [string, string, string?][] = [
     ['Cap.', f.capMercadoB >= 1000 ? `${(f.capMercadoB / 1000).toFixed(2)}T` : `${f.capMercadoB}B`],
     ['P/E', f.pe.toFixed(1)],
@@ -36,8 +39,9 @@ export default function QuoteHeader({ a }: { a: Analisis }) {
         </div>
       </div>
       <div className="snap">
-        {datos.map(([k, v, c]) => <div key={k}><span>{k}</span><b className={c}>{v}</b></div>)}
+        {datos.map(([k, v, c]) => <div key={k} title={real && DEMO.has(k) ? 'Dato de demostración: todavía no hay endpoint' : undefined}><span>{k}{real && DEMO.has(k) ? '*' : ''}</span><b className={c}>{v}</b></div>)}
       </div>
+      {real && <p className="muted" style={{ fontSize: 11, margin: '6px 2px 0', gridColumn: '1 / -1' }}>Precio, volumen, RSI, ATR, HV y medias: velas reales. * = dato de demostración (falta su endpoint).</p>}
     </section>
   );
 }

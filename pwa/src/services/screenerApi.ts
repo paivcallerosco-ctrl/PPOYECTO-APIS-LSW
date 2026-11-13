@@ -1,7 +1,7 @@
 // FIC: Servicios HTTP hacia el backend del equipo (Express, puerto 3020). Solo fetch nativo, AbortSignal opcional,
 // 2 reintentos en 5xx/429 (backoff 1 s / 2 s). Las rutas que guardan o mandan órdenes llevan el token de POST /auth.
 // FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
-import type { StrategyId } from '../types/screener';
+import type { Noticia, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
 export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1';
@@ -65,7 +65,8 @@ export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}
       if ((error as Error).name === 'AbortError') throw error;
       throw new ErrorApi('No hay conexión con la API. ¿Está corriendo "npm run dev" en la carpeta del backend?', 0);
     }
-    if ((res.status >= 500 || res.status === 429) && k < intentos) {
+    // Solo se reintentan fallas pasajeras. 503 = falta configurar algo (llaves, base): reintentar no lo arregla.
+    if ((res.status === 429 || res.status === 500 || res.status === 502 || res.status === 504) && k < intentos) {
       await esperar(1000 * (k + 1));
       continue;
     }
@@ -101,6 +102,55 @@ export const getRecomendaciones = (params: { estrategia?: StrategyId; ticker?: s
   return fetchConReintento<RespuestaRecomendaciones>(`/recomendaciones${q.toString() ? `?${q}` : ''}`, { signal });
 };
 
+/** GET /mercado/barras: velas diarias reales (Alpaca, feed IEX) → formato de la gráfica. */
+export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal): Promise<Vela[]> => {
+  const r = await fetchConReintento<{ ticker: string; barras: { t: string; o: number; h: number; l: number; c: number; v: number }[] }>(
+    `/mercado/barras?ticker=${encodeURIComponent(ticker)}&dias=${dias}`, { signal });
+  return r.barras.map((b) => ({ fecha: b.t.slice(0, 10), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+};
+
+interface NoticiaApi { titular: string; fecha: string; fuente: string | null; url: string | null; eventos: string[]; peso: number; tono: number }
+const TIPOS: Noticia['tipo'][] = ['RESULTADOS', 'CALIFICACION', 'LEGAL', 'PRODUCTO', 'DIRECTIVOS', 'FUSIONES', 'MACRO'];
+
+/** GET /noticias: noticias reales de los últimos 7 días, clasificadas por el backend → formato de la gráfica. */
+export const getNoticias = async (ticker: string, signal?: AbortSignal): Promise<Omit<Noticia, 'idx'>[]> => {
+  const r = await fetchConReintento<{ noticias: NoticiaApi[] }>(`/noticias?ticker=${encodeURIComponent(ticker)}&horas=168`, { signal });
+  return (r.noticias ?? []).filter((n) => n.fecha).map((n) => ({
+    fecha: n.fecha.slice(0, 10),
+    titular: n.titular,
+    tipo: (TIPOS.find((t) => n.eventos?.includes(t)) ?? 'MACRO') as Noticia['tipo'],
+    tono: n.tono > 0 ? 'POSITIVO' : n.tono < 0 ? 'NEGATIVO' : 'NEUTRO',
+    impacto: n.peso >= 3 ? 'ALTO' : n.peso >= 1 ? 'MEDIO' : 'BAJO',
+    fuente: n.fuente ?? 'Alpaca',
+  }));
+};
+
+// ---- Posiciones y órdenes (lecturas libres) ----
+
+/** Lo que regresa cada lista: { items } paginado o un arreglo (Ratio Spread). */
+export const listarPosiciones = async (estrategia: StrategyId | 'coberturas', signal?: AbortSignal): Promise<Record<string, any>[]> => {
+  const ruta = rutaPosicion(estrategia);
+  const r = await fetchConReintento<any>(`${ruta}?limite=100`, { signal });
+  return Array.isArray(r) ? r : (r?.items ?? []);
+};
+
+/** GET /:id/seguimiento: pregunta al broker cómo va la orden y actualiza la posición. */
+export const seguimientoPosicion = (estrategia: StrategyId | 'coberturas', id: string) =>
+  fetchConReintento<Record<string, any>>(`${rutaPosicion(estrategia)}/${encodeURIComponent(id)}/seguimiento`, {}, 0);
+
+export interface OrdenBroker {
+  id: string; cliente_orden_id?: string | null; simbolo?: string | null; lado?: string | null; tipo?: string | null;
+  qty?: string | null; filled_qty?: string | null; limite?: string | null; estado?: string | null; created_at?: string | null;
+}
+
+/** GET /orders: órdenes del broker (Alpaca paper). status = open | closed | all. */
+export const getOrdenes = (status: 'open' | 'closed' | 'all', signal?: AbortSignal) =>
+  fetchConReintento<{ broker: string; total: number; ordenes: OrdenBroker[] }>(`/orders?status=${status}&limit=100`, { signal });
+
+/** DELETE /orders/:id: cancela una orden que sigue abierta (pide token). */
+export const cancelarOrden = (id: string) =>
+  fetchConReintento<unknown>(`/orders/${encodeURIComponent(id)}`, { method: 'DELETE' }, 0);
+
 // ---- Escrituras (piden token) ----
 
 export const RUTA: Record<StrategyId, string> = {
@@ -127,6 +177,13 @@ export const guardarPosicion = async (estrategia: StrategyId, body: unknown) => 
 /** Paso 2: manda la orden a Alpaca paper. Solo después de que la persona lo confirma. */
 export const ejecutarPosicion = (estrategia: StrategyId, id: string) =>
   fetchConReintento<Record<string, unknown>>(`${RUTA[estrategia]}/${encodeURIComponent(id)}/ejecutar`, { method: 'POST' }, 0);
+
+/** Ejecutar o eliminar desde la pantalla de Posiciones (incluye Coberturas, que vive en /coberturas). */
+export const rutaPosicion = (e: StrategyId | 'coberturas') => (e === 'coberturas' ? '/coberturas' : RUTA[e]);
+export const ejecutarDesdeLista = (e: StrategyId | 'coberturas', id: string) =>
+  fetchConReintento<Record<string, unknown>>(`${rutaPosicion(e)}/${encodeURIComponent(id)}/ejecutar`, { method: 'POST' }, 0);
+export const eliminarDesdeLista = (e: StrategyId | 'coberturas', id: string) =>
+  fetchConReintento<unknown>(`${rutaPosicion(e)}/${encodeURIComponent(id)}`, { method: 'DELETE' }, 0);
 
 export const eliminarPosicion = (estrategia: StrategyId, id: string) =>
   fetchConReintento<unknown>(`${RUTA[estrategia]}/${encodeURIComponent(id)}`, { method: 'DELETE' }, 0);

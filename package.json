@@ -17,7 +17,9 @@
     "test:contrato": "npm run pact:consumer && npm run pact:provider",
     "limpiar:wheel": "babel-node --config-file ./src/.babelrc scripts/limpiar-pruebas-wheel.js",
     "pwa:instalar": "npm --prefix pwa install",
-    "pwa": "npm --prefix pwa run dev"
+    "pwa": "npm --prefix pwa run dev",
+    "pwa:build": "npm --prefix pwa run build",
+    "pwa:typecheck": "npm --prefix pwa run typecheck"
   },
   "keywords": [],
   "author": "",

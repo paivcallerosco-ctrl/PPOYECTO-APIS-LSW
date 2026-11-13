@@ -136,11 +136,11 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
         </label>
         <button type="button" className="buy" disabled={!revisado || ev.estado === 'BLOQUEADA'}
           onClick={() => setEnviada({ id: `DEMO-${p.ticker}-${Date.now().toString(36).toUpperCase()}`, hora: new Date().toLocaleTimeString('es-MX') })}>
-          Iniciar operación · {neto >= 0 ? 'recibir' : 'pagar'} {usd(Math.abs(neto))}
+          Simular operación (demo) · {neto >= 0 ? 'recibir' : 'pagar'} {usd(Math.abs(neto))}
         </button>
         {enviada && (
           <div className="result">
-            Orden enviada a Alpaca paper (simulada) · <span className="num">{enviada.id}</span> · {enviada.hora} — queda en Posiciones para su seguimiento.
+            Simulación (NO se mandó ninguna orden) · <span className="num">{enviada.id}</span> · {enviada.hora}. Para operar de verdad usa «Recomendaciones reales».
           </div>
         )}
         <span className="note">Con el backend: <code>POST {endpoint}</code> → <code>POST {endpoint}/:id/ejecutar</code>. Las órdenes de opciones solo se llenan de 9:30 a 16:00 (Nueva York).</span>

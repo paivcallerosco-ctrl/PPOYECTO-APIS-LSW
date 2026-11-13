@@ -3,8 +3,9 @@
 Pantalla única del screener del equipo Balines: recomendaciones **reales** del backend en sus 3 modos
 (Libre, Por estrategia, Por empresa) para las 4 estrategias (PMCC, The Wheel, Ratio/Backspread y Gamma Scalping),
 con inicio de sesión y el flujo **elegir → revisar → guardar en BORRADOR → confirmar → ejecutar en Alpaca paper**.
-Abajo queda el análisis visual (velas, 12 cores, desglose del puntaje y panel operativo) con datos de demostración,
-hasta que existan los endpoints de `QUE-DEBE-LLEVAR.md`.
+La gráfica usa **velas y noticias reales** (`/mercado/barras` y `/noticias`); institucional, calendario y fundamentales
+siguen siendo de demostración (marcados con `*` o "demo") hasta que existan sus endpoints (`QUE-DEBE-LLEVAR.md`).
+Arriba hay tres secciones: **Screener**, **Posiciones** y **Órdenes**. La versión de producción se puede instalar como app.
 
 ## Cómo correrlo (2 terminales)
 
@@ -39,16 +40,25 @@ así que no hay que configurar CORS en desarrollo.
    Las órdenes de opciones solo se llenan de 9:30 a 16:00 hora de Nueva York.
    Gamma Scalping no tiene `/ejecutar` en el backend: queda guardada y se ajusta con `/:id/ajustar`.
 6. "Eliminar borrador" borra la posición guardada si te arrepentiste antes de ejecutarla.
+7. **Posiciones** (`#/posiciones`): por estrategia, con **Seguimiento** (pregunta al broker y pasa ENVIADA → ABIERTA al llenarse),
+   **Ejecutar** y **Eliminar** para los BORRADOR.
+8. **Órdenes** (`#/ordenes`): abiertas, cerradas o todas, y **Cancelar** una abierta.
+9. El buscador de arriba acepta **cualquier** ticker de EE. UU. (la lista solo son sugerencias).
+10. El panel operativo de abajo es una **simulación**: su botón dice "Simular operación (demo)" y no manda nada.
 
 ## Endpoints que usa
 
 | Pantalla | Endpoint |
 |---|---|
+| Velas de la gráfica | `GET /mercado/barras?ticker=&dias=220` |
+| Noticias en la gráfica | `GET /noticias?ticker=&horas=168` |
 | Lista en 3 modos | `GET /recomendaciones`, `?estrategia=`, `?ticker=` |
 | Iniciar sesión | `POST /auth` |
 | Guardar | `POST /estrategias/pmcc`, `/wheel`, `/ratio-spread`, `/gamma-scalping` |
 | Ejecutar | `POST /estrategias/<e>/:id/ejecutar` (PMCC, Wheel, Ratio) |
 | Eliminar borrador | `DELETE /estrategias/<e>/:id` |
+| Posiciones | `GET /estrategias/<e>`, `GET /coberturas`, `GET .../:id/seguimiento` |
+| Órdenes | `GET /orders?status=`, `DELETE /orders/:id` |
 
 ## Variables (opcional, archivo `pwa/.env`)
 
@@ -59,7 +69,8 @@ así que no hay que configurar CORS en desarrollo.
 ## Otros comandos (dentro de `pwa/`)
 
 ```bash
-npm run build        # PWA en dist/
+npm run build        # PWA en dist/ (con manifest y service worker: se puede instalar)
+npm run preview      # sirve dist/ en http://localhost:4173 (con el mismo proxy a la API)
 npm run build:html   # un solo archivo en dist-html/index.html
 npm run typecheck
 ```
@@ -70,12 +81,16 @@ Stack: Vite 5, React 18, TypeScript 5.6. Solo `fetch` nativo y variables CSS; la
 
 ```
 src/
-  pages/StrategyScreenerPage.tsx   página y estado
+  pages/StrategyScreenerPage.tsx   página, navegación (#/screener, #/posiciones, #/ordenes) y estado
+  pages/PosicionesPage.tsx         posiciones por estrategia: seguimiento, ejecutar, eliminar
+  pages/OrdenesPage.tsx            órdenes del broker y cancelar
+  hooks/useMercado.ts              velas y noticias reales (si fallan, demo con el motivo)
   components/
     ApiRecomendaciones.tsx         recomendaciones REALES, sesión, guardar / ejecutar / eliminar
     CandleChart.tsx                velas + capas (demo)
     CoresPanel.tsx, StrategyList.tsx, ScoreBreakdown.tsx, OperationPanel.tsx (demo)
     QuoteHeader.tsx, TopBar.tsx, EventTables.tsx
   lib/            quant (r = 5 %, igual que el backend), estrategias, cores, indicadores, datos demo
-  services/screenerApi.ts          llamadas al backend con token y reintentos
+  services/screenerApi.ts          llamadas al backend con token y reintentos (solo 429/500/502/504; nunca al guardar o ejecutar)
+public/                            manifest.webmanifest, íconos y sw.js (service worker; nunca guarda /api)
 ```

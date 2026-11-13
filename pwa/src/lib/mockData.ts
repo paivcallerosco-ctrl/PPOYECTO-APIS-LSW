@@ -183,15 +183,47 @@ const generarCalendario = (perfil: PerfilEmpresa, hoy: string, ultimaRes: string
 
 const cache = new Map<string, Analisis>();
 
-/** Analiza una empresa: genera los datos demo y calcula todos los indicadores una sola vez (se guarda en memoria). */
-export const analizar = (ticker: string): Analisis => {
-  const guardado = cache.get(ticker);
+/** Datos REALES del backend que reemplazan a los de demostración (velas de /mercado/barras y noticias de /noticias). */
+export interface DatosReales {
+  velas: Vela[];
+  noticias?: Omit<Noticia, 'idx'>[];
+}
+
+/** Perfil de una empresa: el de la lista demo o uno genérico (con fundamentales de demostración) para cualquier ticker. */
+export const perfilDe = (ticker: string): PerfilEmpresa => {
+  const t = ticker.toUpperCase();
+  const conocido = PERFILES.find((p) => p.ticker === t);
+  if (conocido) return conocido;
+  return {
+    ...PERFILES[0], ticker: t, nombre: t, sector: 'Sector no disponible', bolsa: 'EE. UU.', dividendo: false,
+    ivRank: 40, fundamentales: { pe: 25, deudaEbitda: 1, altmanZ: 3, piotroski: 5, crecimientoIngresos: 0.05, margenOperativo: 0.15, capMercadoB: 100 },
+  };
+};
+
+/** Índice de la vela de esa fecha (o de la última anterior, si cayó en día inhábil); -1 si es anterior a todas. */
+const idxDeFecha = (fechas: string[], fecha: string): number => {
+  let k = -1;
+  for (let i = 0; i < fechas.length && fechas[i] <= fecha; i++) k = i;
+  return k;
+};
+
+/**
+ * Analiza una empresa y calcula todos los indicadores una sola vez (se guarda en memoria).
+ * Sin `reales` todo es de demostración. Con `reales` las velas (y las noticias, si vienen) son las del backend;
+ * institucional, calendario y fundamentales siguen siendo de demostración hasta que existan sus endpoints.
+ */
+export const analizar = (ticker: string, reales?: DatosReales | null): Analisis => {
+  const usarReales = !!reales && reales.velas.length >= 60;
+  const clave = usarReales ? `${ticker}|${reales!.velas[reales!.velas.length - 1].fecha}|${reales!.velas.length}|${reales!.noticias?.length ?? -1}` : ticker;
+  const guardado = cache.get(clave);
   if (guardado) return guardado;
-  const perfil = PERFILES.find((p) => p.ticker === ticker) ?? PERFILES[0];
+  const perfil = perfilDe(ticker);
   const rand = generador(semillaDe(perfil.ticker));
-  const fechas = habilesHasta(hoyUtc(), BARRAS);
-  const noticias = generarNoticias(perfil, fechas, rand);
-  const velas = generarVelas(perfil, fechas, noticias, rand);
+  const fechas = usarReales ? reales!.velas.map((v) => v.fecha) : habilesHasta(hoyUtc(), BARRAS);
+  const noticias: Noticia[] = usarReales && reales!.noticias
+    ? reales!.noticias.map((x) => ({ ...x, idx: idxDeFecha(fechas, x.fecha) })).filter((x) => x.idx >= 0).sort((x, y) => x.idx - y.idx)
+    : generarNoticias(perfil, fechas, rand);
+  const velas = usarReales ? reales!.velas : generarVelas(perfil, fechas, noticias, rand);
   const cierres = velas.map((v) => v.c);
   const n = velas.length;
   const spot = cierres[n - 1];
@@ -204,7 +236,7 @@ export const analizar = (ticker: string): Analisis => {
   const valorAdx = adx(velas);
   const { soportes, resistencias } = nivelesSR(velas.slice(-130));
   const institucional = generarInstitucional(fechas, velas, rand);
-  const ultimaRes = noticias.filter((x) => x.tipo === 'RESULTADOS').map((x) => x.fecha).pop() ?? fechas[n - 30];
+  const ultimaRes = noticias.filter((x) => x.tipo === 'RESULTADOS').map((x) => x.fecha).pop() ?? fechas[Math.max(n - 30, 0)];
   const calendario = generarCalendario(perfil, fechas[n - 1], ultimaRes, rand);
   const hv20 = volHistorica(cierres, 20);
   const iv = (0.5 * hv20 + 0.5 * perfil.vol) * perfil.ivPremium;
@@ -245,8 +277,9 @@ export const analizar = (ticker: string): Analisis => {
     calendario,
     diasAResultados: diasEntre(fechas[n - 1], calendario.find((e) => e.tipo === 'RESULTADOS')!.fecha),
     volUsdM, calidadFinanciera, calidadLiquidez,
+    fuente: usarReales ? 'REAL' : 'DEMO',
   };
-  cache.set(ticker, res);
+  cache.set(clave, res);
   return res;
 };
 

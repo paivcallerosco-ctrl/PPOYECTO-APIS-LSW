@@ -81,6 +81,19 @@ npm start        # producción: corre dist/index.js
 - Contrato OpenAPI en JSON: `GET /api/v1/sp/json` · Salud: `GET /api/v1/health`
 - Peticiones listas para probar: carpeta `request/` (extensión **REST Client** de VS Code).
 
+### 🖥️ Interfaz (PWA del screener, carpeta `pwa/`)
+
+```bash
+npm run dev            # terminal 1: el backend
+npm run pwa:instalar   # terminal 2, solo la primera vez
+npm run pwa            # terminal 2: abre http://localhost:5173
+npm run pwa:build      # versión de producción en pwa/dist (instalable como app)
+```
+
+Secciones: **Screener** (velas reales de `/mercado/barras`, noticias reales y recomendaciones reales con guardar → ejecutar),
+**Posiciones** (seguimiento, ejecutar o eliminar borradores de cada estrategia) y **Órdenes** (órdenes de Alpaca, cancelar).
+Ver `pwa/README.md`.
+
 ### 🔑 Sesión (token)
 Las rutas que **guardan o mandan órdenes** (POST, PUT, DELETE) piden `Authorization: Bearer <token>`. Las de cálculo
 (`/analizar`, `/optimizar`, `/sugerir`, `/quant/*`, `/metrics`, `/payoff-matrix`) y todas las GET son libres.
@@ -129,10 +142,10 @@ GitHub Actions (`.github/workflows/pruebas.yml`) corre en cada push: compilar, `
 | Ratio Spread | `/estrategias/ratio-spread` | analizar, sugerir strikes, guardar, piernas, ejecutar, seguimiento |
 | Gamma Scalping | `/estrategias/gamma-scalping` | analizar, guardar, seguimiento, ajustar la cobertura |
 | Recomendaciones | `/recomendaciones` | las mejores empresas por estrategia (libre, `?estrategia=` o `?ticker=`) con noticias e indicadores |
-| Mercado | `/cadenas-opciones/{ticker}/vivo`, `/noticias`, `/indicadores` | cadena en vivo, noticias y análisis técnico |
+| Mercado | `/cadenas-opciones/{ticker}/vivo`, `/noticias`, `/indicadores`, `/mercado/barras` | cadena en vivo, noticias, análisis técnico y velas diarias para la gráfica de la PWA |
 | Coberturas | `/protective-put`, `/collar-spread`, `/coberturas` | analizar, guardar, ejecutar (orden límite) y seguimiento de un put de protección o un collar |
 | Sesión | `/auth` | inicia sesión y da el token; `/auth/yo` dice de quién es |
-| Broker | `/account`, `/orders` | cuenta y órdenes de Alpaca paper (o Webull con `x-broker`) |
+| Broker | `/account`, `/orders` | cuenta y órdenes de Alpaca paper (o IBKR / Webull con `x-broker`) |
 | Motor | `/quant/valuar`, `/quant/iv`, `/metrics`, `/payoff-matrix` | Black-Scholes, binomial, IV y métricas multi-pierna |
 
 El detalle de cada ruta (cuerpo, respuestas y errores) está en Swagger.

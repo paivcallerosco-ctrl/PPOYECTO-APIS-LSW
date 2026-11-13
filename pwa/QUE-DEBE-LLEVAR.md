@@ -7,11 +7,11 @@ Leyenda: ✅ ya existe en el backend · 🟡 existe a medias · ❌ falta crear 
 
 | # | Core | En la pantalla | De dónde sale el dato | Estado |
 |---|---|---|---|---|
-| 1 | Soportes y resistencias | Líneas S/R en la gráfica, con número de toques | Falta `GET /indicadores/niveles?ticker=` | ❌ |
-| 2 | Tendencia y cruces | SMA20/SMA50 y marcas de COMPRA/VENTA en los cruces | Los recomendadores ya calculan SMA; falta exponer la serie | 🟡 |
+| 1 | Soportes y resistencias | Líneas S/R en la gráfica, con número de toques | La PWA los calcula con las velas reales de `/mercado/barras` | ✅ |
+| 2 | Tendencia y cruces | SMA20/SMA50 y marcas de COMPRA/VENTA en los cruces | La PWA calcula SMA20/50 y cruces con las velas reales de `/mercado/barras` | ✅ |
 | 3 | Indicadores (RSI, MACD, ADX, Bollinger) | Lectura en el panel y en el desglose | `GET /indicadores?ticker=` | ✅ |
 | 4 | Institucional | Etiquetas en la gráfica: ▲/▼ monto en M USD y fecha | Falta `GET /institucional?ticker=` (13F + sweeps) | ❌ |
-| 5 | Noticias | Marcas en la fecha exacta + tabla | `GET /noticias?ticker=` | ✅ |
+| 5 | Noticias | Marcas en la fecha exacta + tabla | `GET /noticias?ticker=` (ya conectado a la gráfica, últimos 7 días) | ✅ |
 | 6 | Calendario de eventos | Resultados, FOMC, OpEx y ex-dividendo en la zona futura | Falta `GET /calendario?ticker=` | ❌ |
 | 7 | Volatilidad (IV, HV, IV Rank) | Panel y desglose | `POST /quant/iv` + `quant/volatilidad.js` | ✅ |
 | 8 | Financiero (Altman Z, Piotroski, P/E, deuda) | Panel, cabecera y regla de veto | Falta `GET /financiero?ticker=` | ❌ |
@@ -51,7 +51,8 @@ Ya existen en `GET /recomendaciones`:
 
 La pantalla tiene un selector con los tres modos. El profe solo vio "por empresa", y "por estrategia" es el caso contrario, el que pidió.
 
-## Endpoint que más urge: velas
+## Velas: ya hechas ✅
 
-La gráfica necesita OHLCV y **no existe ruta** para eso, aunque `services/brokers/alpaca.adapter.js` ya tiene `obtenerBars`.
-Propuesta: `GET /mercado/barras?ticker=TSLA&dias=200` que responda `[{ t, o, h, l, c, v }]`.
+`GET /mercado/barras?ticker=TSLA&dias=200` responde `{ barras: [{ t, o, h, l, c, v }] }` y la gráfica ya lo usa (etiqueta
+"Velas reales"). Con eso, precio, volumen, medias, cruces, soportes/resistencias, RSI, ATR y HV son reales. Siguen pendientes
+institucional (core 4), calendario (core 6) y financiero (core 8).

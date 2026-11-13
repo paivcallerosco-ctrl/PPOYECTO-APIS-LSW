@@ -31,6 +31,11 @@ jobs:
         run: npm run build
       - name: Pruebas unitarias y de rutas (no usan MongoDB ni Alpaca)
         run: npm run test:unit
+      # La interfaz (pwa/): que compile sin errores de TypeScript y que el build de producción salga
+      - name: Interfaz PWA (typecheck y build)
+        run: |
+          npm --prefix pwa ci
+          npm --prefix pwa run build
 
       - name: Levantar el servidor
         run: |

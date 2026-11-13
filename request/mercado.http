@@ -1,0 +1,20 @@
+@api = http://localhost:3020/api/v1
+
+##############################################################################
+# VELAS PARA LA GRÁFICA DE LA PWA (GET, libre: no pide token)
+##############################################################################
+
+### 1. Velas diarias de TSLA (200 días hábiles). 200 con { ticker, total, ultima_barra, barras: [{ t, o, h, l, c, v }] }
+GET {{api}}/mercado/barras?ticker=TSLA
+
+### 2. Menos días (mínimo 20, máximo 500)
+GET {{api}}/mercado/barras?ticker=AAPL&dias=60
+
+### 3. Sin ticker → 400
+GET {{api}}/mercado/barras
+
+### 4. dias fuera de rango → 400
+GET {{api}}/mercado/barras?ticker=AAPL&dias=5
+
+### 5. Ticker que no existe → 404 "El broker no tiene barras diarias de ZZZZZ"
+GET {{api}}/mercado/barras?ticker=ZZZZZ
