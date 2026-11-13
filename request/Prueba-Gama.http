@@ -1,5 +1,8 @@
 @api = http://localhost:3020/api/v1
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
 # Fechas relativas a hoy (REST Client las calcula en cada petición): así estas pruebas no caducan.
 @hoy = {{$datetime "YYYY-MM-DD"}}
 @vence35 = {{$datetime "YYYY-MM-DD" 35 d}}
@@ -79,6 +82,7 @@ Content-Type: application/json
 
 ### 6. Guardar como BORRADOR
 POST {{api}}/estrategias/gamma-scalping
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -92,6 +96,7 @@ Content-Type: application/json
 
 ### 7. Guardar y ABRIR (registra la cobertura inicial al precio de entrada). Copia el _id de la respuesta.
 POST {{api}}/estrategias/gamma-scalping
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -114,12 +119,14 @@ GET {{api}}/estrategias/gamma-scalping/{{id}}/seguimiento?precio_subyacente=156
 
 ### 10. Ajustar automático: el servidor calcula cuántas acciones operar (solo si la delta salió del umbral)
 POST {{api}}/estrategias/gamma-scalping/{{id}}/ajustar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_subyacente": 156 }
 
 ### 11. Ajuste manual: registrar una operación que ya hiciste
 POST {{api}}/estrategias/gamma-scalping/{{id}}/ajustar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_subyacente": 156, "accion": "VENTA", "cantidad_acciones": 20 }

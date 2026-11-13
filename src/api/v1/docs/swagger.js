@@ -11,7 +11,7 @@ const options = {
                 + '**Autenticación:** las rutas que mandan órdenes o cambian datos (POST, PUT, DELETE) piden un token. '
                 + 'Sácalo con POST /auth, dale al botón **Authorize** y pégalo. Las de cálculo (/analizar, /optimizar, '
                 + '/sugerir, /quant, /metrics, /payoff-matrix) y todas las GET son libres.\n\n'
-                + '**Cabeceras opcionales:** x-broker (alpaca | webull), x-mode (online | offline: solo base local) y '
+                + '**Cabeceras opcionales:** x-broker (alpaca | webull | ibkr), x-mode (online | offline: solo base local) y '
                 + 'x-database (supabase | mongo, para /usuarios y /auth).',
         },
         components: {

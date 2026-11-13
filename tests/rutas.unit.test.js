@@ -16,6 +16,7 @@ process.env.ALPACA_SECRET_KEY = 'PRUEBA';
 process.env.JWT_SECRET = 'secreto-solo-para-pruebas';
 process.env.WEBULL_APP_KEY = '';
 process.env.WEBULL_APP_SECRET = '';
+process.env.IBKR_ACCOUNT_ID = '';
 
 let servidor;
 let api;
@@ -304,4 +305,11 @@ test('x-broker: webull sin llaves → 503 "Webull no está configurado"', async 
     const r = await pedir('/account', { cabeceras: { 'x-broker': 'webull' } });
     assert.equal(r.status, 503);
     assert.match(r.json.message, /Webull no está configurado/);
+});
+
+test('x-broker: ibkr sin IBKR_ACCOUNT_ID → 503 "IBKR no está configurado" (la cabecera se acepta y se regresa)', async () => {
+    const r = await pedir('/account', { cabeceras: { 'x-broker': 'ibkr' } });
+    assert.equal(r.status, 503);
+    assert.match(r.json.message, /IBKR no está configurado/);
+    assert.equal(r.headers.get('x-broker'), 'ibkr');
 });

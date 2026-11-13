@@ -1,0 +1,23 @@
+@api = http://localhost:3020/api/v1
+@token = PEGA_AQUI_TU_TOKEN
+
+##############################################################################
+# WEBULL (x-broker: webull). Requiere WEBULL_APP_KEY y WEBULL_APP_SECRET en el .env (cuenta de EE. UU.).
+# Por defecto usa el sandbox (paper). Sin llaves todas responden 503 "Webull no está configurado".
+##############################################################################
+
+### 1. Cuenta. 503 sin llaves; 503 "aprueba el acceso" si Webull pide el 2FA (apruébalo en la app y repite)
+GET {{api}}/account
+x-broker: webull
+
+### 2. Cadena de puts de AAPL de un vencimiento
+GET {{api}}/cadenas-opciones/AAPL/vivo?vencimiento=2026-12-18&tipo=put
+x-broker: webull
+
+### 3. Ejecutar una posición del Wheel en Webull (BORRADOR). /seguimiento después ya no necesita la cabecera
+POST {{api}}/estrategias/wheel/ID_DE_LA_POSICION/ejecutar
+Content-Type: application/json
+Authorization: Bearer {{token}}
+x-broker: webull
+
+{ "precio_limite": "MID" }

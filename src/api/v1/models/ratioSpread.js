@@ -77,6 +77,11 @@ const ratioSpreadSchema = new mongoose.Schema(
             estado_orden    : String,
             precio_ejecucion: numero,
             enviada_en      : Date,
+            client_order_id : String,  // id que se manda a Alpaca: no acepta dos órdenes con el mismo
+            intentos        : numero,  // cuántas veces se intentó mandar (para que cada intento lleve otro id)
+            // Candado mientras se manda una orden (ordenSegura.service.js): evita dos órdenes por doble clic
+            enviando        : Boolean,
+            enviando_desde  : Date,
         },
         seguimiento: [
             {

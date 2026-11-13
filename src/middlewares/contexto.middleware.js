@@ -1,5 +1,5 @@
 // Contexto de cada petición (Fase 7): cabeceras x-broker, x-mode y x-database.
-//   x-broker:   alpaca (por defecto) | webull  → qué broker usan las rutas que consultan o mandan órdenes
+//   x-broker:   alpaca (por defecto) | webull | ibkr → qué broker usan las rutas que consultan o mandan órdenes
 //   x-mode:     online (por defecto) | offline → offline = solo la base local; las rutas que necesitan al broker
 //                                                 responden 409 (y /underlyings?spot=true regresa spot null)
 //   x-database: supabase (por defecto) | mongo → qué base usan /usuarios y /auth
@@ -10,7 +10,7 @@ import { FAIL } from './resp.handler.js';
 const almacen = new AsyncLocalStorage();
 
 const PERMITIDOS = {
-    'x-broker': ['alpaca', 'webull'],
+    'x-broker': ['alpaca', 'webull', 'ibkr'],
     'x-mode': ['online', 'offline'],
     'x-database': ['supabase', 'mongo'],
 };

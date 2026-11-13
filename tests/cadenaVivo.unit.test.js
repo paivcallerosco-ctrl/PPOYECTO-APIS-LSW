@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import config from '../src/config/config.js';
 import { obtenerCadenaVivo } from '../src/api/v1/services/cadenaVivo.service.js';
 import { getCadenaVivo } from '../src/api/v1/controllers/cadenaVivo.controller.js';
 
@@ -54,10 +55,14 @@ test('obtenerCadenaVivo: arma el contrato con bid/ask, prima media, griegas de A
     assert.ok(Math.abs(c.f0.iv - 0.3) < 0.1); // la IV que despeja el F0 con la prima 10 queda cerca de la de Alpaca
 });
 
-test('obtenerCadenaVivo: ticker inválido o broker desconocido → 400; Webull sin llaves → 503', async () => {
+test('obtenerCadenaVivo: ticker inválido o broker desconocido → 400; Webull o IBKR sin configurar → 503', async () => {
     prepararBroker();
     await assert.rejects(obtenerCadenaVivo('AAPL;DROP', {}), (e) => e.output.statusCode === 400);
-    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'ibkr' }), (e) => e.output.statusCode === 400);
+    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'tdameritrade' }), (e) => e.output.statusCode === 400);
+    const cuentaIbkr = config.IBKR_ACCOUNT_ID;
+    config.IBKR_ACCOUNT_ID = '';
+    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'ibkr' }), (e) => e.output.statusCode === 503);
+    config.IBKR_ACCOUNT_ID = cuentaIbkr;
     await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'webull' }), (e) => e.output.statusCode === 503);
 });
 

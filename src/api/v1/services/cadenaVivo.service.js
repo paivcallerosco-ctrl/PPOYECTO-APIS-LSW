@@ -3,7 +3,7 @@
 // usan todas las estrategias (PMCC, Wheel, Gamma, Ratio) para escoger contratos, no solo el Ratio Spread.
 // Ruta: GET /cadenas-opciones/:ticker/vivo (la vieja /estrategias/ratio-spread/cadena/:ticker se quitó).
 import boom from '@hapi/boom';
-import { getBroker } from './brokers/index.js';
+import { getBroker, nombreBroker } from './brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';
 import { ivNewtonRaphson } from '../quant/iv.js';
 import { leerOCC } from '../utils/occ.js';
@@ -18,8 +18,8 @@ export const obtenerCadenaVivo = async (ticker, query = {}) => {
     if (!ticker) throw boom.badRequest('ticker es obligatorio.');
     if (!TICKER_VALIDO.test(String(ticker))) throw boom.badRequest(`ticker inválido: ${ticker}`);
 
-    const brokerNombre = query.broker || 'alpaca';
-    const broker = getBroker(brokerNombre);
+    const broker = getBroker(query.broker || 'alpaca');
+    const brokerNombre = nombreBroker(query.broker || 'alpaca'); // la cabecera x-broker gana
     const { vencimiento, tipo } = query;
 
     const crudo = await broker.obtenerCadena(ticker, { vencimiento, tipo });

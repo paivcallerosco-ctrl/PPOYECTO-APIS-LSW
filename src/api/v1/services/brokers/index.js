@@ -1,12 +1,13 @@
-// Fábrica de brokers: Alpaca (paper) y Webull (Fase 7).
+// Fábrica de brokers: Alpaca (paper), Webull e Interactive Brokers (Fase 7).
 // Qué broker se usa: la cabecera x-broker de la petición si viene; si no, el nombre que pida el servicio; si no, Alpaca.
 // Con x-mode: offline no se consulta a ningún broker: cualquier llamada responde 409.
 import boom from '@hapi/boom';
 import * as alpaca from './alpaca.adapter.js';
 import * as webull from './webull.adapter.js';
+import * as ibkr from './ibkr.adapter.js';
 import { obtenerContexto } from '../../../../middlewares/contexto.middleware.js';
 
-const ADAPTADORES = { alpaca, webull };
+const ADAPTADORES = { alpaca, webull, ibkr };
 
 // Adaptador que no deja salir ninguna llamada al broker (modo offline)
 const sinConexion = new Proxy({}, {
@@ -30,4 +31,32 @@ export const getBroker = (nombre = 'alpaca') => {
     return adaptador;
 };
 
-export default { getBroker };
+// Broker de una orden YA mandada: el que quedó guardado en la posición (broker.nombre), no la cabecera.
+// Así /seguimiento, /cerrar y /rolar van siempre al broker donde se abrió, aunque no se mande x-broker.
+// Si la cabecera pide OTRO broker → 409 (para no consultar la orden en el broker equivocado).
+// Posiciones viejas sin nombre → como antes (cabecera o Alpaca).
+export const getBrokerDeOrden = (guardado) => {
+    const ctx = obtenerContexto();
+    if (ctx.mode === 'offline') return sinConexion;
+    const clave = String(guardado ?? '').trim().toLowerCase();
+    if (!clave) return getBroker('alpaca');
+    if (!ADAPTADORES[clave]) throw boom.badRequest(`La posición tiene un broker desconocido: ${guardado}.`);
+    if (ctx.broker && ctx.broker !== clave) {
+        throw boom.conflict(`Esta orden se mandó a ${clave} y la cabecera pide ${ctx.broker}. Quita x-broker o usa x-broker: ${clave}.`);
+    }
+    return ADAPTADORES[clave];
+};
+
+// Nombre que se guarda en broker.nombre al mandar una orden nueva (ALPACA, WEBULL o IBKR)
+export const nombreParaGuardar = (nombre = 'alpaca') => {
+    const ctx = obtenerContexto();
+    return String(ctx.broker ?? nombre ?? 'alpaca').trim().toUpperCase();
+};
+
+// Nombre del broker que de verdad atiende la petición (la cabecera x-broker gana), para mostrarlo en las respuestas
+export const nombreBroker = (nombre = 'alpaca') => {
+    const ctx = obtenerContexto();
+    return String(ctx.broker ?? nombre ?? 'alpaca').trim().toLowerCase();
+};
+
+export default { getBroker, getBrokerDeOrden, nombreBroker, nombreParaGuardar };

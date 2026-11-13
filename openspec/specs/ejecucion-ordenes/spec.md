@@ -28,3 +28,12 @@ existe, el sistema SHALL recuperar la orden original con `GET /v2/orders:by_clie
 ### Requirement: Errores del broker
 Mercado cerrado SHALL dar 400; rechazos por la cuenta (fondos, acciones, permisos) 422 (Ratio Spread convierte el de patas descubiertas
 en 400 con la explicación y regresa la posición a BORRADOR); Alpaca sin llaves 503; cualquier otro rechazo 502.
+
+### Requirement: Broker de la orden
+Al mandar una orden, la posición SHALL guardar en `broker.nombre` el broker que la recibió (ALPACA, IBKR o WEBULL, según `x-broker`).
+Las operaciones sobre esa orden (seguimiento, cerrar, rolar) SHALL ir a ese broker aunque la petición no traiga `x-broker`; si la trae
+con otro broker, SHALL responder 409. Ver `services/brokers/index.js` (`getBrokerDeOrden`).
+
+#### Scenario: Seguimiento con la cabecera equivocada
+- **WHEN** una orden se mandó a IBKR y se pide `/seguimiento` con `x-broker: alpaca`
+- **THEN** responde 409 y no consulta a ningún broker.

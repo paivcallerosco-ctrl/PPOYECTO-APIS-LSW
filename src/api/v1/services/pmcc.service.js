@@ -2,7 +2,7 @@ import boom from '@hapi/boom';
 import PMCC from '../models/pmcc.js';
 import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from '../services/referencias.service.js';
-import { getBroker } from '../services/brokers/index.js';
+import { getBroker, getBrokerDeOrden, nombreParaGuardar } from '../services/brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
 import {
@@ -223,7 +223,7 @@ const revisarRolPendiente = async (doc) => {
 
     if (!rol) return null;
 
-    const orden = await getBroker('alpaca').consultarOrden(rol.orden_id);
+    const orden = await getBrokerDeOrden(doc.broker?.nombre).consultarOrden(rol.orden_id);
     const estadoAlpaca = String(orden?.status ?? '').toLowerCase();
     const llenado = Number(orden?.filled_qty ?? 0);
     const precio = Number(orden?.filled_avg_price);
@@ -431,7 +431,7 @@ export const ejecutar = async (id) => {
 
         doc.estado = 'ENVIADA';
         doc.broker = {
-            nombre: 'ALPACA',
+            nombre: nombreParaGuardar('alpaca'), // /seguimiento y /rolar usan este broker
             orden_id: respuesta.id,
             estado_orden: respuesta.status,
             enviada_en: new Date(),
@@ -469,7 +469,7 @@ export const seguimiento = async (id) => {
         };
     }
 
-    const broker = getBroker('alpaca');
+    const broker = getBrokerDeOrden(doc.broker?.nombre);
     const orden = await broker.consultarOrden(doc.broker.orden_id);
 
     const estadoAlpaca = String(orden.status ?? '').toLowerCase();
@@ -525,7 +525,8 @@ export const rolar = async (id, body = {}) => {
     if (vencCorto.getTime() <= Date.now()) throw boom.badData('La pata corta ya venció; no se puede rolar.');
 
     const ticker = doc.ticker;
-    const broker = getBroker('alpaca');
+    // Si la PMCC ya se mandó, se rola en el broker donde se abrió
+    const broker = doc.broker?.orden_id ? getBrokerDeOrden(doc.broker?.nombre) : getBroker('alpaca');
     const S0 = await resolverSpot({ body, doc, ticker, broker });
 
     // Cadena de la ventana 30-45 días para elegir el nuevo corto

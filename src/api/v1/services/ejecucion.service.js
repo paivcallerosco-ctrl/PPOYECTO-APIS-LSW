@@ -1,9 +1,10 @@
 //Este servicio maneja la lógica de enviar la orden multi-leg a Alpaca y consultar su estado.
 import boom from '@hapi/boom';
 import RatioSpread from '../models/ratioSpread.js';
-import { getBroker } from './brokers/index.js';
+import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
 import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from './referencias.service.js';
+import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
 
 const cargar = async (id) => {
     validarObjectId(id);
@@ -45,18 +46,29 @@ export const ejecutar = async (id) => {
         legs,
     };
 
+    // Candado: si llegan dos peticiones al mismo tiempo, solo una manda la orden; la otra recibe 409.
+    // Antes las dos leían BORRADOR y las dos mandaban la orden (dos spreads reales en Alpaca).
+    await apartar(RatioSpread, doc, { 'broker.orden_id': { $in: [null] } }, `/estrategias/ratio-spread/${doc._id}/seguimiento`);
+    // Un id por intento de envío: Alpaca no acepta dos órdenes con el mismo id (si la respuesta se pierde y se
+    // reintenta, se recupera la orden que sí llegó). Si Alpaca la rechaza, la posición vuelve a BORRADOR y el
+    // siguiente intento usa otro número.
+    const intento = (doc.broker?.intentos ?? 0) + 1;
+    const clientOrderId = `ratio-${doc._id}-abrir-${intento}`;
+
     try {
         const broker = getBroker('alpaca');
-        const respuestaAlpaca = await broker.enviarOrden(ordenPayload);
+        const respuestaAlpaca = await enviarSinDuplicar(broker, { ...ordenPayload, client_order_id: clientOrderId });
 
         // Guardamos el ID y cambiamos el estado
         doc.estado = 'ENVIADA';
         doc.broker = {
             ...doc.broker,
-            nombre: 'ALPACA',
+            nombre: nombreParaGuardar('alpaca'), // /seguimiento usa este broker
             orden_id: respuestaAlpaca.id,
             estado_orden: respuestaAlpaca.status,
             enviada_en: new Date(),
+            client_order_id: clientOrderId,
+            intentos: intento,
         };
         await doc.save();
 
@@ -64,18 +76,22 @@ export const ejecutar = async (id) => {
             message: 'Orden enviada a Alpaca exitosamente.',
             estado: doc.estado,
             orden_id: respuestaAlpaca.id,
+            client_order_id: clientOrderId,
             alpaca: respuestaAlpaca,
         };
     } catch (error) {
         // 6.3 Documentar rechazo por patas descubiertas
-        if (error.isBoom && error.output.statusCode === 502 && error.message.includes('uncovered')) {
+        if (error.isBoom && String(error.message).includes('uncovered')) {
             doc.estado = 'BORRADOR'; // Se queda en borrador porque falló
             doc.broker.estado_orden = 'RECHAZADA_POR_BROKER';
             doc.broker.orden_id = null;
+            doc.broker.intentos = intento;
             await doc.save();
             throw boom.badRequest('Alpaca rechazó la orden: La cuenta no tiene permisos para patas vendidas descubiertas (naked options). Debes operar variantes cubiertas o Backspreads que resulten en posición neta larga.');
         }
         throw error;
+    } finally {
+        await liberar(RatioSpread, doc._id);
     }
 };
 
@@ -87,7 +103,7 @@ export const seguimiento = async (id) => {
         throw boom.badRequest('Esta posición no tiene una orden enviada a Alpaca.');
     }
 
-    const broker = getBroker('alpaca');
+    const broker = getBrokerDeOrden(doc.broker?.nombre);
     const orden = await broker.consultarOrden(doc.broker.orden_id);
 
     // Si Alpaca dice que ya se llenó

@@ -9,7 +9,7 @@
 //   analizar (no guarda) → crear (BORRADOR) → ejecutar (orden límite, sin duplicar) → seguimiento.
 import boom from '@hapi/boom';
 import Cobertura from '../models/Cobertura.js';
-import { getBroker } from './brokers/index.js';
+import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
 import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from './referencias.service.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
@@ -304,7 +304,7 @@ export const ejecutar = async (id, body = {}) => {
         const resp = await enviarSinDuplicar(broker, orden);
         doc.estado = 'ENVIADA';
         doc.broker = {
-            nombre: 'ALPACA',
+            nombre: nombreParaGuardar('alpaca'), // /seguimiento usa este broker
             orden_id: resp.id,
             client_order_id: clientOrderId,
             estado_orden: String(resp.status ?? '').toUpperCase(),
@@ -343,7 +343,7 @@ export const seguimiento = async (id) => {
         };
     }
 
-    const orden = await getBroker('alpaca').consultarOrden(doc.broker.orden_id);
+    const orden = await getBrokerDeOrden(doc.broker?.nombre).consultarOrden(doc.broker.orden_id);
     const estadoAlpaca = String(orden?.status ?? '').toLowerCase();
     const llenado = Number(orden?.filled_qty ?? 0);
     let nuevo = ESTADO_POR_ORDEN[estadoAlpaca] ?? doc.estado;

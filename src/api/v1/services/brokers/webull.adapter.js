@@ -1,31 +1,517 @@
-// Adaptador de Webull (Fase 7) con la MISMA interfaz que alpaca.adapter.js, para que x-broker: webull funcione en
-// cualquier ruta sin cambiar los servicios.
+// Adaptador de Webull (Fase 7) con la MISMA interfaz que alpaca.adapter.js: con x-broker: webull cualquier ruta usa
+// Webull sin cambiar los servicios. Recibe y regresa los datos con la forma de Alpaca y por dentro los traduce.
 //
-// Estado: Webull pide registrar una app en su portal de OpenAPI (WEBULL_APP_KEY / WEBULL_APP_SECRET) y firmar cada
-// petición; el equipo todavía no tiene acceso al sandbox, así que nada de esto se ha podido probar contra Webull.
-//   - Sin llaves  → 503 "Webull no está configurado" (igual que Alpaca sin llaves).
-//   - Con llaves → 501 "todavía no implementado": cada función se implementa cuando haya sandbox para probarla.
-// Cuando se implemente, cada función debe regresar los datos con la forma de Alpaca (por ejemplo, obtenerCadena →
-// { snapshots: { OCC: { latestQuote: { bp, ap }, greeks, impliedVolatility } } }).
+// Estado: Webull pide una cuenta de EE. UU. (teléfono de EE. UU.) para dar la App Key de su OpenAPI, así que el equipo
+// NO lo ha podido probar contra Webull. Está construido con el SDK oficial de Python (webull-openapi-python-sdk 3.0.4)
+// como referencia y probado contra un servidor de Webull SIMULADO.
+//   - La firma (HMAC-SHA256) se comprobó contra firmas generadas con el código del SDK oficial: es exacta.
+//   - Los nombres de los campos de las RESPUESTAS no vienen en el SDK: se leen con varios nombres posibles y están
+//     marcados "SIN VERIFICAR".
+//
+// Seguridad:
+//   - Sin WEBULL_APP_KEY / WEBULL_APP_SECRET → 503 "Webull no está configurado".
+//   - Por defecto apunta al sandbox (paper). Con el host real, enviarOrden responde 403 salvo WEBULL_PERMITIR_REAL=true.
+//   - Si Webull pide aprobar el acceso en su app (token 2FA), responde 503 con el paso a seguir.
+import crypto from 'node:crypto';
 import boom from '@hapi/boom';
 import config from '../../../../config/config.js';
+import { construirOCC, leerOCC } from '../../utils/occ.js';
 
-const pendiente = (funcion) => async () => {
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+const num = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+};
+// Primer valor presente entre varios nombres posibles de un campo (los nombres de las respuestas no están verificados)
+const campo = (obj, ...nombres) => {
+    for (const n of nombres) if (obj?.[n] !== undefined && obj?.[n] !== null && obj?.[n] !== '') return obj[n];
+    return null;
+};
+// Lista dentro de la respuesta: Webull puede responder [..] o { data: [..] } / { items: [..] } / { orders: [..] }
+const lista = (r, ...claves) => {
+    if (Array.isArray(r)) return r;
+    for (const k of [...claves, 'data', 'items', 'list', 'result']) if (Array.isArray(r?.[k])) return r[k];
+    if (r?.data && typeof r.data === 'object') return lista(r.data, ...claves);
+    return [];
+};
+
+// ---------- Configuración ----------
+
+const llaves = () => {
     if (!config.WEBULL_APP_KEY || !config.WEBULL_APP_SECRET) {
         throw boom.serverUnavailable('Webull no está configurado: faltan WEBULL_APP_KEY o WEBULL_APP_SECRET. Usa x-broker: alpaca.');
     }
-    throw boom.notImplemented(`Webull: ${funcion} todavía no está implementado (falta acceso al sandbox para probarlo). Usa x-broker: alpaca.`);
+};
+const urlApi = () => String(config.WEBULL_API_URL || 'https://api.sandbox.webull.com').replace(/\/+$/, '');
+const urlDatos = () => String(config.WEBULL_DATA_URL || urlApi()).replace(/\/+$/, '');
+export const esSandbox = () => /sandbox/i.test(new URL(urlApi()).hostname);
+
+// ---------- Firma (igual que default_signature_composer.py del SDK oficial) ----------
+
+// Python quote(s, safe=''): solo letras, dígitos y - . _ ~ quedan sin codificar
+const codificar = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+// Regresa los headers firmados. ahora y nonce se pueden fijar (pruebas con las firmas del SDK oficial).
+export const firmar = ({ host, ruta, query = {}, cuerpo = null, appKey, appSecret, ahora = new Date(), nonce = crypto.randomUUID() }) => {
+    const headers = {
+        'x-app-key': appKey,
+        'x-timestamp': ahora.toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        'x-signature-version': '1.0',
+        'x-signature-algorithm': 'HMAC-SHA256',
+        'x-signature-nonce': nonce,
+    };
+    const params = { ...headers, host };
+    for (const [k, v] of Object.entries(query ?? {})) {
+        params[k] = params[k] !== undefined ? `${params[k]}&${v}` : String(v);
+    }
+    let texto = `${ruta}&${Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&')}`;
+    if (cuerpo !== null) texto += `&${crypto.createHash('sha256').update(cuerpo, 'utf8').digest('hex').toUpperCase()}`;
+    const firma = crypto.createHmac('sha256', `${appSecret}&`).update(codificar(texto), 'utf8').digest('base64');
+    return { ...headers, 'x-signature': firma };
 };
 
-export const obtenerCuenta = pendiente('obtenerCuenta');
-export const obtenerPosiciones = pendiente('obtenerPosiciones');
-export const listarOrdenes = pendiente('listarOrdenes');
-export const consultarOrden = pendiente('consultarOrden');
-export const enviarOrden = pendiente('enviarOrden');
-export const consultarOrdenPorClienteId = pendiente('consultarOrdenPorClienteId');
-export const obtenerActividades = pendiente('obtenerActividades');
-export const cancelarOrden = pendiente('cancelarOrden');
-export const obtenerCadena = pendiente('obtenerCadena');
-export const obtenerSpot = pendiente('obtenerSpot');
-export const obtenerBars = pendiente('obtenerBars');
-export const obtenerNoticias = pendiente('obtenerNoticias');
+// ---------- Cliente HTTP ----------
+
+let tokenAcceso = null; // { token, status } del 2FA de Webull (solo si la cuenta lo pide)
+let tokenRevisado = null; // true/false: si Webull pide token (GET /openapi/config)
+export const reiniciar = () => { tokenAcceso = null; tokenRevisado = null; cacheCuenta = null; };
+
+const pedirCrudo = async (metodo, base, ruta, { query, body, version = 'v3', extra = {}, conToken = true } = {}) => {
+    const url = new URL(`${base}${ruta}`);
+    const q = Object.fromEntries(Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]));
+    for (const [k, v] of Object.entries(q)) url.searchParams.set(k, v);
+    const cuerpo = body === undefined ? null : JSON.stringify(body);
+    const firmados = firmar({ host: url.host, ruta, query: q, cuerpo, appKey: config.WEBULL_APP_KEY, appSecret: config.WEBULL_APP_SECRET });
+    const timeout = Number(config.WEBULL_TIMEOUT_MS) > 0 ? Number(config.WEBULL_TIMEOUT_MS) : 15000;
+    let res;
+    try {
+        res = await fetch(url, {
+            method: metodo,
+            headers: {
+                ...firmados,
+                'x-version': version,
+                Accept: 'application/json',
+                ...(cuerpo !== null ? { 'Content-Type': 'application/json' } : {}),
+                ...(conToken && tokenAcceso?.status === 'NORMAL' ? { 'x-access-token': tokenAcceso.token } : {}),
+                ...extra,
+            },
+            body: cuerpo ?? undefined,
+            signal: AbortSignal.timeout(timeout),
+        });
+    } catch (error) {
+        if (error.name === 'TimeoutError' || error.name === 'AbortError') throw boom.badGateway(`Webull no respondió en ${timeout} ms.`);
+        throw boom.badGateway(`No se pudo conectar con Webull: ${error.message}`);
+    }
+    const texto = await res.text().catch(() => '');
+    let datos = {};
+    try { datos = texto ? JSON.parse(texto) : {}; } catch { datos = { raw: texto }; }
+    if (res.status === 401 || res.status === 403) {
+        tokenAcceso = null;
+        throw boom.serverUnavailable(`Webull rechazó la autenticación (HTTP ${res.status}): revisa WEBULL_APP_KEY / WEBULL_APP_SECRET o aprueba el acceso en la app de Webull.`);
+    }
+    if (res.status === 429) throw boom.badGateway('Webull: demasiadas peticiones. Espera unos segundos.');
+    if (!res.ok) {
+        const motivo = campo(datos, 'message', 'msg', 'error_msg', 'error') ?? `HTTP ${res.status}`;
+        const codigo = campo(datos, 'error_code', 'code');
+        throw boom.badGateway(`Webull: ${motivo}${codigo ? ` (${codigo})` : ''}`);
+    }
+    return datos;
+};
+
+// Token 2FA: si Webull lo pide, se crea y el usuario lo aprueba en su app; mientras tanto se responde 503
+const asegurarToken = async () => {
+    if (tokenRevisado === null) {
+        const cfg = await pedirCrudo('GET', urlApi(), '/openapi/config', { conToken: false });
+        tokenRevisado = cfg?.token_check_enabled === true;
+    }
+    if (!tokenRevisado || tokenAcceso?.status === 'NORMAL') return;
+    const r = tokenAcceso?.token
+        ? await pedirCrudo('POST', urlApi(), '/auth/tokens/check', { body: { token: tokenAcceso.token }, conToken: false })
+        : await pedirCrudo('POST', urlApi(), '/auth/tokens/create', { body: config.WEBULL_ACCESS_TOKEN ? { token: config.WEBULL_ACCESS_TOKEN } : {}, conToken: false });
+    tokenAcceso = { token: r?.token ?? tokenAcceso?.token, status: r?.status };
+    if (tokenAcceso.status === 'NORMAL') return;
+    if (['INVALID', 'EXPIRED'].includes(tokenAcceso.status)) tokenAcceso = null;
+    throw boom.serverUnavailable('Webull pide aprobar el acceso de la API: abre la app de Webull, aprueba la solicitud y repite la petición.');
+};
+
+const pedir = async (metodo, ruta, opciones = {}) => {
+    llaves();
+    await asegurarToken();
+    return pedirCrudo(metodo, opciones.datos ? urlDatos() : urlApi(), ruta, opciones);
+};
+
+// Cuenta: WEBULL_ACCOUNT_ID o la primera de /trading/accounts/list
+let cacheCuenta = null;
+const cuentaId = async () => {
+    llaves();
+    if (config.WEBULL_ACCOUNT_ID) return String(config.WEBULL_ACCOUNT_ID);
+    if (cacheCuenta) return cacheCuenta;
+    const cuentas = lista(await pedir('GET', '/trading/accounts/list'), 'accounts');
+    const id = campo(cuentas[0], 'account_id', 'accountId', 'id');
+    if (!id) throw boom.serverUnavailable('Webull no regresó ninguna cuenta: pon WEBULL_ACCOUNT_ID en el .env.');
+    cacheCuenta = String(id);
+    return cacheCuenta;
+};
+
+// ---------- Traducciones ----------
+
+// Status de Webull → status de Alpaca. SIN VERIFICAR: la lista exacta de Webull (se aceptan las variantes comunes)
+export const estadoAlpaca = (status) => {
+    const s = String(status ?? '').toUpperCase().replace(/[\s-]/g, '_');
+    if (s === 'FILLED') return 'filled';
+    if (['PARTIAL_FILLED', 'PARTIALLY_FILLED'].includes(s)) return 'partially_filled';
+    if (['CANCELLED', 'CANCELED'].includes(s)) return 'canceled';
+    if (['FAILED', 'REJECTED'].includes(s)) return 'rejected';
+    if (s === 'EXPIRED') return 'expired';
+    if (['PENDING_CANCEL', 'CANCELLING'].includes(s)) return 'pending_cancel';
+    if (['PENDING', 'PENDING_SUBMIT', 'PENDING_NEW'].includes(s)) return 'pending_new';
+    if (['SUBMITTED', 'WORKING', 'NEW', 'ACCEPTED'].includes(s)) return 'new';
+    return s ? s.toLowerCase() : 'new';
+};
+
+const aOrdenAlpaca = (o = {}) => {
+    const lleno = num(campo(o, 'filled_quantity', 'filled_qty', 'filledQuantity')) ?? 0;
+    const precio = num(campo(o, 'filled_price', 'avg_filled_price', 'filled_avg_price', 'avg_price'));
+    const pata = (o.legs ?? [])[0] ?? {};
+    return {
+        id: String(campo(o, 'client_order_id', 'order_id', 'id') ?? ''),
+        client_order_id: campo(o, 'client_order_id') ?? null,
+        order_id_webull: campo(o, 'order_id', 'id') ?? null,
+        symbol: campo(o, 'symbol') ?? campo(pata, 'symbol') ?? null,
+        side: campo(o, 'side') ? String(o.side).toLowerCase() : null,
+        type: String(campo(o, 'order_type') ?? 'LIMIT').toUpperCase() === 'MARKET' ? 'market' : 'limit',
+        qty: String(num(campo(o, 'quantity', 'total_quantity', 'qty')) ?? ''),
+        filled_qty: String(lleno),
+        filled_avg_price: precio !== null && lleno > 0 ? String(precio) : null,
+        limit_price: campo(o, 'limit_price') != null ? String(o.limit_price) : null,
+        status: estadoAlpaca(campo(o, 'status', 'order_status')),
+        estado_webull: campo(o, 'status', 'order_status'),
+    };
+};
+
+// OCC → pata de opción de Webull
+const pataOpcion = (simbolo, side, cantidad) => {
+    const o = leerOCC(simbolo);
+    return {
+        side,
+        quantity: String(cantidad),
+        symbol: o.ticker,
+        strike_price: String(o.strike),
+        option_expire_date: o.fecha_vencimiento,
+        instrument_type: 'OPTION',
+        option_type: o.tipo,
+        market: 'US',
+    };
+};
+const esOCC = (s) => /^[A-Z0-9.\-]+\d{6}[CP]\d{8}$/.test(String(s ?? '').toUpperCase());
+
+// Estrategia de un mleg de 2 patas. SIN VERIFICAR qué nombres acepta Webull para cada combinación.
+const estrategia = (legs) => {
+    if (legs.length !== 2) return 'CUSTOM';
+    const [a, b] = legs.map((l) => leerOCC(l.symbol));
+    if (a.tipo !== b.tipo) return 'CUSTOM';
+    if (a.fecha_vencimiento === b.fecha_vencimiento) return 'VERTICAL';
+    if (a.strike === b.strike) return 'CALENDAR';
+    return 'DIAGONAL';
+};
+
+// Orden de Alpaca → orden de Webull (formato de /trading/orders/place v3 del SDK oficial)
+export const traducirOrden = (orden) => {
+    const tipo = String(orden.type ?? 'limit').toLowerCase() === 'market' ? 'MARKET' : 'LIMIT';
+    const comun = {
+        client_order_id: String(orden.client_order_id ?? crypto.randomUUID().replace(/-/g, '')),
+        combo_type: 'NORMAL',
+        order_type: tipo,
+        quantity: String(orden.qty ?? 1),
+        ...(tipo === 'LIMIT' ? { limit_price: Number(orden.limit_price).toFixed(2) } : {}),
+        time_in_force: String(orden.time_in_force ?? 'day').toUpperCase(),
+        entrust_type: 'QTY',
+    };
+    if (tipo === 'LIMIT' && !Number.isFinite(Number(orden.limit_price))) throw boom.badRequest('Webull: la orden límite necesita limit_price.');
+
+    if (String(orden.order_class).toLowerCase() === 'mleg') {
+        const legs = orden.legs ?? [];
+        if (legs.length < 2) throw boom.badRequest('Webull: una orden mleg necesita al menos dos patas.');
+        // SIN VERIFICAR: en combos, Webull podría querer el precio siempre positivo con side BUY (débito) / SELL (crédito)
+        const precio = Number(orden.limit_price);
+        return {
+            ...comun,
+            ...(tipo === 'LIMIT' ? { limit_price: Math.abs(precio).toFixed(2) } : {}),
+            side: precio < 0 ? 'SELL' : 'BUY',
+            option_strategy: estrategia(legs),
+            legs: legs.map((l) => pataOpcion(l.symbol, String(l.side).toUpperCase() === 'SELL' ? 'SELL' : 'BUY', l.ratio_qty ?? 1)),
+        };
+    }
+    const side = String(orden.side).toLowerCase() === 'sell' ? 'SELL' : 'BUY';
+    if (esOCC(orden.symbol)) {
+        return {
+            ...comun,
+            side,
+            option_strategy: 'SINGLE',
+            ...(orden.position_intent ? { position_intent: String(orden.position_intent).toUpperCase() } : {}),
+            legs: [pataOpcion(orden.symbol, side, orden.qty ?? 1)],
+        };
+    }
+    return { ...comun, side, symbol: String(orden.symbol).toUpperCase(), instrument_type: 'EQUITY', market: 'US' };
+};
+
+// ---------- Interfaz (misma que alpaca.adapter.js) ----------
+
+export const obtenerCuenta = async () => {
+    const id = await cuentaId();
+    const b = await pedir('GET', '/trading/assets/balances/get', { query: { account_id: id } });
+    // SIN VERIFICAR: nombres de los campos del saldo; puede venir plano o dentro de account_currency_assets
+    const fuente = { ...(b?.data ?? b), ...((b?.account_currency_assets ?? b?.data?.account_currency_assets ?? [])[0] ?? {}) };
+    const valor = (...n) => String(num(campo(fuente, ...n)) ?? 0);
+    return {
+        id,
+        account_number: id,
+        status: null,
+        broker: 'webull',
+        paper: esSandbox(),
+        currency: campo(fuente, 'currency', 'total_asset_currency') ?? 'USD',
+        buying_power: valor('buying_power', 'day_buying_power', 'cash_power'),
+        options_buying_power: valor('option_buying_power', 'options_buying_power', 'buying_power', 'cash_power'),
+        cash: valor('cash_balance', 'total_cash_balance', 'settled_cash'),
+        equity: valor('net_liquidation_value', 'net_liquidation', 'total_asset', 'total_net_liquidation_value'),
+        portfolio_value: valor('total_market_value', 'net_liquidation_value', 'total_asset'),
+    };
+};
+
+// SIN VERIFICAR: campos de cada posición; se aceptan varios nombres
+export const obtenerPosiciones = async () => {
+    const id = await cuentaId();
+    const filas = lista(await pedir('GET', '/trading/assets/positions/list', { query: { account_id: id } }), 'holdings', 'positions');
+    const salida = [];
+    for (const p of filas) {
+        const piezas = Array.isArray(p.legs) && p.legs.length ? p.legs : [p];
+        for (const x of piezas) {
+            const cantidad = num(campo(x, 'quantity', 'qty', 'position')) ?? 0;
+            if (cantidad === 0) continue;
+            const tipoInstr = String(campo(x, 'instrument_type', 'asset_type') ?? '').toUpperCase();
+            const esOpcion = tipoInstr === 'OPTION' || campo(x, 'option_type') !== null;
+            let symbol = String(campo(x, 'symbol', 'ticker') ?? '').toUpperCase();
+            if (esOpcion && !esOCC(symbol)) {
+                try {
+                    symbol = construirOCC({
+                        ticker: symbol,
+                        fecha_vencimiento: `${String(campo(x, 'option_expire_date', 'expire_date', 'expiration_date')).slice(0, 10)}T00:00:00Z`,
+                        tipo: String(campo(x, 'option_type')).toUpperCase(),
+                        strike: num(campo(x, 'strike_price', 'strike')),
+                    });
+                } catch { /* se deja el símbolo como viene */ }
+            }
+            const lado = String(campo(x, 'side', 'position_side') ?? '').toUpperCase();
+            const firmada = lado === 'SHORT' || lado === 'SELL' ? -Math.abs(cantidad) : cantidad;
+            salida.push({
+                symbol,
+                asset_class: esOpcion ? 'us_option' : 'us_equity',
+                qty: String(firmada),
+                side: firmada < 0 ? 'short' : 'long',
+                avg_entry_price: String(num(campo(x, 'cost_price', 'avg_cost', 'average_cost')) ?? 0),
+                current_price: String(num(campo(x, 'last_price', 'market_price', 'price')) ?? 0),
+                market_value: String(num(campo(x, 'market_value')) ?? 0),
+                unrealized_pl: String(num(campo(x, 'unrealized_profit_loss', 'unrealized_pl')) ?? 0),
+            });
+        }
+    }
+    return salida;
+};
+
+// Webull identifica cada orden por el client_order_id: el "id" que regresa este adaptador ES el client_order_id
+export const consultarOrden = async (id) => {
+    const cuenta = await cuentaId();
+    const r = await pedir('GET', '/trading/orders/get', { query: { account_id: cuenta, client_order_id: id } });
+    const o = lista(r, 'orders')[0] ?? (r?.client_order_id ? r : null);
+    if (!o) throw boom.notFound(`Webull no tiene la orden ${id}.`);
+    return aOrdenAlpaca({ client_order_id: id, ...o });
+};
+
+export const consultarOrdenPorClienteId = (clientOrderId) => consultarOrden(clientOrderId);
+
+export const listarOrdenes = async ({ status = 'open', limit } = {}) => {
+    const cuenta = await cuentaId();
+    const ruta = status === 'open' ? '/trading/orders/open-orders/list' : '/trading/orders/historical-orders/list';
+    const r = await pedir('GET', ruta, { query: { account_id: cuenta, page_size: limit ? Math.min(Number(limit), 100) : 100 } });
+    let ordenes = lista(r, 'orders').map(aOrdenAlpaca);
+    const cerradas = ['filled', 'canceled', 'rejected', 'expired'];
+    if (status === 'closed') ordenes = ordenes.filter((o) => cerradas.includes(o.status));
+    return limit ? ordenes.slice(0, Number(limit)) : ordenes;
+};
+
+export const enviarOrden = async (orden) => {
+    llaves();
+    if (!esSandbox() && !(config.WEBULL_PERMITIR_REAL === true || config.WEBULL_PERMITIR_REAL === 'true')) {
+        throw boom.forbidden('Webull: WEBULL_API_URL no es el sandbox (paper). Por seguridad esta API no manda órdenes a cuentas reales.');
+    }
+    const cuenta = await cuentaId();
+    const nueva = traducirOrden(orden);
+    const categoria = nueva.legs ? 'US_OPTION' : 'US_EQUITY';
+    const r = await pedir('POST', '/trading/orders/place', { body: { account_id: cuenta, new_orders: [nueva] }, extra: { category: categoria } });
+    const fila = lista(r, 'orders')[0] ?? r ?? {};
+    return {
+        id: nueva.client_order_id,
+        client_order_id: nueva.client_order_id,
+        order_id_webull: campo(fila, 'order_id', 'id'),
+        symbol: orden.symbol ?? null,
+        qty: nueva.quantity,
+        status: estadoAlpaca(campo(fila, 'status', 'order_status') ?? 'SUBMITTED'),
+    };
+};
+
+export const cancelarOrden = async (id) => {
+    const cuenta = await cuentaId();
+    await pedir('POST', '/trading/orders/cancel', { body: { account_id: cuenta, client_order_id: String(id) } });
+    return { id, cancelada: true };
+};
+
+export const obtenerActividades = async () => {
+    llaves();
+    throw boom.notImplemented('Webull: las asignaciones/expiraciones automáticas solo están con Alpaca. Revisa tus posiciones en Webull y usa /avanzar a mano.');
+};
+
+// Snapshots de opciones por símbolo OCC (máximo 20 por petición)
+const snapshotsOpciones = async (simbolos) => {
+    const salida = {};
+    for (let i = 0; i < simbolos.length; i += 20) {
+        const lote = simbolos.slice(i, i + 20);
+        const r = await pedir('GET', '/market-data/options/snapshots/list', { query: { symbols: lote.join(','), category: 'US_OPTION' }, datos: true });
+        for (const s of lista(r, 'snapshots')) {
+            const sym = String(campo(s, 'symbol') ?? '').toUpperCase();
+            if (sym) salida[sym] = s;
+        }
+        if (i + 20 < simbolos.length) await espera(Number(config.WEBULL_PAUSA_MS) >= 0 ? Number(config.WEBULL_PAUSA_MS) : 250);
+    }
+    return salida;
+};
+
+// SIN VERIFICAR: nombres de bid/ask, greeks e IV en el snapshot de opciones (no vienen en el SDK)
+const aSnapshotAlpaca = (s = {}) => {
+    const bp = num(campo(s, 'bid', 'bid_price'));
+    const ap = num(campo(s, 'ask', 'ask_price'));
+    const p = num(campo(s, 'price', 'last_price', 'close'));
+    const greeks = {
+        delta: num(campo(s, 'delta')), gamma: num(campo(s, 'gamma')), theta: num(campo(s, 'theta')), vega: num(campo(s, 'vega')),
+    };
+    let iv = num(campo(s, 'implied_volatility', 'iv'));
+    if (iv !== null && iv > 3) iv /= 100; // si viniera en porcentaje
+    const snap = { latestQuote: { bp: bp ?? 0, ap: ap ?? 0 } };
+    if (p !== null) snap.latestTrade = { p };
+    if (Object.values(greeks).some((g) => g !== null)) snap.greeks = greeks;
+    if (iv !== null) snap.impliedVolatility = iv;
+    const volumen = num(campo(s, 'volume'));
+    if (volumen !== null) snap.dailyBar = { v: volumen };
+    return snap;
+};
+
+export const obtenerCadena = async (ticker, { vencimiento, vencimiento_desde, vencimiento_hasta, tipo, strike_gte, strike_lte } = {}) => {
+    llaves();
+    const t = String(ticker ?? '').toUpperCase().trim();
+    if (!t) throw boom.badRequest('ticker es obligatorio.');
+    const query = {
+        category: 'US_OPTION',
+        underlying_symbols: t,
+        start_date: vencimiento ?? vencimiento_desde,
+        end_date: vencimiento ?? vencimiento_hasta,
+        option_type: tipo ? String(tipo).toUpperCase() : undefined,
+        strike_price_gte: strike_gte,
+        strike_price_lte: strike_lte,
+    };
+    const maximo = Number(config.WEBULL_MAX_CONTRATOS) > 0 ? Number(config.WEBULL_MAX_CONTRATOS) : 200;
+    const simbolos = [];
+    for (let pagina = 0; pagina < 10 && simbolos.length < maximo; pagina++) {
+        const r = await pedir('GET', '/trading/instruments/options/contracts/list', { query });
+        for (const c of lista(r, 'contracts', 'instruments')) {
+            let sym = String(campo(c, 'symbol', 'option_symbol') ?? '').toUpperCase();
+            if (!esOCC(sym)) {
+                try {
+                    sym = construirOCC({
+                        ticker: campo(c, 'underlying_symbol', 'root_symbol') ?? t,
+                        fecha_vencimiento: `${String(campo(c, 'expire_date', 'option_expire_date', 'expiration_date')).slice(0, 10)}T00:00:00Z`,
+                        tipo: String(campo(c, 'option_type')).toUpperCase(),
+                        strike: num(campo(c, 'strike_price', 'strike')),
+                    });
+                } catch { continue; }
+            }
+            simbolos.push(sym);
+        }
+        const siguiente = campo(r, 'next_pagination_key', 'pagination_key', 'next_page_token');
+        if (!siguiente) break;
+        query.pagination_key = siguiente;
+    }
+    const unicos = [...new Set(simbolos)].slice(0, maximo);
+    const datos = await snapshotsOpciones(unicos);
+    const snapshots = {};
+    for (const s of unicos) snapshots[s] = aSnapshotAlpaca(datos[s]);
+    return { snapshots };
+};
+
+export const obtenerSpot = async (tickers) => {
+    llaves();
+    const listaT = (Array.isArray(tickers) ? tickers : [tickers]).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+    if (!listaT.length) return {};
+    const out = {};
+    for (let i = 0; i < listaT.length; i += 20) {
+        const r = await pedir('GET', '/market-data/stocks/snapshots/list', { query: { symbols: listaT.slice(i, i + 20).join(','), category: 'US_STOCK' }, datos: true });
+        for (const s of lista(r, 'snapshots')) {
+            const sym = String(campo(s, 'symbol') ?? '').toUpperCase();
+            const bid = num(campo(s, 'bid', 'bid_price'));
+            const ask = num(campo(s, 'ask', 'ask_price'));
+            out[sym] = num(campo(s, 'price', 'last_price', 'close')) ?? (bid !== null && ask !== null ? (bid + ask) / 2 : null);
+        }
+    }
+    return out;
+};
+
+// Barras diarias → { AAPL: [{ t, o, h, l, c, v }] }. SIN VERIFICAR: forma de la respuesta de /market-data/stocks/bars/list
+export const obtenerBars = async ({ symbols, limit = 25 } = {}) => {
+    llaves();
+    const listaT = (Array.isArray(symbols) ? symbols : [symbols]).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+    const salida = {};
+    if (!listaT.length) return salida;
+    const cuantas = Math.max(Number(limit) || 25, 1);
+    try {
+        const r = await pedir('POST', '/market-data/stocks/bars/list', {
+            body: { symbols: listaT, category: 'US_STOCK', timespan: 'D', count: String(cuantas) }, datos: true,
+        });
+        for (const grupo of lista(r, 'bars')) {
+            const sym = String(campo(grupo, 'symbol') ?? '').toUpperCase();
+            const barras = lista(grupo, 'result', 'bars', 'data');
+            salida[sym] = barras.map((b) => ({
+                t: new Date(isNaN(Number(campo(b, 'time', 't', 'timestamp'))) ? campo(b, 'time', 't', 'timestamp') : Number(campo(b, 'time', 't', 'timestamp'))).toISOString(),
+                o: num(campo(b, 'open', 'o')), h: num(campo(b, 'high', 'h')), l: num(campo(b, 'low', 'l')),
+                c: num(campo(b, 'close', 'c')), v: num(campo(b, 'volume', 'v')),
+            })).sort((a, b) => a.t.localeCompare(b.t)).slice(-cuantas);
+        }
+    } catch (error) {
+        console.warn(`Webull obtenerBars: ${error.message}`);
+    }
+    return salida;
+};
+
+// Noticias → [{ id, titular, resumen, fuente, url, fecha, tickers }]. SIN VERIFICAR: campos de la respuesta
+export const obtenerNoticias = async ({ symbols, horas = 72 } = {}) => {
+    llaves();
+    const listaT = (Array.isArray(symbols) ? symbols : [symbols]).map((x) => String(x ?? '').trim().toUpperCase()).filter(Boolean);
+    const desde = Date.now() - horas * 3600 * 1000;
+    const salida = [];
+    for (const t of listaT) {
+        const r = await pedir('GET', '/market-data/news/stock-news/list', { query: { symbol: t, category: 'US_STOCK' }, datos: true });
+        for (const n of lista(r, 'news')) {
+            const fecha = campo(n, 'publish_time', 'news_time', 'created_at', 'time');
+            const ms = num(fecha) ?? Date.parse(fecha);
+            if (Number.isFinite(ms) && ms < desde) continue;
+            salida.push({
+                id: campo(n, 'id', 'news_id'),
+                titular: campo(n, 'title', 'headline') ?? '',
+                resumen: campo(n, 'summary', 'content') ?? '',
+                fuente: campo(n, 'source', 'source_name'),
+                url: campo(n, 'url', 'news_url'),
+                fecha: Number.isFinite(ms) ? new Date(ms).toISOString() : null,
+                tickers: [t],
+            });
+        }
+    }
+    return salida.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+};
