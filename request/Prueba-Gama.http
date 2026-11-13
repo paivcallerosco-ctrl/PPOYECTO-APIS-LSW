@@ -1,5 +1,8 @@
 @api = http://localhost:3020/api/v1
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
 # Fechas relativas a hoy (REST Client las calcula en cada petición): así estas pruebas no caducan.
 @hoy = {{$datetime "YYYY-MM-DD"}}
 @vence35 = {{$datetime "YYYY-MM-DD" 35 d}}
@@ -89,6 +92,7 @@ Content-Type: application/json
 
 ### 6. Guardar como BORRADOR
 POST {{api}}/estrategias/gamma-scalping
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -102,6 +106,7 @@ Content-Type: application/json
 
 ### 7. Guardar y ABRIR (registra la cobertura inicial al precio de entrada). Copia el _id de la respuesta.
 POST {{api}}/estrategias/gamma-scalping
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -124,12 +129,14 @@ GET {{api}}/estrategias/gamma-scalping/{{id}}/seguimiento?precio_subyacente=156
 
 ### 10. Ajustar automático: el servidor calcula cuántas acciones operar (solo si la delta salió del umbral)
 POST {{api}}/estrategias/gamma-scalping/{{id}}/ajustar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_subyacente": 156 }
 
 ### 11. Ajuste manual: registrar una operación que ya hiciste
 POST {{api}}/estrategias/gamma-scalping/{{id}}/ajustar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_subyacente": 156, "accion": "VENTA", "cantidad_acciones": 20 }
@@ -137,6 +144,7 @@ Content-Type: application/json
 ### 12. Cerrar una posición abierta a mano (solo registra; no manda nada a Alpaca)
 # valor_opciones = lo que recibes por acción al vender las opciones (si lo omites, usa el valor de modelo)
 POST {{api}}/estrategias/gamma-scalping/{{id}}/cerrar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_subyacente": 156, "valor_opciones": 12.5 }
@@ -152,6 +160,7 @@ GET {{api}}/recomendaciones?estrategia=gamma
 ### B. Guardar en BORRADOR con primas de MERCADO (pega aquí el body_para_guardar; el de abajo es un ejemplo)
 # Sin "abrir": la posición espera a que Alpaca llene la orden. Copia el _id de la respuesta en @idAlpaca.
 POST {{api}}/estrategias/gamma-scalping
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -172,12 +181,14 @@ Content-Type: application/json
 ### C. Ejecutar: manda a Alpaca UNA orden límite con la compra del call y del put (débito = 6.10 + 5.80 = 11.90)
 # Rechaza con 422 si las primas vienen del modelo (guardaste sin "primas") o si no alcanza el poder de compra.
 POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/ejecutar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {}
 
 ### C.1. Ejecutar con tu propio precio límite (opcional)
 POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/ejecutar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "precio_limite": 12.00 }
@@ -190,18 +201,21 @@ GET {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/seguimiento
 
 ### F. Cerrar: vende las opciones en Alpaca (sell_to_close, límite = valor_opciones) y liquida las acciones
 POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/cerrar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "valor_opciones": 12.5 }
 
 ### F.1. Cerrar sin mandar la orden (si ya vendiste las opciones a mano en Alpaca)
 POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/cerrar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "solo_registro": true, "valor_opciones": 12.5 }
 
 ### G. Error esperado: ejecutar una posición guardada SIN primas de mercado → 422
 POST {{api}}/estrategias/gamma-scalping/{{id}}/ejecutar
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {}

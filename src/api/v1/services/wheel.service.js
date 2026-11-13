@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import Posicion from '../models/Posicion.js';
 import { griegas } from '../quant/valuar.js';
 import { validarObjectId, validarReferencias } from './referencias.service.js';
-import { getBroker } from './brokers/index.js';
+import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
 import { construirOCC, leerOCC } from '../utils/occ.js';
 import { apartar as apartarOrden, liberar as liberarOrden, enviarSinDuplicar } from './ordenSegura.service.js';
 
@@ -511,6 +511,11 @@ const verificarAntesDeEnviar = async (broker, doc, cot, limite) => {
 
 // ---------- Envío seguro de órdenes ----------
 
+// Posiciones mandadas al broker de la petición (x-broker; sin cabecera, Alpaca). Las viejas sin nombre cuentan como Alpaca.
+const nombresDe = (nombre) => (nombre === 'ALPACA' ? [null, 'ALPACA', 'alpaca'] : [nombre, nombre.toLowerCase()]);
+const filtroBroker = () => ({ 'broker.nombre': { $in: nombresDe(nombreParaGuardar('alpaca')) } });
+const esDelBroker = (p) => nombresDe(nombreParaGuardar('alpaca')).includes(p.broker?.nombre ?? null);
+
 // La operación de cerrar o rolar que sigue esperando en Alpaca (null si no hay)
 const operacionPendiente = (doc) => (doc.operaciones ?? []).find((o) => o.estado === 'PENDIENTE') ?? null;
 
@@ -581,7 +586,7 @@ export const ejecutar = async (id, body = {}) => {
         doc.primas_totales = r2(limite * MULTIPLICADOR * doc.contratos);
         if (doc.tipo_operacion === 'CASH_SECURED_PUT') doc.costo_base_ajustado = r2(doc.strike - limite);
         doc.broker = {
-            nombre: 'ALPACA',
+            nombre: nombreParaGuardar('alpaca'), // /seguimiento, /cerrar y /rolar usan este broker
             orden_id: respuestaAlpaca.id,
             estado_orden: String(respuestaAlpaca.status ?? '').toUpperCase(),
             enviada_en: new Date(),
@@ -636,7 +641,7 @@ export const seguimiento = async (id) => {
         };
     }
 
-    const orden = await getBroker('alpaca').consultarOrden(doc.broker.orden_id);
+    const orden = await getBrokerDeOrden(doc.broker?.nombre).consultarOrden(doc.broker.orden_id);
     const estadoAlpaca = String(orden.status ?? '').toLowerCase();
     const llenado = Number(orden.filled_qty ?? 0);
     const precio = Number(orden.filled_avg_price);
@@ -876,15 +881,24 @@ const sugerenciaPara = (p, accionesEnAlpaca) => {
 // cuyo put se mandó. Lo que se registró solo en la API (pruebas, simulaciones) va aparte en solo_en_api.
 export const sincronizar = async () => {
     const broker = getBroker('alpaca');
-    const [enAlpaca, enApi] = await Promise.all([
+    const [enAlpaca, todasEnApi] = await Promise.all([
         broker.obtenerPosiciones(),
         Posicion.find({ estado: { $in: ['ENVIADA', 'ABIERTA'] } }).sort({ createdAt: 1 }),
     ]);
 
-    // Ciclos que tienen alguna opción mandada a Alpaca: sus ACCIONES sí deben existir en el broker
+    // Solo se compara contra el broker de la petición (x-broker): lo mandado a OTRO broker no se mezcla
+    const filtro = filtroBroker();
+    const ciclosOtroBroker = new Set(await Posicion.distinct('ciclo_id', {
+        'broker.orden_id': { $exists: true, $ne: null }, 'broker.nombre': { $nin: filtro['broker.nombre'].$in },
+    }));
+    const enApi = todasEnApi.filter((p) => (p.tipo_operacion === 'ACCIONES'
+        ? !ciclosOtroBroker.has(p.ciclo_id)
+        : !(p.broker?.orden_id && !esDelBroker(p))));
+
+    // Ciclos que tienen alguna opción mandada a este broker: sus ACCIONES sí deben existir en el broker
     const ciclosAcciones = [...new Set(enApi.filter((p) => p.tipo_operacion === 'ACCIONES').map((p) => p.ciclo_id).filter(Boolean))];
     const ciclosEnBroker = new Set(ciclosAcciones.length
-        ? await Posicion.distinct('ciclo_id', { ciclo_id: { $in: ciclosAcciones }, 'broker.orden_id': { $exists: true, $ne: null } })
+        ? await Posicion.distinct('ciclo_id', { ciclo_id: { $in: ciclosAcciones }, 'broker.orden_id': { $exists: true, $ne: null }, ...filtro })
         : []);
     const seMando = (p) => (p.tipo_operacion === 'ACCIONES' ? ciclosEnBroker.has(p.ciclo_id) : Boolean(p.broker?.orden_id));
 
@@ -1072,7 +1086,7 @@ const aplicarOperacion = (doc, op, orden, ahora = new Date()) => {
         prima,
         ahora,
         broker: {
-            nombre: 'ALPACA',
+            nombre: doc.broker?.nombre ?? 'ALPACA', // la nueva posición del rol queda en el mismo broker
             orden_id: op.orden_id,
             estado_orden: 'FILLED',
             precio_ejecucion: r2(prima),
@@ -1093,7 +1107,7 @@ const guardarOperacion = async (doc, nueva) => {
 
 // Consulta en Alpaca la orden de una operación PENDIENTE: llena → se aplica; cancelada/rechazada/expirada → CANCELADA
 const revisarOperacion = async (doc, op) => {
-    const orden = await getBroker('alpaca').consultarOrden(op.orden_id);
+    const orden = await getBrokerDeOrden(doc.broker?.nombre).consultarOrden(op.orden_id);
     const estadoAlpaca = String(orden?.status ?? '').toLowerCase();
     const llenado = Number(orden?.filled_qty ?? 0);
     const ahora = new Date();
@@ -1181,7 +1195,7 @@ export const cerrar = async (id, body = {}) => {
         };
     }
 
-    const broker = getBroker('alpaca');
+    const broker = getBrokerDeOrden(doc.broker?.nombre); // se cierra en el broker donde se abrió
     const simbolo = simboloDe(doc);
     const cot = await cotizacion(broker, doc, simbolo);
     const { limite, origen } = resolverLimiteCompra(doc, body, cot);
@@ -1308,7 +1322,7 @@ export const rolar = async (id, body = {}) => {
         };
     }
 
-    const broker = getBroker('alpaca');
+    const broker = getBrokerDeOrden(doc.broker?.nombre); // se rola en el broker donde se abrió
     const spots = await broker.obtenerSpot([doc.ticker]);
     const spot = Number(spots?.[doc.ticker]);
     if (!(spot > 0)) throw boom.badGateway(`No se pudo obtener el precio actual de ${doc.ticker}.`);
@@ -1417,6 +1431,7 @@ export const detectarEventos = async ({ aplicar = false } = {}) => {
         estado: 'ABIERTA',
         tipo_operacion: { $in: TIPOS_OPCION },
         'broker.orden_id': { $exists: true, $ne: null },
+        ...filtroBroker(), // solo las mandadas al broker de la petición
     });
     const base = { aplicado: aplicar, calculado_en: new Date().toISOString() };
     if (abiertas.length === 0) return { ...base, eventos: [], sin_evento: [], nota: 'No hay opciones abiertas que se hayan mandado a Alpaca.' };

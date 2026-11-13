@@ -57,6 +57,13 @@ API RESTful desarrollada en Node.js y Express para la valuación de opciones fin
    | `JWT_SECRET` | Secreto para firmar los tokens de `POST /auth` (una cadena larga y aleatoria) | Las rutas que guardan o mandan órdenes responden 503 |
    | `JWT_EXPIRA` | Duración del token | `8h` |
    | `WEBULL_APP_KEY`, `WEBULL_APP_SECRET` | Llaves de la OpenAPI de Webull | `x-broker: webull` responde 503 |
+   | `WEBULL_ACCOUNT_ID` | Cuenta de Webull | La primera de `/trading/accounts/list` |
+   | `WEBULL_API_URL`, `WEBULL_DATA_URL` | Hosts de Webull (trading y datos) | `https://api.sandbox.webull.com` (paper); datos = el mismo |
+   | `WEBULL_PERMITIR_REAL`, `WEBULL_TIMEOUT_MS`, `WEBULL_MAX_CONTRATOS` | Permitir el host real; espera máxima; contratos por cadena | `false`, `15000`, `200` |
+   | `IBKR_ACCOUNT_ID` | Cuenta **paper** de Interactive Brokers (empieza con `DU`) | `x-broker: ibkr` responde 503 |
+   | `IBKR_GATEWAY_URL` | URL del Client Portal Gateway corriendo en tu computadora | `https://localhost:5000/v1/api` |
+   | `IBKR_MAX_STRIKES` | Strikes por mes que pide la cadena de IBKR (un contrato por petición) | `12` |
+   | `IBKR_TIMEOUT_MS`, `IBKR_VERIFICAR_TLS`, `IBKR_PERMITIR_REAL` | Espera máxima; verificar el certificado (solo si no es localhost); permitir cuentas reales | `15000`, `false`, `false` |
 
    > Si MongoDB Atlas da `querySrv EBADRESP`, es el DNS de tu red: cambia el DNS a 8.8.8.8 / 1.1.1.1 y corre
    > `ipconfig /flushdns`, o usa la cadena de conexión sin `+srv` que da Atlas.
@@ -80,7 +87,24 @@ Las rutas que **guardan o mandan órdenes** (POST, PUT, DELETE) piden `Authoriza
 1. `POST /api/v1/auth` con `{ "email", "password" }` de un usuario de Supabase (o `x-database: mongo`). Ver `request/auth.http`.
 2. En Swagger: botón **Authorize** y pega el token. En los `.http`: pégalo en la línea `@token` del archivo.
 
-Cabeceras opcionales: `x-broker` (`alpaca` | `webull`), `x-mode` (`online` | `offline`: solo base local) y `x-database` (`supabase` | `mongo`).
+Cabeceras opcionales: `x-broker` (`alpaca` | `webull` | `ibkr`), `x-mode` (`online` | `offline`: solo base local) y `x-database` (`supabase` | `mongo`).
+
+### Interactive Brokers (`x-broker: ibkr`)
+IBKR no da llaves: se usa su **Client Portal Gateway** (Java) en la misma computadora que la API.
+1. Descarga el gateway de IBKR, descomprímelo y corre `bin\run.bat root\conf.yaml` (necesita Java 8u192 o más nuevo).
+2. Abre `https://localhost:5000`, acepta el certificado e inicia sesión con tu usuario **paper**.
+3. En el `.env`: `IBKR_ACCOUNT_ID=DU...` (tu cuenta paper). Reinicia la API.
+4. Manda `x-broker: ibkr` al **ejecutar**. La posición guarda el broker (`broker.nombre`): `/seguimiento`, `/cerrar` y `/rolar`
+   van solos a IBKR aunque no mandes la cabecera (si mandas otra, responde 409). Ver `request/ibkr.http`.
+
+Límites: solo cuentas paper; sin noticias ni detección automática de asignaciones (501); la cadena trae hasta `IBKR_MAX_STRIKES`
+strikes por mes.
+
+### Webull (`x-broker: webull`)
+Implementado y probado contra un Webull **simulado**, pero no contra Webull real: su OpenAPI pide una cuenta con teléfono de EE. UU.
+La firma (HMAC-SHA256) se comprobó contra firmas generadas con el SDK oficial de Webull; los nombres de los campos de las respuestas
+no vienen en el SDK y están marcados `SIN VERIFICAR` en `webull.adapter.js`. Por defecto usa el sandbox; con el host real no manda
+órdenes salvo `WEBULL_PERMITIR_REAL=true`. Si Webull pide aprobar el acceso en su app (2FA), la API responde 503 hasta que lo apruebes.
 
 ## 🧪 Pruebas
 

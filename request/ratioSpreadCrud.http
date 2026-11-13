@@ -1,5 +1,8 @@
 @api = http://localhost:3020/api/v1
 
+# Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
+@token = PEGA_AQUI_TU_TOKEN
+
 # Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
 # necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.
 @vencimiento = 2027-01-15
@@ -15,6 +18,7 @@
 
 # @name estrategia
 POST {{api}}/estrategias
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Ratio Spread CRUD", "descripcion": "Prueba Fase 3", "fase": "F1", "tipo": "RATIO", "direccion": "NEUTRAL", "num_piernas": 2, "activa": true }
@@ -22,6 +26,7 @@ Content-Type: application/json
 ###
 # @name cadena
 POST {{api}}/cadenas-opciones
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -33,6 +38,7 @@ Content-Type: application/json
 ###
 # @name usuario
 POST {{api}}/usuarios
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "nombre": "Ivan", "email": "ivan.crud@mail.com", "password": "secreto1" }
@@ -44,6 +50,7 @@ Content-Type: application/json
 ### 1.1 Crear (queda en BORRADOR con su análisis). Esperado: 201, crédito 0.8943
 # @name crear
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -62,6 +69,7 @@ Content-Type: application/json
 ### 1.2 Crear una segunda posición (RATIO de puts sobre MSFT)
 # @name crearRatio
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -84,30 +92,35 @@ GET {{rs}}/{{crear.response.body.$.data._id}}
 
 ### 1.6 Actualizar y recalcular: cambia la volatilidad (T y strikes se conservan)
 PUT {{rs}}/{{crear.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "mercado": { "volatilidad": 0.35 } }
 
 ### 1.7 Actualizar strikes y ratio (reconstruye las patas)
 PUT {{rs}}/{{crear.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "k2": 115, "ratio": { "corto": 2, "largo": 3 } }
 
 ### 1.8 Actualizar con primas de mercado
 PUT {{rs}}/{{crear.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "k2": 110, "ratio": { "corto": 1, "largo": 2 }, "primas": { "k1": 6.60, "k2": 2.80 } }
 
 ### 1.9 Volver a primas del modelo
 PUT {{rs}}/{{crear.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "primas": null }
 
 ### 1.10 Cambiar T por fecha_vencimiento (la T anterior se elimina)
 PUT {{rs}}/{{crear.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "mercado": { "fecha_vencimiento": "2027-12-17" } }
@@ -116,6 +129,7 @@ Content-Type: application/json
 # Se normalizan (trim + mayúsculas) y deben coincidir con la pata: subyacente, tipo, strike y fecha.
 # @name crearOCC
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -131,18 +145,21 @@ Content-Type: application/json
 
 ### 1.12 PUT sin simbolos_occ que no cambia los contratos: se conservan los OCC. Esperado: 200
 PUT {{rs}}/{{crearOCC.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "mercado": { "volatilidad": 0.35 } }
 
 ### 1.13 PUT que cambia K2 sin mandar OCC: el OCC de K2 se descarta (el de K1 se conserva). Esperado: 200
 PUT {{rs}}/{{crearOCC.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "k2": 115 }
 
 ### 1.14 PUT con el OCC nuevo de K2. Esperado: 200
 PUT {{rs}}/{{crearOCC.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "simbolos_occ": { "k2": "AAPL270115C00115000" } }
@@ -162,6 +179,7 @@ GET {{rs}}?variante=CONDOR
 
 ### 2.4 Referencia inexistente (estrategia) → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -170,6 +188,7 @@ Content-Type: application/json
 
 ### 2.5 Referencia inexistente (cadena) → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -178,6 +197,7 @@ Content-Type: application/json
 
 ### 2.6 Referencia inexistente (usuario) → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -186,6 +206,7 @@ Content-Type: application/json
 
 ### 2.7 Referencia mal formada → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -194,6 +215,7 @@ Content-Type: application/json
 
 ### 2.8 Sin ticker → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -201,24 +223,28 @@ Content-Type: application/json
 
 ### 2.9 PUT sin campos → 400
 PUT {{rs}}/{{crear.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {}
 
 ### 2.10 PUT con strikes iguales → 400
 PUT {{rs}}/{{crear.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "k1": 110, "k2": 110 }
 
 ### 2.11 PUT inexistente → 404
 PUT {{rs}}/000000000000000000000000
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "k1": 90 }
 
 ### 2.12 simbolos_occ con formato inválido → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -227,6 +253,7 @@ Content-Type: application/json
 
 ### 2.13 simbolos_occ con strike que no coincide con la pata → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -235,6 +262,7 @@ Content-Type: application/json
 
 ### 2.14 simbolos_occ de PUT en una posición CALL → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -243,6 +271,7 @@ Content-Type: application/json
 
 ### 2.15 simbolos_occ con vencimiento distinto al del mercado → 400
 POST {{rs}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "ticker": "AAPL", "variante": "BACKSPREAD", "tipo": "CALL", "k1": 100, "k2": 110,
@@ -265,51 +294,60 @@ GET {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{crear.response.body.$.da
 ### 3.3 Agregar una pata y recalcular. Esperado: 201 con 3 patas
 # @name nuevaPata
 POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "accion": "COMPRA", "tipo": "CALL", "strike": 120, "cantidad": 1 }
 
 ### 3.4 Modificar la cantidad de esa pata
 PUT {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{nuevaPata.response.body.$.data.pierna._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "cantidad": 3 }
 
 ### 3.5 Fijarle una prima de mercado
 PUT {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{nuevaPata.response.body.$.data.pierna._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "prima": 1.50 }
 
 ### 3.6 Eliminar la pata y recalcular
 DELETE {{rs}}/{{crear.response.body.$.data._id}}/piernas/{{nuevaPata.response.body.$.data.pierna._id}}
+Authorization: Bearer {{token}}
 
 ### 3.7 INVÁLIDO (400): pata PUT en una posición CALL
 POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "accion": "COMPRA", "tipo": "PUT", "strike": 90, "cantidad": 1 }
 
 ### 3.8 INVÁLIDO (400): cantidad decimal
 POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "accion": "COMPRA", "tipo": "CALL", "strike": 120, "cantidad": 1.5 }
 
 ### 3.9 INVÁLIDO (400): vencimiento distinto al de las demás patas
 POST {{rs}}/{{crear.response.body.$.data._id}}/piernas
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "accion": "COMPRA", "tipo": "CALL", "strike": 120, "cantidad": 1, "fecha_vencimiento": "2030-01-01" }
 
 ### 3.10 INVÁLIDO (400): id de pata mal formado
 PUT {{rs}}/{{crear.response.body.$.data._id}}/piernas/abc
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "cantidad": 2 }
 
 ### 3.11 INEXISTENTE (404): pata que no existe
 DELETE {{rs}}/{{crear.response.body.$.data._id}}/piernas/000000000000000000000000
+Authorization: Bearer {{token}}
 
 ############################################################
 ### 4. [G] /legs (patas de una posición, por id de pata)
@@ -324,36 +362,42 @@ GET {{api}}/legs/{{crear.response.body.$.data.piernas[0]._id}}
 ### 4.3 Agregar una pata
 # @name legNueva
 POST {{api}}/legs
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "posicion_id": "{{crear.response.body.$.data._id}}", "accion": "VENTA", "tipo": "CALL", "strike": 130, "cantidad": 1 }
 
 ### 4.4 Modificar la pata
 PUT {{api}}/legs/{{legNueva.response.body.$.data.pierna._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "cantidad": 2 }
 
 ### 4.5 Eliminar la pata
 DELETE {{api}}/legs/{{legNueva.response.body.$.data.pierna._id}}
+Authorization: Bearer {{token}}
 
 ### 4.6 INVÁLIDO (400): sin posicion_id
 GET {{api}}/legs
 
 ### 4.7 INVÁLIDO (400): POST sin posicion_id
 POST {{api}}/legs
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "accion": "VENTA", "tipo": "CALL", "strike": 130, "cantidad": 1 }
 
 ### 4.8 INEXISTENTE (404): posición que no existe
 POST {{api}}/legs
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "posicion_id": "000000000000000000000000", "accion": "VENTA", "tipo": "CALL", "strike": 130, "cantidad": 1 }
 
 ### 4.9 INVÁLIDO (400): posicion_id que no corresponde a la pata
 PUT {{api}}/legs/{{crear.response.body.$.data.piernas[0]._id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "posicion_id": "{{crearRatio.response.body.$.data._id}}", "cantidad": 3 }
@@ -364,9 +408,12 @@ Content-Type: application/json
 
 ### 5.1 Eliminar la segunda posición → 200 con el documento eliminado
 DELETE {{rs}}/{{crearRatio.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 
 ### 5.2 Eliminarla otra vez → 404
 DELETE {{rs}}/{{crearRatio.response.body.$.data._id}}
+Authorization: Bearer {{token}}
 
 ### 5.3 id inválido → 400
 DELETE {{rs}}/abc
+Authorization: Bearer {{token}}

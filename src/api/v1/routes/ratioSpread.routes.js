@@ -47,26 +47,7 @@ router.post('/analizar', RatioSpreadController.analizar);
  */
 router.post('/sugerir', RatioSpreadController.sugerir);
 
-
-  //@openapi
-  /**
- * /estrategias/ratio-spread/cadena/{ticker}:
- *   get:
- *     tags: [Ratio Spread]
- *     summary: "OBSOLETA: usa GET /cadenas-opciones/{ticker}/vivo"
- *     deprecated: true
- *     description: >
- *       Alias de GET /cadenas-opciones/{ticker}/vivo; responde lo mismo y agrega las cabeceras
- *       Deprecation y Link con la ruta nueva. Se conserva para no romper a quien ya la usa.
- *     parameters:
- *       - in: path
- *         name: ticker
- *         required: true
- *         schema: { type: string }
- *     responses:
- *       200: { description: Cadena obtenida }
- */
-//router.get('/cadena/:ticker', RatioSpreadController.getCadena);
+// La ruta vieja GET /cadena/:ticker se quitó: usa GET /cadenas-opciones/{ticker}/vivo (misma respuesta).
 
 /**
  * @openapi
@@ -135,7 +116,7 @@ router.post('/:id/ejecutar', PosicionesController.ejecutar);
 router.get('/:id/seguimiento', PosicionesController.seguimiento);
 
 // ---------- Rutas restauradas (estaban en el commit 2d132dd "Fase 6" y se perdieron en def31ca) ----------
-// Van DESPUÉS de las rutas fijas (/analizar, /sugerir, /cadena/:ticker) para que Express no las tome como :id.
+// Van DESPUÉS de las rutas fijas (/analizar, /sugerir) para que Express no las tome como :id.
 
 /**
  * @openapi
