@@ -69,6 +69,84 @@ router.post('/', GammaController.crear);
 
 /**
  * @openapi
+ * /estrategias/gamma-scalping/{id}/ejecutar:
+ *   post:
+ *     tags: [Gamma Scalping]
+ *     summary: Manda a Alpaca (paper) la compra de las opciones del straddle
+ *     description: >
+ *       Toma una posición en BORRADOR con primas de MERCADO (las de GET /recomendaciones o las que mandaste en
+ *       primas) y envía UNA orden límite multi-pata (buy_to_open del call y del put) con
+ *       client_order_id gamma-{id}-abrir, revisando antes el poder de compra. La posición queda ENVIADA.
+ *       Las acciones de cobertura no se mandan: se anotan cuando la orden se llena (GET /:id/orden).
+ *       Las órdenes de opciones solo se llenan de 9:30 a 16:00 hora de Nueva York.
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               precio_limite: { type: number, description: "Débito límite por acción; por defecto la suma de las primas" }
+ *     responses:
+ *       200: { description: Orden enviada (estado ENVIADA) }
+ *       400: { description: Mercado cerrado o datos inválidos }
+ *       409: { description: No está en BORRADOR, ya venció u otra petición está enviando }
+ *       422: { description: Primas del modelo, accion_inicial VENTA o no alcanza el poder de compra }
+ */
+router.post('/:id/ejecutar', GammaController.ejecutar);
+
+/**
+ * @openapi
+ * /estrategias/gamma-scalping/{id}/orden:
+ *   get:
+ *     tags: [Gamma Scalping]
+ *     summary: Estado de la orden de apertura en Alpaca (ENVIADA → ABIERTA cuando se llena)
+ *     description: >
+ *       Consulta la orden en Alpaca. Si se llenó, guarda el precio real pagado, registra la apertura y la
+ *       cobertura inicial (acciones a comprar o vender, calculadas con el precio de ese momento) y la posición
+ *       pasa a ABIERTA. Si se canceló o rechazó sin llenarse, queda CANCELADA o RECHAZADA.
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: query, name: precio_subyacente, required: false, schema: { type: number }, description: "Precio para la cobertura inicial; si no, el de Alpaca" }
+ *     responses:
+ *       200: { description: "{ estado, llenada, apertura?, orden_alpaca }" }
+ *       400: { description: La posición no tiene orden enviada }
+ *       404: { description: No existe }
+ */
+router.get('/:id/orden', GammaController.ordenEstado);
+
+/**
+ * @openapi
+ * /estrategias/gamma-scalping/{id}/cerrar:
+ *   post:
+ *     tags: [Gamma Scalping]
+ *     summary: Cierra la posición (vende las opciones y liquida las acciones de cobertura)
+ *     description: >
+ *       Si la posición se abrió por Alpaca, manda la venta de las opciones (sell_to_close, límite = valor_opciones
+ *       o el valor de modelo). Si se abrió a mano (abrir: true) o mandas solo_registro: true, solo registra el cierre.
+ *       Calcula el P/L final (opciones + acciones − costos) y deja la posición en CERRADA.
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               precio_subyacente: { type: number, description: "Precio al que se liquidan las acciones; si no, el de Alpaca" }
+ *               valor_opciones: { type: number, description: "Crédito por acción al vender las opciones (límite si va a Alpaca)" }
+ *               solo_registro: { type: boolean, description: "true = no mandar la orden a Alpaca, solo registrar" }
+ *     responses:
+ *       200: { description: "{ estado: CERRADA, cierre, orden_cierre? }" }
+ *       409: { description: No está ABIERTA }
+ */
+router.post('/:id/cerrar', GammaController.cerrar);
+
+/**
+ * @openapi
  * /estrategias/gamma-scalping/{id}/seguimiento:
  *   get:
  *     tags: [Gamma Scalping]
@@ -125,7 +203,7 @@ router.post('/:id/ajustar', GammaController.ajustar);
  *     summary: Lista las posiciones de Gamma Scalping (paginado)
  *     parameters:
  *       - { in: query, name: ticker, schema: { type: string }, example: AAPL }
- *       - { in: query, name: estado, schema: { type: string, enum: [BORRADOR, ABIERTA, CERRADA] } }
+ *       - { in: query, name: estado, schema: { type: string, enum: [BORRADOR, ENVIADA, ABIERTA, CERRADA, CANCELADA, RECHAZADA] } }
  *       - { in: query, name: limite, schema: { type: integer, default: 50, maximum: 200 } }
  *       - { in: query, name: pagina, schema: { type: integer, default: 1 } }
  *     responses:
@@ -148,7 +226,7 @@ router.get('/', GammaController.listar);
  *       404: { description: No encontrada }
  *   delete:
  *     tags: [Gamma Scalping]
- *     summary: Borra una posición (si está ABIERTA hay que mandar ?confirmar=true)
+ *     summary: Borra el registro (si está ABIERTA o ENVIADA hay que mandar ?confirmar=true; no cancela nada en Alpaca)
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *       - { in: query, name: confirmar, schema: { type: boolean } }
