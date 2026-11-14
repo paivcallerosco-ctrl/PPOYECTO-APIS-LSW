@@ -10,6 +10,10 @@ const piernaSchema = new mongoose.Schema(
         prima: { type: Number, required: true, min: 0 },     // por acción, la que se pagó/cobró al abrir
         iv: { type: Number, min: 0 },                         // volatilidad implícita con la que se valuó
         fecha_vencimiento: { type: Date, required: true },
+        // MERCADO = la prima vino del usuario o de la cadena de Alpaca; MODELO = la calculó Black-Scholes.
+        // Solo se puede ejecutar en Alpaca con primas de MERCADO (si no, el precio límite sería inventado).
+        prima_origen: { type: String, enum: ['MERCADO', 'MODELO'], default: 'MODELO' },
+        simbolo_occ: { type: String },                        // símbolo del contrato en Alpaca (AAPL261218C00150000)
     },
     { _id: false }
 );
@@ -18,7 +22,7 @@ const gammaScalpingSchema = new mongoose.Schema(
     {
         ticker: { type: String, required: true, uppercase: true, trim: true },
         // LEG = una sola pierna · STRADDLE = call + put en el mismo strike · STRANGLE = call y put en strikes distintos
-        estructura: { type: String, enum: ['LEG', 'STRADDLE', 'STRANGLE'], default: 'LEG' },
+        estructura: { type: String, enum: ['LEG', 'STRADDLE', 'STRANGLE'], default: 'STRADDLE' },
 
         // Campos de la versión anterior (una sola pierna); se conservan por compatibilidad
         tipo_opcion: { type: String, enum: ['CALL', 'PUT'] },
@@ -44,7 +48,42 @@ const gammaScalpingSchema = new mongoose.Schema(
         costo_por_accion: { type: Number, default: 0.005, min: 0 },   // comisión + deslizamiento por acción operada (USD)
         costo_por_contrato: { type: Number, default: 0.65, min: 0 },  // comisión por contrato (USD)
 
-        estado: { type: String, enum: ['BORRADOR', 'ABIERTA', 'CERRADA'], default: 'BORRADOR' },
+        // BORRADOR → (ejecutar) ENVIADA → (orden llena) ABIERTA → (cerrar) CERRADA.
+        // Con abrir: true se brinca a ABIERTA sin pasar por Alpaca (posición registrada a mano).
+        // CANCELADA / RECHAZADA: la orden de apertura no se llenó.
+        estado: { type: String, enum: ['BORRADOR', 'ENVIADA', 'ABIERTA', 'CERRADA', 'CANCELADA', 'RECHAZADA'], default: 'BORRADOR' },
+
+        // Orden de apertura en el broker (se llena en POST /:id/ejecutar y se actualiza en GET /:id/orden)
+        broker: {
+            nombre: String,
+            orden_id: String,
+            client_order_id: String,
+            estado_orden: String,               // estado de Alpaca en mayúsculas (ACCEPTED, FILLED, CANCELED…)
+            precio_limite: Number,              // débito límite por acción (prima call + prima put)
+            precio_ejecucion: Number,           // débito real por acción al llenarse
+            cantidad_ejecutada: Number,
+            enviada_en: Date,
+            actualizada_en: Date,
+            // Candado mientras se manda una orden (ordenSegura.service.js): evita dos órdenes por doble clic
+            enviando: Boolean,
+            enviando_desde: Date,
+            // Orden de cierre de las opciones (POST /:id/cerrar)
+            orden_cierre_id: String,
+            client_order_id_cierre: String,
+            estado_orden_cierre: String,
+        },
+
+        // Cierre de la posición (POST /:id/cerrar)
+        cierre: {
+            fecha: Date,
+            precio_subyacente: Number,
+            valor_opciones: Number,             // por acción, lo que se recibió (o valor de modelo) por las opciones
+            origen_valor: { type: String, enum: ['ALPACA', 'MANUAL', 'MODELO'] },
+            pl_opciones: Number,
+            pl_acciones: Number,
+            costos: Number,
+            pl_total: Number,
+        },
 
         // Foto de las griegas y de la cobertura inicial
         analisis_inicial: {
