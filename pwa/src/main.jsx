@@ -1,14 +1,18 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import './styles/tokens.css';
-import './styles/app.css';
-import StrategyScreenerPage from './pages/StrategyScreenerPage';
+import React from 'react'
+import ReactDOM from 'react-dom/client'
+import './share/css/allPages.css'
+//FIC: Add
+import AppAllModules from './AppAllModules';
+//FIC: For Redux
+import { Provider } from "react-redux";
+import store from './security/redux/store/store';
 
-// FIC: En la PWA real esta página va en la ruta /screener de React Router v6. / Mount at /screener in the real PWA.
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <StrategyScreenerPage />
-  </StrictMode>,
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <Provider store={store}>
+      <AppAllModules />
+    </Provider>
+  </React.StrictMode>,
 );
 
 // FIC: Service worker solo en producción y servido por http(s): en "npm run dev" estorbaría la recarga en caliente y en
