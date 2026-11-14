@@ -1,11 +1,11 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createHashRouter } from "react-router-dom";
 import Home from "../education/home/pages/Home";
 import Courses from "../education/courses/pages/Courses";
 import Groups from "../education/groups/pages/Groups";
 //FIC: Share
 import Error from "../share/errors/pages/Error";
 
-const router = createBrowserRouter([  
+const router = createHashRouter([  
     {
       path: "/",
       element: <Home />,

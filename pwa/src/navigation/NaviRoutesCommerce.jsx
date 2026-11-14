@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createHashRouter } from "react-router-dom";
 import Home from "../ecommerce/home/pages/Home";
 import Products from "../ecommerce/products/pages/Products";
 import Prices from "../ecommerce/prices/pages/Prices";
@@ -9,7 +9,7 @@ import Inventories from "../ecommerce/inventories/pages/Inventories";
 //FIC: Share
 import Error from "../share/errors/pages/Error";
 
-const router = createBrowserRouter([
+const router = createHashRouter([
     {
       path: "/",
       element: <Home />,
