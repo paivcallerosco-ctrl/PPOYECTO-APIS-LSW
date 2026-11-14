@@ -55,7 +55,7 @@ const gammaScalpingSchema = new mongoose.Schema(
 
         // Orden de apertura en el broker (se llena en POST /:id/ejecutar y se actualiza en GET /:id/orden)
         broker: {
-            nombre: String,
+            nombre: String,                     // ALPACA, WEBULL o IBKR (según x-broker); /orden y /cerrar van a este broker
             orden_id: String,
             client_order_id: String,
             estado_orden: String,               // estado de Alpaca en mayúsculas (ACCEPTED, FILLED, CANCELED…)
@@ -78,7 +78,7 @@ const gammaScalpingSchema = new mongoose.Schema(
             fecha: Date,
             precio_subyacente: Number,
             valor_opciones: Number,             // por acción, lo que se recibió (o valor de modelo) por las opciones
-            origen_valor: { type: String, enum: ['ALPACA', 'MANUAL', 'MODELO'] },
+            origen_valor: { type: String, enum: ['ALPACA', 'WEBULL', 'IBKR', 'MANUAL', 'MODELO'] },
             pl_opciones: Number,
             pl_acciones: Number,
             costos: Number,

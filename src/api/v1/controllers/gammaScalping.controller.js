@@ -18,7 +18,7 @@ export const crear = async (req, res, next) => {
 export const ejecutar = async (req, res, next) => {
     try {
         const resultado = await GammaService.ejecutar(req.params.id, req.body);
-        res.status(200).json(OK('Orden de Gamma Scalping enviada a Alpaca.', resultado));
+        res.status(200).json(OK(`Orden de Gamma Scalping enviada a ${resultado.broker}.`, resultado));
     } catch (error) { next(error); }
 };
 

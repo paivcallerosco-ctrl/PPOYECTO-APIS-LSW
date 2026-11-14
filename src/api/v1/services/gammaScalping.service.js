@@ -13,7 +13,7 @@ import {
     plEsperadoDiario,
 } from '../quant/gammaScalping.js';
 import { validarObjectId } from './referencias.service.js';
-import { getBroker } from './brokers/index.js';
+import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
 import { construirOCC } from '../utils/occ.js';
 
@@ -262,7 +262,7 @@ export const crear = async (body) => {
             accion: p.accion, tipo: p.tipo, strike: p.strike, cantidad: p.cantidad,
             prima: p.prima, iv: p.volatilidad, fecha_vencimiento: p.fecha_vencimiento,
             prima_origen: p.prima_origen,
-            // Símbolo con el que Alpaca identifica el contrato; lo usa POST /:id/ejecutar
+            // Símbolo OCC del contrato (estándar de opciones de EE. UU.); lo usa POST /:id/ejecutar
             simbolo_occ: conMotor(() => construirOCC({ ticker, fecha_vencimiento: p.fecha_vencimiento, tipo: p.tipo, strike: p.strike })),
         })),
         fecha_vencimiento: body.fecha_vencimiento,
@@ -304,7 +304,7 @@ export const crear = async (body) => {
 
 // ---------- Estado de una posición abierta ----------
 
-// Precio del subyacente: el que manden, o el de Alpaca (así el usuario no tiene que escribir nada)
+// Precio del subyacente: el que manden, o el del broker de la cabecera x-broker (Alpaca por defecto)
 const precioActual = async (ticker, manual) => {
     if (presente(manual)) {
         const s = Number(manual);
@@ -400,17 +400,18 @@ const cargarAbierta = async (id) => {
     const doc = await cargar(id);
 
     if (doc.estado !== 'ABIERTA') {
-        throw boom.conflict('La posición debe estar ABIERTA (ejecútala en Alpaca con POST /:id/ejecutar y consulta GET /:id/orden, o créala con abrir: true).');
+        throw boom.conflict('La posición debe estar ABIERTA (ejecútala en el broker con POST /:id/ejecutar y consulta GET /:id/orden, o créala con abrir: true).');
     }
 
     return doc;
 };
 
 // ---------- POST /estrategias/gamma-scalping/:id/ejecutar ----------
-// Manda a Alpaca la compra de las opciones (el straddle) como una sola orden límite. Las acciones de cobertura
+// Manda al broker (x-broker: alpaca | webull | ibkr; Alpaca por defecto) la compra de las opciones (el straddle)
+// como una sola orden límite. El broker que la recibe se guarda en broker.nombre y /orden y /cerrar van a ese broker. Las acciones de cobertura
 // NO se mandan: se calculan y se anotan cuando la orden se llena (GET /:id/orden), igual que con abrir: true.
 
-// Estado de la orden en Alpaca → estado de la posición
+// Estado de la orden (formato de Alpaca; los adaptadores de Webull e IBKR lo traducen) → estado de la posición
 const ESTADO_POR_ORDEN = { filled: 'ABIERTA', canceled: 'CANCELADA', expired: 'CANCELADA', rejected: 'RECHAZADA' };
 
 const primaNetaDe = (piernas) => piernas.reduce((a, p) => a + (p.accion === 'COMPRA' ? 1 : -1) * p.cantidad * p.prima, 0);
@@ -457,7 +458,7 @@ export const ejecutar = async (id, body = {}) => {
 
     if (doc.estado !== 'BORRADOR') throw boom.conflict(`Solo se ejecuta una posición en BORRADOR (estado actual: ${doc.estado}).`);
     if (doc.accion_inicial !== 'COMPRA') {
-        throw boom.badData('Solo se ejecuta la versión clásica (accion_inicial: COMPRA). Vender opciones descubiertas lo rechaza Alpaca.');
+        throw boom.badData('Solo se ejecuta la versión clásica (accion_inicial: COMPRA). Vender opciones descubiertas lo rechaza el broker.');
     }
     if (doc.piernas.some((p) => new Date(p.fecha_vencimiento).getTime() <= Date.now())) {
         throw boom.conflict('Una pierna ya venció: crea una posición con un vencimiento futuro.');
@@ -474,7 +475,7 @@ export const ejecutar = async (id, body = {}) => {
         const detalle = delModelo.map((p) => `${p.tipo} ${p.strike}`).join(' | ');
 
         throw boom.badData(`No se puede ejecutar: las primas de ${detalle} vienen del modelo Black-Scholes, no del mercado. `
-            + 'Vuelve a guardar la posición mandando primas: { call, put } reales de la cadena de Alpaca '
+            + 'Vuelve a guardar la posición mandando primas: { call, put } reales de la cadena de opciones '
             + '(GET /recomendaciones ya las trae en body_para_guardar).');
     }
 
@@ -483,10 +484,11 @@ export const ejecutar = async (id, body = {}) => {
 
     if (!(limite > 0)) throw boom.badRequest('El débito del straddle debe ser mayor a 0.');
 
-    const broker = getBroker('alpaca');
+    const broker = getBroker('alpaca');            // la cabecera x-broker gana; si no viene, Alpaca
+    const nombre = nombreParaGuardar('alpaca');    // ALPACA, WEBULL o IBKR: /orden y /cerrar usan este broker
     const requerido = limite * MULTIPLICADOR * doc.cantidad_contratos;
 
-    // ¿Alcanza el poder de compra? (si Alpaca no lo reporta, se deja que Alpaca decida)
+    // ¿Alcanza el poder de compra? (si el broker no lo reporta, se deja que el broker decida)
     const cuenta = await broker.obtenerCuenta();
     const disponible = Number(cuenta?.options_buying_power ?? cuenta?.buying_power);
 
@@ -504,7 +506,7 @@ export const ejecutar = async (id, body = {}) => {
 
         doc.estado = 'ENVIADA';
         doc.broker = {
-            nombre: 'ALPACA',
+            nombre,
             orden_id: resp.id,
             client_order_id: clientOrderId,
             estado_orden: String(resp.status ?? '').toUpperCase(),
@@ -515,7 +517,8 @@ export const ejecutar = async (id, body = {}) => {
         await doc.save();
 
         return {
-            mensaje: 'Orden del straddle enviada a Alpaca. Consulta GET /:id/orden hasta que se llene; ahí se registra la cobertura inicial.',
+            mensaje: `Orden del straddle enviada a ${nombre}. Consulta GET /:id/orden hasta que se llene; ahí se registra la cobertura inicial.`,
+            broker: nombre,
             estado: doc.estado,
             orden_id: resp.id,
             client_order_id: clientOrderId,
@@ -530,19 +533,20 @@ export const ejecutar = async (id, body = {}) => {
 };
 
 // ---------- GET /estrategias/gamma-scalping/:id/orden ----------
-// Revisa en Alpaca la orden de apertura. Si se llenó, la posición pasa a ABIERTA con el precio real pagado
+// Revisa en el broker donde se mandó (broker.nombre) la orden de apertura. Si se llenó, la posición pasa a ABIERTA con el precio real pagado
 // y se anota la cobertura inicial (acciones calculadas con el precio de ese momento).
 
 export const ordenEstado = async (id, query = {}) => {
     const doc = await cargar(id);
 
-    if (!doc.broker?.orden_id) throw boom.badRequest('Esta posición no tiene una orden enviada a Alpaca (usa POST /:id/ejecutar).');
+    if (!doc.broker?.orden_id) throw boom.badRequest('Esta posición no tiene una orden enviada al broker (usa POST /:id/ejecutar).');
 
-    // Fuera de ENVIADA la orden de apertura ya no cambia: se responde lo guardado sin consultar a Alpaca
+    // Fuera de ENVIADA la orden de apertura ya no cambia: se responde lo guardado sin consultar al broker
     if (doc.estado !== 'ENVIADA') {
         return {
             estado: doc.estado,
             desde_cache: true,
+            broker: doc.broker.nombre ?? null,
             orden: {
                 id: doc.broker.orden_id,
                 estado_orden: doc.broker.estado_orden ?? null,
@@ -553,7 +557,7 @@ export const ordenEstado = async (id, query = {}) => {
         };
     }
 
-    const broker = getBroker('alpaca');
+    const broker = getBrokerDeOrden(doc.broker?.nombre); // el broker donde se mandó; otra cabecera x-broker → 409
     const orden = await broker.consultarOrden(doc.broker.orden_id);
     const estadoAlpaca = String(orden?.status ?? '').toLowerCase();
     const llenado = Number(orden?.filled_qty ?? 0);
@@ -611,7 +615,7 @@ export const ordenEstado = async (id, query = {}) => {
             cobertura_inicial: {
                 acciones,
                 accion: acciones === 0 ? 'NINGUNA' : acciones > 0 ? 'COMPRA' : 'VENTA',
-                nota: 'Las acciones de cobertura se ANOTAN, no se mandan al broker: opéralas tú en Alpaca y registra los ajustes con POST /:id/ajustar.',
+                nota: 'Las acciones de cobertura se ANOTAN, no se mandan al broker: opéralas tú en el broker y registra los ajustes con POST /:id/ajustar.',
             },
         };
     }
@@ -622,13 +626,14 @@ export const ordenEstado = async (id, query = {}) => {
     return redondearObj({
         estado: doc.estado,
         llenada: nuevo === 'ABIERTA',
+        broker: doc.broker.nombre ?? null,
         ...(apertura && { apertura }),
         orden_alpaca: orden,
     });
 };
 
 // ---------- POST /estrategias/gamma-scalping/:id/cerrar ----------
-// Cierra la posición: vende las opciones (en Alpaca si se abrieron ahí; si no, solo se registra) y liquida las
+// Cierra la posición: vende las opciones (en el broker donde se abrieron; si se abrió a mano, solo se registra) y liquida las
 // acciones de cobertura al precio actual. Calcula el P/L final y deja la posición en CERRADA.
 
 // Valor por acción de las opciones hoy (modelo), o su intrínseco si ya vencieron
@@ -658,20 +663,20 @@ export const cerrar = async (id, body = {}) => {
     const ahora = new Date();
     const S = await precioActual(doc.ticker, body?.precio_subyacente);
     const valorManual = numeroOpcional(body?.valor_opciones, 'valor_opciones');
-    const abiertaEnAlpaca = String(doc.broker?.estado_orden ?? '').toUpperCase() === 'FILLED' && body?.solo_registro !== true;
+    const abiertaEnBroker = String(doc.broker?.estado_orden ?? '').toUpperCase() === 'FILLED' && body?.solo_registro !== true;
 
     let valor;
     let origen;
     let ordenCierre = null;
 
-    if (abiertaEnAlpaca) {
-        // Venta de las opciones en Alpaca. Límite = lo que se quiere recibir (el usuario o el valor de modelo).
+    if (abiertaEnBroker) {
+        // Venta de las opciones en el broker donde se abrieron. Límite = lo que se quiere recibir (el usuario o el valor de modelo).
         const credito = valorManual ?? valorOpcionesHoy(doc, S, ahora);
 
         if (!(credito > 0)) throw boom.badRequest('valor_opciones (crédito por acción al vender las opciones) debe ser mayor a 0.');
         const clientOrderId = `gamma-${doc._id}-cerrar`;
         const orden = armarOrden(doc, { intent: 'sell_to_close', limite: -credito, clientOrderId }); // negativo = crédito
-        const broker = getBroker('alpaca');
+        const broker = getBrokerDeOrden(doc.broker?.nombre); // se cierra donde se abrió; otra cabecera x-broker → 409
 
         await apartar(GammaScalping, doc, { 'broker.orden_cierre_id': { $in: [null] } }, `/estrategias/gamma-scalping/${doc._id}`);
         try {
@@ -682,7 +687,7 @@ export const cerrar = async (id, body = {}) => {
             doc.broker.client_order_id_cierre = clientOrderId;
             doc.broker.estado_orden_cierre = String(resp.status ?? '').toUpperCase();
             valor = Number.isFinite(precio) && precio > 0 ? precio : credito;
-            origen = 'ALPACA';
+            origen = String(doc.broker?.nombre ?? 'ALPACA').toUpperCase();
             ordenCierre = { id: resp.id, estado: resp.status, precio_limite: redondear(credito, 2), orden_enviada: orden };
         } finally {
             await liberar(GammaScalping, doc._id);
@@ -715,9 +720,9 @@ export const cerrar = async (id, body = {}) => {
         estado: doc.estado,
         cierre: doc.cierre,
         ...(ordenCierre && { orden_cierre: ordenCierre }),
-        aviso: abiertaEnAlpaca
-            ? 'Las opciones se mandaron a vender en Alpaca; el P/L usa el precio límite si todavía no se llena (revísala en GET /orders/:id). '
-              + 'Las acciones de cobertura NO se mandan: ciérralas tú en Alpaca.'
+        aviso: abiertaEnBroker
+            ? `Las opciones se mandaron a vender en ${doc.broker?.nombre ?? 'ALPACA'}; el P/L usa el precio límite si todavía no se llena (revísala en GET /orders/:id). `
+              + 'Las acciones de cobertura NO se mandan: ciérralas tú en el broker.'
             : 'Cierre registrado sin mandar órdenes al broker.',
     });
 };
@@ -869,7 +874,7 @@ export const eliminar = async (id, query = {}) => {
 
     if (['ABIERTA', 'ENVIADA'].includes(doc.estado) && String(query.confirmar) !== 'true') {
         throw boom.conflict(`La posición está ${doc.estado} (puede tener una orden o ajustes registrados): manda ?confirmar=true para borrarla. `
-            + 'Borrar NO cancela nada en Alpaca.');
+            + 'Borrar NO cancela nada en el broker.');
     }
 
     await doc.deleteOne();

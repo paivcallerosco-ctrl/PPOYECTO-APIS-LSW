@@ -72,15 +72,18 @@ router.post('/', GammaController.crear);
  * /estrategias/gamma-scalping/{id}/ejecutar:
  *   post:
  *     tags: [Gamma Scalping]
- *     summary: Manda a Alpaca (paper) la compra de las opciones del straddle
+ *     summary: Manda al broker (paper) la compra de las opciones del straddle
  *     description: >
  *       Toma una posición en BORRADOR con primas de MERCADO (las de GET /recomendaciones o las que mandaste en
  *       primas) y envía UNA orden límite multi-pata (buy_to_open del call y del put) con
  *       client_order_id gamma-{id}-abrir, revisando antes el poder de compra. La posición queda ENVIADA.
  *       Las acciones de cobertura no se mandan: se anotan cuando la orden se llena (GET /:id/orden).
+ *       Va al broker de la cabecera x-broker (alpaca, webull o ibkr; Alpaca si no viene) y lo guarda en
+ *       broker.nombre: /orden y /cerrar consultan después ese mismo broker.
  *       Las órdenes de opciones solo se llenan de 9:30 a 16:00 hora de Nueva York.
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: header, name: x-broker, required: false, schema: { type: string, enum: [alpaca, webull, ibkr] }, description: "Broker que recibe la orden (Alpaca por defecto). Se guarda en broker.nombre" }
  *     requestBody:
  *       required: false
  *       content:
@@ -102,16 +105,18 @@ router.post('/:id/ejecutar', GammaController.ejecutar);
  * /estrategias/gamma-scalping/{id}/orden:
  *   get:
  *     tags: [Gamma Scalping]
- *     summary: Estado de la orden de apertura en Alpaca (ENVIADA → ABIERTA cuando se llena)
+ *     summary: Estado de la orden de apertura en el broker (ENVIADA → ABIERTA cuando se llena)
  *     description: >
- *       Consulta la orden en Alpaca. Si se llenó, guarda el precio real pagado, registra la apertura y la
+ *       Consulta la orden en el broker donde se mandó (broker.nombre). Si se llenó, guarda el precio real pagado, registra la apertura y la
  *       cobertura inicial (acciones a comprar o vender, calculadas con el precio de ese momento) y la posición
  *       pasa a ABIERTA. Si se canceló o rechazó sin llenarse, queda CANCELADA o RECHAZADA.
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
- *       - { in: query, name: precio_subyacente, required: false, schema: { type: number }, description: "Precio para la cobertura inicial; si no, el de Alpaca" }
+ *       - { in: query, name: precio_subyacente, required: false, schema: { type: number }, description: "Precio para la cobertura inicial; si no, el del broker" }
+ *       - { in: header, name: x-broker, required: false, schema: { type: string, enum: [alpaca, webull, ibkr] }, description: "Opcional. Si no coincide con el broker donde se mandó la orden → 409" }
  *     responses:
- *       200: { description: "{ estado, llenada, apertura?, orden_alpaca }" }
+ *       200: { description: "{ estado, llenada, broker, apertura?, orden_alpaca }" }
+ *       409: { description: La cabecera x-broker pide otro broker distinto al de la orden }
  *       400: { description: La posición no tiene orden enviada }
  *       404: { description: No existe }
  */
@@ -124,11 +129,12 @@ router.get('/:id/orden', GammaController.ordenEstado);
  *     tags: [Gamma Scalping]
  *     summary: Cierra la posición (vende las opciones y liquida las acciones de cobertura)
  *     description: >
- *       Si la posición se abrió por Alpaca, manda la venta de las opciones (sell_to_close, límite = valor_opciones
+ *       Si la posición se abrió por un broker (POST /:id/ejecutar), manda a ese mismo broker la venta de las opciones (sell_to_close, límite = valor_opciones
  *       o el valor de modelo). Si se abrió a mano (abrir: true) o mandas solo_registro: true, solo registra el cierre.
  *       Calcula el P/L final (opciones + acciones − costos) y deja la posición en CERRADA.
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: header, name: x-broker, required: false, schema: { type: string, enum: [alpaca, webull, ibkr] }, description: "Opcional. Si no coincide con el broker donde se mandó la orden → 409" }
  *     requestBody:
  *       required: false
  *       content:
@@ -136,12 +142,12 @@ router.get('/:id/orden', GammaController.ordenEstado);
  *           schema:
  *             type: object
  *             properties:
- *               precio_subyacente: { type: number, description: "Precio al que se liquidan las acciones; si no, el de Alpaca" }
- *               valor_opciones: { type: number, description: "Crédito por acción al vender las opciones (límite si va a Alpaca)" }
- *               solo_registro: { type: boolean, description: "true = no mandar la orden a Alpaca, solo registrar" }
+ *               precio_subyacente: { type: number, description: "Precio al que se liquidan las acciones; si no, el del broker" }
+ *               valor_opciones: { type: number, description: "Crédito por acción al vender las opciones (límite si va al broker)" }
+ *               solo_registro: { type: boolean, description: "true = no mandar la orden al broker, solo registrar" }
  *     responses:
  *       200: { description: "{ estado: CERRADA, cierre, orden_cierre? }" }
- *       409: { description: No está ABIERTA }
+ *       409: { description: No está ABIERTA, o la cabecera x-broker pide otro broker }
  */
 router.post('/:id/cerrar', GammaController.cerrar);
 
@@ -152,7 +158,7 @@ router.post('/:id/cerrar', GammaController.cerrar);
  *     tags: [Gamma Scalping]
  *     summary: Estado de una posición ABIERTA (delta total, rebalanceo pendiente y P/L)
  *     description: >
- *       Revalúa la posición con el precio de ahora (el de Alpaca si no mandas precio_subyacente) y el tiempo
+ *       Revalúa la posición con el precio de ahora (el del broker si no mandas precio_subyacente) y el tiempo
  *       que lleva abierta. Indica cuántas acciones comprar o vender y el P/L separado en opciones, acciones y costos.
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
@@ -226,7 +232,7 @@ router.get('/', GammaController.listar);
  *       404: { description: No encontrada }
  *   delete:
  *     tags: [Gamma Scalping]
- *     summary: Borra el registro (si está ABIERTA o ENVIADA hay que mandar ?confirmar=true; no cancela nada en Alpaca)
+ *     summary: Borra el registro (si está ABIERTA o ENVIADA hay que mandar ?confirmar=true; no cancela nada en el broker)
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *       - { in: query, name: confirmar, schema: { type: boolean } }

@@ -1,9 +1,12 @@
-// Pruebas de la ejecución en Alpaca de Gamma Scalping (gammaScalping.service.js → ejecutar, ordenEstado y cerrar).
-// No usan MongoDB ni Alpaca: el documento vive en memoria (save no escribe) y el adaptador de Alpaca es un stub.
+// Pruebas de la ejecución en el broker de Gamma Scalping (gammaScalping.service.js → ejecutar, ordenEstado y cerrar),
+// incluido el switch de broker (cabecera x-broker: alpaca | webull | ibkr, y x-mode: offline).
+// No usan MongoDB ni brokers reales: el documento vive en memoria (save no escribe) y los adaptadores son stubs.
 // Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as ibkr from '../src/api/v1/services/brokers/ibkr.adapter.js';
+import { conContexto } from '../src/middlewares/contexto.middleware.js';
 import GammaScalping from '../src/api/v1/models/GammaScalping.js';
 import { ejecutar, ordenEstado, cerrar } from '../src/api/v1/services/gammaScalping.service.js';
 
@@ -193,4 +196,102 @@ test('cerrar rechaza (409) si la posición no está ABIERTA', async () => {
     prepararBroker();
 
     await assert.rejects(cerrar(ID, { precio_subyacente: 100 }), (e) => e.output.statusCode === 409);
+});
+
+// ---------- Switch de broker (x-broker) ----------
+
+const enviadasIbkr = [];
+const prepararIbkr = ({ orden = null } = {}) => {
+    enviadasIbkr.length = 0;
+    ibkr.obtenerCuenta = async () => ({ options_buying_power: '100000' });
+    ibkr.obtenerSpot = async () => ({ AAPL: 100 });
+    ibkr.enviarOrden = async (o) => { enviadasIbkr.push(o); return { id: `ibkr-${enviadasIbkr.length}`, status: 'accepted' }; };
+    ibkr.consultarOrden = async () => orden ?? { status: 'accepted', filled_qty: '0' };
+};
+
+test('x-broker: ibkr → ejecutar manda la orden a IBKR (no a Alpaca) y guarda broker.nombre = IBKR', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker();
+    prepararIbkr();
+
+    const r = await conContexto({ broker: 'ibkr' }, () => ejecutar(ID));
+
+    assert.equal(enviadasIbkr.length, 1);
+    assert.equal(enviadas.length, 0, 'Alpaca no debe recibir nada');
+    assert.equal(enviadasIbkr[0].order_class, 'mleg');
+    assert.equal(doc.broker.nombre, 'IBKR');
+    assert.equal(r.broker, 'IBKR');
+    assert.equal(doc.estado, 'ENVIADA');
+});
+
+test('sin x-broker la orden va a Alpaca y se guarda broker.nombre = ALPACA', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker();
+    prepararIbkr();
+
+    const r = await ejecutar(ID);
+
+    assert.equal(enviadas.length, 1);
+    assert.equal(enviadasIbkr.length, 0);
+    assert.equal(doc.broker.nombre, 'ALPACA');
+    assert.equal(r.broker, 'ALPACA');
+});
+
+test('GET /orden sin cabecera consulta el broker donde se mandó (IBKR), no Alpaca', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker({ orden: { status: 'accepted', filled_qty: '0' } });
+    prepararIbkr({ orden: { status: 'filled', filled_qty: '1', filled_avg_price: '11.92' } });
+    await conContexto({ broker: 'ibkr' }, () => ejecutar(ID));
+
+    const r = await ordenEstado(ID, { precio_subyacente: 100 }); // sin x-broker
+
+    assert.equal(r.llenada, true, 'debe leer la orden llena de IBKR');
+    assert.equal(r.broker, 'IBKR');
+    assert.equal(doc.estado, 'ABIERTA');
+});
+
+test('GET /orden con x-broker distinto al de la orden → 409 y no consulta a ningún broker', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker();
+    prepararIbkr();
+    await conContexto({ broker: 'ibkr' }, () => ejecutar(ID));
+    let consultas = 0;
+    alpaca.consultarOrden = async () => { consultas += 1; return { status: 'filled' }; };
+    ibkr.consultarOrden = async () => { consultas += 1; return { status: 'filled' }; };
+
+    await assert.rejects(conContexto({ broker: 'alpaca' }, () => ordenEstado(ID)), (e) => e.output.statusCode === 409);
+    assert.equal(consultas, 0);
+    assert.equal(doc.estado, 'ENVIADA');
+});
+
+test('cerrar una posición abierta en IBKR manda la venta a IBKR y el cierre queda con origen IBKR', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker();
+    prepararIbkr({ orden: { status: 'filled', filled_qty: '1', filled_avg_price: '11.92' } });
+    await conContexto({ broker: 'ibkr' }, () => ejecutar(ID));
+    await ordenEstado(ID, { precio_subyacente: 100 });
+
+    const r = await cerrar(ID, { precio_subyacente: 100, valor_opciones: 12 }); // sin x-broker
+
+    assert.equal(enviadasIbkr.length, 2, 'apertura y cierre en IBKR');
+    assert.equal(enviadas.length, 0, 'Alpaca no debe recibir nada');
+    assert.ok(enviadasIbkr[1].legs.every((l) => l.position_intent === 'sell_to_close'));
+    assert.equal(r.cierre.origen_valor, 'IBKR');
+    assert.equal(doc.estado, 'CERRADA');
+});
+
+test('x-mode: offline → ejecutar responde 409 y no manda nada', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker();
+    prepararIbkr();
+
+    await assert.rejects(conContexto({ mode: 'offline' }, () => ejecutar(ID)), (e) => e.output.statusCode === 409);
+    assert.equal(enviadas.length + enviadasIbkr.length, 0);
+    assert.equal(doc.estado, 'BORRADOR');
 });

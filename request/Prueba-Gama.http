@@ -219,3 +219,33 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {}
+
+##########################################################################################
+### SWITCH DE BROKER (cabecera x-broker: alpaca | webull | ibkr; si no la mandas, Alpaca)
+### El broker que recibe la orden se guarda en broker.nombre; /orden y /cerrar van a ESE broker aunque no mandes
+### la cabecera. Si la mandas con otro broker → 409. Con x-mode: offline no se llama a ningún broker → 409.
+### Nota: en Webull el straddle va como estrategia CUSTOM (el adaptador dice "SIN VERIFICAR").
+##########################################################################################
+
+### H. Ejecutar el BORRADOR en Interactive Brokers en lugar de Alpaca
+POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/ejecutar
+Authorization: Bearer {{token}}
+x-broker: ibkr
+Content-Type: application/json
+
+{}
+
+### H.1 ¿Ya se llenó? Sin cabecera: va solo a IBKR porque ahí se mandó
+GET {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/orden
+
+### H.2 Error esperado: pedir la orden con otro broker → 409
+GET {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/orden
+x-broker: alpaca
+
+### H.3 Error esperado: modo offline → 409 (no consulta a ningún broker)
+POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/ejecutar
+Authorization: Bearer {{token}}
+x-mode: offline
+Content-Type: application/json
+
+{}
