@@ -2,12 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/app.css';
-import StrategyScreenerPage from './pages/StrategyScreenerPage';
+//import StrategyScreenerPage from './pages/StrategyScreenerPage';
+import { Formularios } from './components/Formularios';
+import 'bootstrap/dist/css/bootstrap.min.css';
 
 // FIC: En la PWA real esta página va en la ruta /screener de React Router v6. / Mount at /screener in the real PWA.
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <StrategyScreenerPage />
+      <Formularios/>
   </StrictMode>,
 );
 
@@ -18,3 +20,6 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol.st
     navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('No se pudo registrar el service worker:', e));
   });
 }
+
+
+
