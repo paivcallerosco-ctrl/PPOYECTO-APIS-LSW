@@ -6,7 +6,7 @@ import type { StrategyId } from '../types/screener';
 import { ESTRATEGIAS, colorEstrategia, nombreEstrategia } from '../lib/strategies';
 import { n0, n2 } from '../lib/format';
 import {
-  cerrarSesion, EVENTO_SESION, ejecutarPosicion, eliminarPosicion, ErrorApi, getRecomendaciones, guardarPosicion, iniciarSesion, leerSesion,
+  cerrarSesion, EVENTO_SESION, ejecutarPosicion, eliminarPosicion, ErrorApi, getRecomendaciones, guardarPosicion, leerSesion,
   puedeEjecutar, type EmpresaRecomendada, type RespuestaRecomendaciones, type Sesion,
 } from '../services/screenerApi';
 
@@ -210,14 +210,12 @@ function Encabezado({ r }: { r: RespuestaRecomendaciones }) {
   );
 }
 
-/** Inicio de sesión con POST /auth. El token vive solo en esta pestaña (sessionStorage). */
+/** Avisa a main.tsx que muestre la pantalla de login completa. */
+export const EVENTO_IR_LOGIN = 'balines:ir-login';
+
+/** Barra superior: si hay sesión muestra el usuario y "Salir"; si no, el botón lleva a la pantalla de login. */
 export function SesionBox() {
   const sesion = useSesion();
-  const [abierto, setAbierto] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
 
   if (sesion) {
     return (
@@ -230,29 +228,7 @@ export function SesionBox() {
 
   return (
     <span className="api-sesion">
-      <button type="button" className="ghost" aria-expanded={abierto} onClick={() => setAbierto((x) => !x)}>Iniciar sesión</button>
-      {abierto && (
-        <form className="api-login" onSubmit={async (e) => {
-          e.preventDefault();
-          setEnviando(true);
-          setError(null);
-          try {
-            await iniciarSesion(email, password);
-            setAbierto(false);
-            setPassword('');
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setEnviando(false);
-          }
-        }}>
-          <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-          <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-          {error && <p className="api-msg err" role="alert">{error}</p>}
-          <button type="submit" className="buy" disabled={enviando}>{enviando ? 'Entrando…' : 'Entrar'}</button>
-          <p className="muted" style={{ fontSize: 11, margin: 0 }}>Necesario para guardar y ejecutar. Ver la lista no lo pide.</p>
-        </form>
-      )}
+      <button type="button" className="ghost" onClick={() => window.dispatchEvent(new Event(EVENTO_IR_LOGIN))}>Iniciar sesión</button>
     </span>
   );
 }
