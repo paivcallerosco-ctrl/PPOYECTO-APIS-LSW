@@ -333,3 +333,48 @@ test('importancias de los cores: suman 100 (30 gráfica · 40 empresa · 30 opci
   assert.equal(suma('OPCION'), 30);
   assert.ok(CORES.every((c) => typeof c.razonPeso === 'string' && c.razonPeso.length > 20));
 });
+
+// ---------- acierto vs error ----------
+test('acierto vs error: Monte Carlo y backtest suman 100% y salen de los mismos conteos', () => {
+  const { aciertoMonteCarlo, aciertoBacktest, textoAcierto } = require('../.test-build/lib/acierto.js');
+  const ev = evaluar(analizar(datos()), 'wheel', configInicial());
+  const mc = aciertoMonteCarlo(ev.mc);
+  assert.ok(Math.abs(mc.acierto + mc.error - 1) < 1e-12);
+  assert.equal(mc.ganadoras, ev.mc.ganadoras);
+  assert.equal(mc.total, 4000);
+  const bt = aciertoBacktest(ev.backtest);
+  assert.ok(bt && Math.abs(bt.acierto + bt.error - 1) < 1e-12);
+  assert.equal(bt.total, ev.backtest.operaciones);
+  assert.equal(aciertoBacktest({ operaciones: 0, ganadoras: 0, acierto: 0, diasHabiles: 20 }), null);
+  assert.equal(textoAcierto({ acierto: 0.715, error: 0.285, ganadoras: 2860, total: 4000 }), '71.5% acierto · 28.5% error');
+});
+
+test('cores: sin mínimo de cores; con UNO solo activo la calificación es la de ese core', () => {
+  const cfg = configInicial();
+  for (const k of Object.keys(cfg)) cfg[k] = { ...cfg[k], activo: k === 'volatilidad' };
+  const ev = evaluar(analizar(datos()), 'wheel', cfg);
+  const vol = ev.puntajes.find((p) => p.id === 'volatilidad');
+  assert.equal(ev.sumaPesos, cfg.volatilidad.peso);
+  assert.ok(Math.abs(ev.compatibilidad - vol.sub) < 1e-9);
+});
+
+test('cores: con 0 activos no truena (calificación 0) y los vetos siguen aplicando', () => {
+  const cfg = configInicial();
+  for (const k of Object.keys(cfg)) cfg[k] = { ...cfg[k], activo: false };
+  const ev = evaluar(analizar(datos()), 'wheel', cfg);
+  assert.equal(ev.sumaPesos, 0);
+  assert.equal(ev.compatibilidad, 0);
+  assert.ok(Number.isFinite(ev.mc.probabilidad));
+});
+
+test('contrato en palabras (sin claves +C / −C)', () => {
+  const { contratoEnPalabras, pataEnPalabras } = require('../.test-build/lib/contrato.js');
+  const ov = overrideDeBody('pmcc', { k_leaps: 87.5, k_short: 105, fecha_leaps: '2027-12-17', fecha_short: '2026-12-18' });
+  const p = construirPlan(analizar(datos()), 'pmcc', ov);
+  assert.equal(contratoEnPalabras(p), 'Compra call 87.5 (vence 17 dic 2027) · Vende call 105 (vence 18 dic)');
+  const r = construirPlan(analizar(datos()), 'ratio_backspread', { vence: mensual45, strikePrincipal: 110, strikeSecundario: 100, variante: 'RATIO' });
+  assert.match(contratoEnPalabras(r), /^Compra call 100 \(vence .+\) · Vende 2 calls 110 \(vence .+\)$/);
+  assert.equal(pataEnPalabras({ accion: 'VENTA', tipo: 'PUT', strike: 122.5, cantidad: 1, vence: '2026-12-24' }, HOY), 'Vende put 122.5 (vence 24 dic)');
+  assert.equal(pataEnPalabras({ accion: 'VENTA', tipo: 'ACCION', strike: 100, cantidad: 13, vence: '' }, HOY), 'Vende 13 acciones');
+  assert.doesNotMatch(contratoEnPalabras(p), /[+−]C/);
+});

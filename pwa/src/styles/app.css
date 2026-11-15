@@ -244,3 +244,10 @@ svg text { font-family: var(--font-mono); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
 .warn-t { color: var(--amber); font-size: 11px; }
+/* Barra dividida acierto (verde) / error (rojo) */
+.split { position: relative; display: inline-block; height: 6px; background: var(--down); opacity: 0.85; border-radius: 1px; vertical-align: middle; margin-left: 6px; overflow: hidden; }
+.split b { position: absolute; inset: 0 auto 0 0; background: var(--up); }
+.acierto-big { display: flex; gap: 18px; align-items: baseline; margin-bottom: 4px; }
+.acierto-big span { display: inline-flex; align-items: baseline; gap: 5px; }
+.acierto-big small { font-size: 12px; color: var(--muted); }
+.tbl td.contrato { font-size: 12px; color: var(--text); line-height: 1.45; }

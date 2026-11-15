@@ -6,6 +6,8 @@ import type { CoreConfig, Evaluacion } from '../types/screener';
 import { CORES } from '../lib/cores';
 import { colorEstrategia, nombreEstrategia } from '../lib/strategies';
 import { n0, pct, usdSigno } from '../lib/format';
+import { aciertoBacktest, aciertoMonteCarlo } from '../lib/acierto';
+import { BarraAcierto } from './StrategyList';
 
 interface Props { ev: Evaluacion; config: Record<string, CoreConfig> }
 
@@ -101,8 +103,12 @@ export default function ScoreBreakdown({ ev, config }: Props) {
             <p>Qué tanto encaja la estrategia con la empresa <b>hoy</b>, según los cores encendidos.</p>
           </section>
           <section>
-            <h3>Probabilidad de ganancia<Info texto={mcFormula} /></h3>
-            <div className={`big ${ev.mc.probabilidad >= 0.5 ? 'up' : 'down'}`}>{pct(ev.mc.probabilidad)}</div>
+            <h3>Acierto vs error · simulación<Info texto={`Simulación (Monte Carlo): acierto = caminos que terminan ganando; error = los que terminan perdiendo (suman 100%). ${mcFormula}`} /></h3>
+            <div className="acierto-big">
+              <span><b className="big up">{pct(aciertoMonteCarlo(ev.mc).acierto)}</b><small>acierto</small></span>
+              <span><b className="big down">{pct(aciertoMonteCarlo(ev.mc).error)}</b><small>error</small></span>
+            </div>
+            <BarraAcierto acierto={ev.mc.probabilidad} ancho={180} />
             <p>
               Simulamos {n0(ev.mc.trayectorias)} caminos posibles del precio durante {ev.plan.dteFin} días y en {n0(ev.mc.ganadoras)} la estrategia terminó ganando.
               {' '}{Math.abs(pl) < 0.5 ? <>En promedio queda prácticamente en $0 por posición.</> : pl > 0 ? <>Ganancia promedio esperada: <b>{usdSigno(pl)}</b> por posición.</> : <>En promedio se esperaría perder <b>${n0(Math.abs(pl))}</b> por posición.</>}
@@ -111,6 +117,7 @@ export default function ScoreBreakdown({ ev, config }: Props) {
           <section>
             <h3>Backtest<Info texto={btFormula} /></h3>
             <p style={{ marginTop: 0 }}>
+              {(() => { const b = aciertoBacktest(ev.backtest); return b ? <span className="num" style={{ display: 'block', marginBottom: 4 }}><span className="muted">Histórico: </span><b className="up">{pct(b.acierto, 0)} acierto</b> · <b className="down">{pct(b.error, 0)} error</b> <BarraAcierto acierto={b.acierto} ancho={90} /></span> : null; })()}
               Probamos la estrategia en el pasado: funcionó <b className="num" style={{ color: 'var(--text-strong)' }}>{ev.backtest.ganadoras} de {ev.backtest.operaciones}</b> veces ({frecuencia(ev.backtest.acierto)}, {pct(ev.backtest.acierto, 0)}).
             </p>
           </section>

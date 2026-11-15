@@ -142,7 +142,7 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
 
       <div className="metrics">
         <div><span>{neto >= 0 ? 'Crédito neto' : 'Débito neto'}</span><b className={neto >= 0 ? 'up' : 'down'}>{usd(Math.abs(neto))}</b></div>
-        <div><span>Prob. ganancia</span><b className={ev.mc.probabilidad >= 0.5 ? 'up' : 'down'}>{pct(ev.mc.probabilidad)}</b></div>
+        <div><span>Acierto · error</span><b><span className="up">{pct(ev.mc.probabilidad)}</span> · <span className="down">{pct(1 - ev.mc.probabilidad)}</span></b></div>
         <div><span>Ganancia máx</span><b className="up">{p.maxGanancia === 'ILIMITADA' ? 'Ilimitada' : usd(p.maxGanancia)}</b></div>
         <div><span>Pérdida máx</span><b className="down">{p.maxPerdida === 'ILIMITADA' ? 'Ilimitada' : usd(Math.abs(p.maxPerdida))}</b></div>
         <div style={{ gridColumn: '1 / -1' }}><span>Breakeven</span><b>{p.breakevens.length ? p.breakevens.map(n2).join(' · ') : '—'}</b></div>
@@ -162,7 +162,7 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
         {!guardada && (
           <label>
             <input type="checkbox" checked={revisado} onChange={(e) => setRevisado(e.target.checked)} />
-            <span>Revisé strike <b className="num">{strikesTxt(ev)}</b>, delta <b className="num">{Math.abs(p.deltaPrincipal).toFixed(2)}</b> y fechas <b className="num">{fechaCorta(p.fechaInicio)} → {fechaCorta(p.fechaFin)}</b>.</span>
+            <span>Revisé el contrato: <b>{strikesTxt(ev)}</b>, delta <b className="num">{Math.abs(p.deltaPrincipal).toFixed(2)}</b> y fechas <b className="num">{fechaCorta(p.fechaInicio)} → {fechaCorta(p.fechaFin)}</b>.</span>
           </label>
         )}
         {!guardada && (

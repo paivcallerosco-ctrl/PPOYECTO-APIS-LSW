@@ -3,7 +3,7 @@
 // Apagar un core lo quita del cálculo de compatibilidad y, si se dibuja, también de la gráfica.
 // FIC: 12-core panel: toggle, editable weight, live reading and data source; toggling also hides its chart layer.
 import type { CoreConfig, CoreLectura } from '../types/screener';
-import { CORES, GRUPOS, QUORUM } from '../lib/cores';
+import { CORES, GRUPOS } from '../lib/cores';
 
 interface Props {
   config: Record<string, CoreConfig>;
@@ -55,8 +55,10 @@ export default function CoresPanel({ config, lecturas, onCambiar, onRestablecer 
         </div>
       ))}
       <div className="cores-f">
-        {activos.length < QUORUM
-          ? <span className="estado BLOQUEADA">Sin quórum: se necesitan {QUORUM} cores activos para recomendar (HOLD).</span>
+        {activos.length === 0
+          ? <span className="estado BLOQUEADA">Activa al menos un core para calificar.</span>
+          : activos.length < 4
+            ? <span className="estado VIGILAR">Estás calificando con {activos.length} core{activos.length > 1 ? 's' : ''}: el resultado depende solo de eso.</span>
           : <span>Cada core califica de 0 a 100; la calificación final es el promedio ponderado por su importancia. {suma === 100 ? 'Las importancias suman 100: cada número es el % que cuenta ese core.' : `Ahora suman ${suma} (cambiaste o apagaste alguno): cada core cuenta su importancia ÷ ${suma}.`}</span>}
         <button type="button" className="linkbtn" onClick={onRestablecer}>Restablecer cores y pesos</button>
       </div>

@@ -311,4 +311,3 @@ export const evaluar = (a: Analisis, id: StrategyId, config: Record<string, Core
   };
 };
 
-export const QUORUM = 6;
