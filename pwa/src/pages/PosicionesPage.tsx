@@ -4,15 +4,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { StrategyId } from '../types/screener';
 import { SesionBox, useSesion } from '../components/ApiRecomendaciones';
-import { ejecutarDesdeLista, eliminarDesdeLista, listarPosiciones, seguimientoPosicion } from '../services/screenerApi';
+import { ajustarGamma, cerrarGamma, ejecutarDesdeLista, eliminarDesdeLista, listarPosiciones, ordenGamma, seguimientoPosicion } from '../services/screenerApi';
 
 type Pestana = StrategyId | 'coberturas';
 const PESTANAS: [Pestana, string][] = [
   ['wheel', 'The Wheel'], ['pmcc', 'PMCC'], ['ratio_backspread', 'Ratio / Backspread'], ['gamma_scalping', 'Gamma Scalping'], ['coberturas', 'Coberturas'],
 ];
 
-// Gamma Scalping no tiene /ejecutar en el backend
-const puedeEjecutar = (p: Pestana) => p !== 'gamma_scalping';
+// Todas las estrategias tienen /ejecutar en el backend (Gamma Scalping incluida)
+const puedeEjecutar = (_p: Pestana) => true;
+// Gamma Scalping: mientras la posición no está ABIERTA, "Seguimiento" pregunta por la orden (GET /:id/orden, que es la que
+// pasa ENVIADA → ABIERTA); ya ABIERTA, pide la delta y el P/L (GET /:id/seguimiento).
+const seguir = (p: Pestana, id: string, estado: string) =>
+  (p === 'gamma_scalping' && estado !== 'ABIERTA' ? ordenGamma(id) : seguimientoPosicion(p, id));
 const CON_ORDEN = ['ENVIADA', 'ABIERTA', 'ACTIVA', 'ASIGNADA'];
 
 const fecha = (v: unknown) => (v ? String(v).slice(0, 10) : '—');
@@ -124,9 +128,23 @@ export default function PosicionesPage() {
                   <td className="r" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                     {conOrden && (
                       <button type="button" className="ghost" disabled={ocupado !== null}
-                        onClick={() => accion(id, 'Seguimiento', () => seguimientoPosicion(pestana, id))}>
+                        onClick={() => accion(id, 'Seguimiento', () => seguir(pestana, id, estado))}>
                         {ocupado === id ? '…' : 'Seguimiento'}
                       </button>
+                    )}
+                    {pestana === 'gamma_scalping' && estado === 'ABIERTA' && (
+                      <>
+                        <button type="button" className="ghost" disabled={ocupado !== null || !sesion} title={sesion ? 'Rebalancea la delta con acciones' : 'Inicia sesión para ajustar'}
+                          onClick={() => {
+                            if (!window.confirm(`¿Rebalancear ${x.ticker}? Si la delta salió de la banda se manda al broker (PAPER) la compra o venta de acciones.`)) return;
+                            accion(id, 'Ajustar', () => ajustarGamma(id));
+                          }}>Ajustar</button>
+                        <button type="button" className="ghost" disabled={ocupado !== null || !sesion} title={sesion ? undefined : 'Inicia sesión para cerrar'}
+                          onClick={() => {
+                            if (!window.confirm(`¿Cerrar ${x.ticker}? Se mandan a vender las opciones y se cierran las acciones de cobertura en el broker (PAPER).`)) return;
+                            accion(id, 'Cerrar', () => cerrarGamma(id));
+                          }}>Cerrar</button>
+                      </>
                     )}
                     {estado === 'BORRADOR' && puedeEjecutar(pestana) && (
                       <button type="button" className="buy" disabled={ocupado !== null || !sesion} title={sesion ? undefined : 'Inicia sesión para ejecutar'}
@@ -151,7 +169,8 @@ export default function PosicionesPage() {
       </div>
       <p className="muted" style={{ fontSize: 11.5, margin: '8px 2px 0' }}>
         «Seguimiento» le pregunta al broker cómo va la orden y actualiza la posición (por ejemplo ENVIADA → ABIERTA cuando se llena).
-        Cerrar, rolar y avanzar el ciclo del Wheel siguen en Swagger o en los archivos .http.
+        En Gamma Scalping, «Ajustar» rebalancea la delta con acciones y «Cerrar» vende el straddle y las acciones de cobertura.
+        Cerrar, rolar y avanzar el ciclo de las otras estrategias siguen en Swagger o en los archivos .http.
       </p>
     </section>
   );

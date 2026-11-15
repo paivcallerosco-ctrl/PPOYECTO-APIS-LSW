@@ -160,8 +160,22 @@ export const RUTA: Record<StrategyId, string> = {
   gamma_scalping: '/estrategias/gamma-scalping',
 };
 
-/** Gamma Scalping no tiene /:id/ejecutar (se maneja con /:id/ajustar), las otras tres sí. */
-export const puedeEjecutar = (e: StrategyId) => e !== 'gamma_scalping';
+/** Las cuatro estrategias tienen POST /:id/ejecutar (Gamma Scalping manda el straddle; las acciones van después). */
+export const puedeEjecutar = (_e: StrategyId) => true;
+
+// ---- Gamma Scalping: rutas propias después de ejecutar ----
+const rutaGamma = (id: string, paso: string) => `${RUTA.gamma_scalping}/${encodeURIComponent(id)}/${paso}`;
+
+/** GET /:id/orden: pregunta al broker si el straddle ya se llenó (ENVIADA → ABIERTA y manda la cobertura inicial). */
+export const ordenGamma = (id: string) => fetchConReintento<Record<string, any>>(rutaGamma(id, 'orden'), {}, 0);
+
+/** POST /:id/ajustar: si la delta salió de la banda, manda al broker la compra o venta de acciones (pide token). */
+export const ajustarGamma = (id: string) =>
+  fetchConReintento<Record<string, any>>(rutaGamma(id, 'ajustar'), { method: 'POST', body: '{}' }, 0);
+
+/** POST /:id/cerrar: vende el straddle y deja en cero las acciones de cobertura en el broker (pide token). */
+export const cerrarGamma = (id: string) =>
+  fetchConReintento<Record<string, any>>(rutaGamma(id, 'cerrar'), { method: 'POST', body: '{}' }, 0);
 
 const idDe = (doc: Record<string, unknown>): string | null => {
   const id = doc._id ?? doc.id ?? (doc.posicion as Record<string, unknown> | undefined)?._id ?? (doc.posicion as Record<string, unknown> | undefined)?.id;
