@@ -1,5 +1,6 @@
-// Pruebas de la ejecución en el broker de Gamma Scalping (gammaScalping.service.js → ejecutar, ordenEstado y cerrar),
-// incluido el switch de broker (cabecera x-broker: alpaca | webull | ibkr, y x-mode: offline).
+// Pruebas de la ejecución en el broker de Gamma Scalping (gammaScalping.service.js → ejecutar, ordenEstado, ajustar y cerrar),
+// incluido el switch de broker (cabecera x-broker: alpaca | webull | ibkr, y x-mode: offline) y las órdenes de ACCIONES
+// de cobertura (cobertura inicial, rebalanceos y cierre) con su conciliación contra el broker.
 // No usan MongoDB ni brokers reales: el documento vive en memoria (save no escribe) y los adaptadores son stubs.
 // Correr con: npm run test:unit
 import test from 'node:test';
@@ -8,7 +9,7 @@ import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
 import * as ibkr from '../src/api/v1/services/brokers/ibkr.adapter.js';
 import { conContexto } from '../src/middlewares/contexto.middleware.js';
 import GammaScalping from '../src/api/v1/models/GammaScalping.js';
-import { ejecutar, ordenEstado, cerrar } from '../src/api/v1/services/gammaScalping.service.js';
+import { ejecutar, ordenEstado, cerrar, ajustar, seguimiento } from '../src/api/v1/services/gammaScalping.service.js';
 
 const ID = '6af33c2ff9f2bf7755f1b222';
 const enDias = (d) => new Date(Date.now() + d * 864e5);
@@ -117,7 +118,7 @@ test('orden pendiente: la posición sigue ENVIADA y no se registra apertura', as
     assert.equal(doc.posicion_acciones, 0);
 });
 
-test('orden llena: pasa a ABIERTA con el precio real, reparte la prima y anota la cobertura inicial (vender 13)', async () => {
+test('orden llena: pasa a ABIERTA con el precio real, reparte la prima y MANDA la cobertura inicial (vender ~13 acciones)', async () => {
     const doc = nuevaPosicion();
     usar(doc);
     prepararBroker({ orden: { status: 'filled', filled_qty: '1', filled_avg_price: '12.20' } });
@@ -136,6 +137,46 @@ test('orden llena: pasa a ABIERTA con el precio real, reparte la prima y anota l
     assert.ok(doc.posicion_acciones <= -10 && doc.posicion_acciones >= -16, `acciones ${doc.posicion_acciones}`);
     assert.equal(doc.caja_acciones, -doc.posicion_acciones * 100);
     assert.equal(r.apertura.cobertura_inicial.accion, 'VENTA');
+    // La cobertura sale al broker como orden de mercado de acciones (antes solo se anotaba)
+    assert.equal(enviadas.length, 2, 'straddle + cobertura inicial');
+    assert.deepEqual(enviadas[1], {
+        symbol: 'AAPL', qty: String(-doc.posicion_acciones), side: 'sell', type: 'market', time_in_force: 'day',
+        client_order_id: `gamma-${ID}-cob`,
+    });
+    assert.equal(r.apertura.cobertura_inicial.enviada_al_broker, true);
+    assert.equal(doc.ordenes_acciones.length, 1);
+    assert.equal(doc.ordenes_acciones[0].motivo, 'COBERTURA_INICIAL');
+    assert.equal(doc.ordenes_acciones[0].conciliada, false); // el broker todavía no confirma el llenado
+});
+
+test('si el broker rechaza la cobertura inicial, la posición queda ABIERTA sin acciones y lo avisa', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker({ orden: { status: 'filled', filled_qty: '1', filled_avg_price: '11.92' } });
+    await ejecutar(ID);
+    alpaca.enviarOrden = async () => { throw new Error('insufficient buying power'); };
+
+    const r = await ordenEstado(ID, { precio_subyacente: 100 });
+
+    assert.equal(doc.estado, 'ABIERTA');
+    assert.equal(doc.posicion_acciones, 0);
+    assert.equal(doc.caja_acciones, 0);
+    assert.equal(doc.ordenes_acciones.length, 0);
+    assert.equal(r.apertura.cobertura_inicial.enviada_al_broker, false);
+    assert.match(r.apertura.cobertura_inicial.nota, /ajustar/);
+});
+
+test('GET /orden con solo_registro=true anota la cobertura inicial sin mandarla', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker({ orden: { status: 'filled', filled_qty: '1', filled_avg_price: '11.92' } });
+    await ejecutar(ID);
+
+    const r = await ordenEstado(ID, { precio_subyacente: 100, solo_registro: 'true' });
+
+    assert.equal(enviadas.length, 1, 'solo el straddle');
+    assert.ok(doc.posicion_acciones < 0);
+    assert.equal(r.apertura.cobertura_inicial.enviada_al_broker, false);
 });
 
 test('orden cancelada sin llenar: queda CANCELADA', async () => {
@@ -161,10 +202,16 @@ test('cerrar una posición abierta por Alpaca manda la venta (sell_to_close, cr�
     // Se vende el straddle a 15.00 por acción con la acción en 105
     const r = await cerrar(ID, { precio_subyacente: 105, valor_opciones: 15 });
 
-    assert.equal(enviadas.length, 2);
-    const o = enviadas[1];
+    assert.equal(enviadas.length, 4, 'straddle, cobertura inicial, venta del straddle y cierre de las acciones');
+    const o = enviadas[2];
     assert.equal(o.order_class, 'mleg');
     assert.equal(o.limit_price, '-15.00'); // negativo = crédito
+    // Las acciones en corto se recompran con una orden de mercado
+    assert.deepEqual(enviadas[3], {
+        symbol: 'AAPL', qty: String(-acciones), side: 'buy', type: 'market', time_in_force: 'day',
+        client_order_id: `gamma-${ID}-cerrar-acc`,
+    });
+    assert.equal(r.orden_acciones.id, 'orden-4');
     assert.ok(o.legs.every((l) => l.side === 'sell' && l.position_intent === 'sell_to_close'));
     assert.equal(o.client_order_id, `gamma-${ID}-cerrar`);
 
@@ -188,6 +235,158 @@ test('cerrar una posición abierta a mano (abrir: true) no manda nada al broker'
     assert.equal(r.cierre.origen_valor, 'MANUAL');
     assert.ok(Math.abs(r.cierre.pl_opciones - 8) < 0.01);
     assert.ok(Math.abs(r.cierre.pl_acciones - 0) < 0.01);
+});
+
+test('cerrar: si el broker rechaza el cierre de las acciones, la posición se cierra igual y lo avisa', async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker({ orden: { status: 'filled', filled_qty: '1', filled_avg_price: '11.92' } });
+    await ejecutar(ID);
+    await ordenEstado(ID, { precio_subyacente: 100 });
+    const normal = alpaca.enviarOrden;
+    alpaca.enviarOrden = async (o) => { if (o.symbol === 'AAPL') throw new Error('not allowed to trade'); return normal(o); };
+
+    const r = await cerrar(ID, { precio_subyacente: 100, valor_opciones: 12 });
+
+    assert.equal(doc.estado, 'CERRADA');
+    assert.equal(r.orden_acciones, undefined);
+    assert.match(r.aviso, /ciérralas tú/);
+});
+
+// ---------- Rebalanceos (POST /:id/ajustar) con la orden de acciones en el broker ----------
+
+// Posición ya abierta en Alpaca (straddle lleno y cobertura inicial mandada). findOneAndUpdate aplica el cambio como MongoDB.
+const abiertaEnAlpaca = async () => {
+    const doc = nuevaPosicion();
+    usar(doc);
+    prepararBroker({ orden: { status: 'filled', filled_qty: '1', filled_avg_price: '11.92' } });
+    await ejecutar(ID);
+    await ordenEstado(ID, { precio_subyacente: 100 });
+    alpaca.consultarOrden = async () => ({ status: 'accepted', filled_qty: '0' }); // las de acciones siguen sin confirmar
+    GammaScalping.findOneAndUpdate = async (_filtro, cambio) => {
+        Object.assign(doc, cambio.$set);
+        doc.ajustes.push(cambio.$push.ajustes);
+        if (cambio.$push.ordenes_acciones) doc.ordenes_acciones.push(cambio.$push.ordenes_acciones);
+        return doc;
+    };
+    enviadas.length = 0;
+    return doc;
+};
+
+test('ajustar una posición abierta en Alpaca MANDA la orden de acciones y la anota como BROKER', async () => {
+    const doc = await abiertaEnAlpaca();
+    const antes = doc.posicion_acciones;
+
+    // La acción sube a 106: la delta del straddle crece y hay que vender más acciones
+    const r = await ajustar(ID, { precio_subyacente: 106 });
+
+    assert.equal(r.rebalanceado, true);
+    assert.equal(enviadas.length, 1);
+    const o = enviadas[0];
+    assert.equal(o.symbol, 'AAPL');
+    assert.equal(o.side, 'sell');
+    assert.equal(o.type, 'market');
+    assert.equal(o.client_order_id, `gamma-${ID}-aj-1`);
+    assert.equal(Number(o.qty), r.ajuste.cantidad_acciones);
+    assert.equal(doc.posicion_acciones, antes - Number(o.qty));
+    assert.equal(r.ajuste.enviada_al_broker, true);
+    assert.equal(doc.ajustes[0].origen, 'BROKER');
+    assert.equal(doc.ajustes[0].orden_id, r.orden_acciones.id);
+    assert.equal(doc.ordenes_acciones.at(-1).motivo, 'AJUSTE');
+    assert.ok(Math.abs(r.seguimiento.delta.total) <= 1, 'después del ajuste queda delta neutral');
+});
+
+test('ajustar con solo_registro: true anota el ajuste sin mandar nada al broker', async () => {
+    const doc = await abiertaEnAlpaca();
+
+    const r = await ajustar(ID, { precio_subyacente: 106, solo_registro: true });
+
+    assert.equal(r.rebalanceado, true);
+    assert.equal(enviadas.length, 0);
+    assert.equal(doc.ajustes[0].origen, 'MANUAL');
+    assert.equal(r.orden_acciones, undefined);
+});
+
+test('ajustar: si el broker rechaza la orden de acciones, el libro no cambia', async () => {
+    const doc = await abiertaEnAlpaca();
+    const antes = doc.posicion_acciones;
+    alpaca.enviarOrden = async () => { throw new Error('insufficient buying power'); };
+
+    await assert.rejects(ajustar(ID, { precio_subyacente: 106 }), (e) => e.output.statusCode === 422);
+    assert.equal(doc.posicion_acciones, antes);
+    assert.equal(doc.ajustes.length, 0);
+});
+
+test('ajustar dentro de la banda no manda ninguna orden', async () => {
+    await abiertaEnAlpaca();
+
+    const r = await ajustar(ID, { precio_subyacente: 100 });
+
+    assert.equal(r.rebalanceado, false);
+    assert.equal(enviadas.length, 0);
+});
+
+// ---------- Conciliación del libro con el broker ----------
+
+// Posición abierta en Alpaca con UNA orden de acciones sin confirmar: vender 10, anotada a 100
+const conOrdenPendiente = () => {
+    const doc = nuevaPosicion({
+        estado: 'ABIERTA',
+        apertura: { fecha: enDias(-1), precio_subyacente: 100, prima_neta: 11.92 },
+        broker: { nombre: 'ALPACA', orden_id: 'orden-1', estado_orden: 'FILLED', cantidad_ejecutada: 1 },
+        posicion_acciones: -10,
+        caja_acciones: 1000,
+        costos_acumulados: 0.05,
+        ordenes_acciones: [{ motivo: 'AJUSTE', accion: 'VENTA', cantidad: 10, precio_estimado: 100, orden_id: 'acc-1', client_order_id: 'gamma-x-aj-1', estado_orden: 'ACCEPTED', conciliada: false }],
+    });
+    usar(doc);
+    prepararBroker();
+    const correcciones = [];
+    GammaScalping.updateOne = async (filtro, cambio) => { correcciones.push({ filtro, cambio }); return { modifiedCount: 1 }; };
+    return { doc, correcciones };
+};
+
+test('conciliación: la orden de acciones se llenó a otro precio → se corrige la caja con el precio real', async () => {
+    const { correcciones } = conOrdenPendiente();
+    alpaca.consultarOrden = async (id) => { assert.equal(id, 'acc-1'); return { status: 'filled', filled_qty: '10', filled_avg_price: '100.50' }; };
+
+    await seguimiento(ID, { precio_subyacente: 100 });
+
+    assert.equal(correcciones.length, 1);
+    const { filtro, cambio } = correcciones[0];
+    assert.equal(filtro.ordenes_acciones.$elemMatch.client_order_id, 'gamma-x-aj-1');
+    // Se vendieron 10 a 100.50 y el libro decía 100 → entran 5 dólares más; las acciones no cambian
+    assert.ok(Math.abs(cambio.$inc.caja_acciones - 5) < 1e-9);
+    assert.equal(Math.abs(cambio.$inc.posicion_acciones), 0);
+    assert.equal(cambio.$set['ordenes_acciones.$.conciliada'], true);
+    assert.equal(cambio.$set['ordenes_acciones.$.precio_ejecucion'], 100.5);
+});
+
+test('conciliación: la orden de acciones se canceló sin llenarse → se deshace del libro', async () => {
+    const { correcciones } = conOrdenPendiente();
+    alpaca.consultarOrden = async () => ({ status: 'canceled', filled_qty: '0' });
+
+    await seguimiento(ID, { precio_subyacente: 100 });
+
+    const { cambio } = correcciones[0];
+    assert.equal(cambio.$inc.posicion_acciones, 10);          // las 10 que "se habían vendido" regresan
+    assert.equal(cambio.$inc.caja_acciones, -1000);           // y el efectivo que se había anotado se quita
+    assert.ok(Math.abs(cambio.$inc.costos_acumulados + 0.05) < 1e-9);
+    assert.equal(cambio.$set['ordenes_acciones.$.estado_orden'], 'CANCELED');
+});
+
+test('conciliación: si la orden sigue viva o el broker no responde, el libro no se toca y el seguimiento responde', async () => {
+    const { correcciones } = conOrdenPendiente();
+    alpaca.consultarOrden = async () => ({ status: 'accepted', filled_qty: '0' });
+    const r = await seguimiento(ID, { precio_subyacente: 100 });
+    assert.equal(correcciones.length, 0);
+    assert.equal(r.ordenes_acciones_sin_confirmar, 1);
+    assert.equal(r.cobertura_en_broker, true);
+
+    alpaca.consultarOrden = async () => { const e = new Error('Alpaca caído'); e.isBoom = true; throw e; };
+    const r2 = await seguimiento(ID, { precio_subyacente: 100 });
+    assert.equal(correcciones.length, 0);
+    assert.equal(r2.delta.acciones_en_cartera, -10);
 });
 
 test('cerrar rechaza (409) si la posición no está ABIERTA', async () => {
@@ -278,9 +477,11 @@ test('cerrar una posición abierta en IBKR manda la venta a IBKR y el cierre que
 
     const r = await cerrar(ID, { precio_subyacente: 100, valor_opciones: 12 }); // sin x-broker
 
-    assert.equal(enviadasIbkr.length, 2, 'apertura y cierre en IBKR');
+    assert.equal(enviadasIbkr.length, 4, 'straddle, cobertura inicial, venta del straddle y cierre de acciones: todo en IBKR');
     assert.equal(enviadas.length, 0, 'Alpaca no debe recibir nada');
-    assert.ok(enviadasIbkr[1].legs.every((l) => l.position_intent === 'sell_to_close'));
+    assert.equal(enviadasIbkr[1].client_order_id, `gamma-${ID}-cob`);
+    assert.ok(enviadasIbkr[2].legs.every((l) => l.position_intent === 'sell_to_close'));
+    assert.equal(enviadasIbkr[3].client_order_id, `gamma-${ID}-cerrar-acc`);
     assert.equal(r.cierre.origen_valor, 'IBKR');
     assert.equal(doc.estado, 'CERRADA');
 });

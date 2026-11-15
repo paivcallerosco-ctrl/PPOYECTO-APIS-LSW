@@ -150,8 +150,10 @@ Content-Type: application/json
 { "precio_subyacente": 156, "valor_opciones": 12.5 }
 
 ##########################################################################################
-### FLUJO COMPLETO EN ALPACA (paper): recomendación → guardar → ejecutar → orden → cerrar
+### FLUJO COMPLETO EN ALPACA (paper): recomendación → guardar → ejecutar → orden → ajustar → cerrar
 ### Las órdenes de opciones solo se llenan de 9:30 a 16:00 hora de Nueva York (7:30–14:00 Mazatlán).
+### Las ACCIONES de cobertura también van a Alpaca (órdenes de mercado): la cobertura inicial al llenarse el straddle (D),
+### cada rebalanceo (E.1) y el cierre (F). Una posición abierta a mano ("abrir": true) nunca manda órdenes.
 ##########################################################################################
 
 ### A. Las 5 mejores empresas. Copia el "body_para_guardar" de la que quieras (trae primas e IV reales)
@@ -193,20 +195,48 @@ Content-Type: application/json
 
 { "precio_limite": 12.00 }
 
-### D. ¿Ya se llenó? Repite hasta que "llenada" sea true. Al llenarse: ABIERTA, precio real pagado y cobertura inicial
+### D. ¿Ya se llenó? Repite hasta que "llenada" sea true. Al llenarse: ABIERTA, precio real pagado y se MANDA a Alpaca
+# la cobertura inicial (orden de mercado de acciones; mira "apertura.cobertura_inicial" en la respuesta).
+# Después de ABIERTA, esta misma petición muestra las órdenes de acciones mandadas ("ordenes_acciones").
 GET {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/orden
 
-### E. Seguimiento y ajustes: igual que las peticiones 8 a 11 (las acciones se anotan, no se mandan)
+### D.1. Igual, pero la cobertura inicial solo se anota (no se manda a Alpaca)
+GET {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/orden?solo_registro=true
+
+### E. Seguimiento: delta, rebalanceo pendiente y P/L. Antes de calcular, confirma con Alpaca las órdenes de acciones
+# pendientes y corrige el libro con el precio real de llenado ("ordenes_acciones_sin_confirmar" debe llegar a 0).
 GET {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/seguimiento
 
-### F. Cerrar: vende las opciones en Alpaca (sell_to_close, límite = valor_opciones) y liquida las acciones
+### E.1. Ajustar (el "scalping"): si la delta salió de la banda, MANDA a Alpaca la compra o venta de acciones y la anota
+POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/ajustar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{}
+
+### E.2. Ajustar aunque la delta siga dentro de la banda (forzar)
+POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/ajustar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "forzar": true }
+
+### E.3. Solo anotar un ajuste que ya hiciste a mano en Alpaca (no manda orden)
+POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/ajustar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "accion": "VENTA", "cantidad_acciones": 5, "solo_registro": true }
+
+### F. Cerrar: vende las opciones en Alpaca (sell_to_close, límite = valor_opciones) y manda la orden de mercado que
+# deja en cero las acciones de cobertura (vende las que hay o recompra las que están en corto).
 POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/cerrar
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "valor_opciones": 12.5 }
 
-### F.1. Cerrar sin mandar la orden (si ya vendiste las opciones a mano en Alpaca)
+### F.1. Cerrar sin mandar órdenes (si ya vendiste las opciones y las acciones a mano en Alpaca)
 POST {{api}}/estrategias/gamma-scalping/{{idAlpaca}}/cerrar
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -222,7 +252,7 @@ Content-Type: application/json
 
 ##########################################################################################
 ### SWITCH DE BROKER (cabecera x-broker: alpaca | webull | ibkr; si no la mandas, Alpaca)
-### El broker que recibe la orden se guarda en broker.nombre; /orden y /cerrar van a ESE broker aunque no mandes
+### El broker que recibe la orden se guarda en broker.nombre; /orden, /ajustar y /cerrar van a ESE broker aunque no mandes
 ### la cabecera. Si la mandas con otro broker → 409. Con x-mode: offline no se llama a ningún broker → 409.
 ### Nota: en Webull el straddle va como estrategia CUSTOM (el adaptador dice "SIN VERIFICAR").
 ##########################################################################################

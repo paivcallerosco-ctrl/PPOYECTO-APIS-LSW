@@ -396,8 +396,8 @@ const cargar = async (id) => {
     return doc;
 };
 
-const cargarAbierta = async (id) => {
-    const doc = await cargar(id);
+const cargarAbierta = async (id, { conciliar = false } = {}) => {
+    const doc = conciliar ? await cargarConciliada(id) : await cargar(id);
 
     if (doc.estado !== 'ABIERTA') {
         throw boom.conflict('La posición debe estar ABIERTA (ejecútala en el broker con POST /:id/ejecutar y consulta GET /:id/orden, o créala con abrir: true).');
@@ -408,8 +408,9 @@ const cargarAbierta = async (id) => {
 
 // ---------- POST /estrategias/gamma-scalping/:id/ejecutar ----------
 // Manda al broker (x-broker: alpaca | webull | ibkr; Alpaca por defecto) la compra de las opciones (el straddle)
-// como una sola orden límite. El broker que la recibe se guarda en broker.nombre y /orden y /cerrar van a ese broker. Las acciones de cobertura
-// NO se mandan: se calculan y se anotan cuando la orden se llena (GET /:id/orden), igual que con abrir: true.
+// como una sola orden límite. El broker que la recibe se guarda en broker.nombre y /orden, /ajustar y /cerrar van a ese broker.
+// Las acciones de cobertura se mandan después: la cobertura inicial cuando la orden se llena (GET /:id/orden) y cada
+// rebalanceo en POST /:id/ajustar.
 
 // Estado de la orden (formato de Alpaca; los adaptadores de Webull e IBKR lo traducen) → estado de la posición
 const ESTADO_POR_ORDEN = { filled: 'ABIERTA', canceled: 'CANCELADA', expired: 'CANCELADA', rejected: 'RECHAZADA' };
@@ -452,6 +453,140 @@ const armarOrden = (doc, { intent, limite, clientOrderId }) => {
         })),
     };
 };
+
+// ---------- Acciones de cobertura en el broker ----------
+// Una posición "vive en el broker" si su orden de apertura se llenó ahí (toda o una parte). Las que se abrieron a mano
+// (abrir: true) solo llevan el libro en MongoDB: nunca mandan órdenes.
+const enBroker = (doc) => Boolean(doc.broker?.orden_id)
+    && (String(doc.broker?.estado_orden ?? '').toUpperCase() === 'FILLED' || Number(doc.broker?.cantidad_ejecutada) > 0);
+
+// Manda una orden de mercado de acciones (firmado: + compra, − venta) y regresa lo que se anota en el libro.
+// clientOrderId fijo por operación: si la orden ya había llegado al broker (reintento), se recupera esa en vez de
+// mandar otra, y el libro anota lo que de verdad se mandó (cantidad y lado de la orden recuperada).
+const enviarAcciones = async (broker, doc, { motivo, firmado, precio, clientOrderId }) => {
+    const orden = {
+        symbol: doc.ticker,
+        qty: String(Math.abs(firmado)),
+        side: firmado > 0 ? 'buy' : 'sell',
+        type: 'market',
+        time_in_force: 'day',
+        client_order_id: clientOrderId,
+    };
+    const resp = await enviarSinDuplicar(broker, orden);
+    const qty = Number(resp?.qty);
+    const lado = String(resp?.side ?? '').toLowerCase();
+    const real = Number.isInteger(qty) && qty > 0 && ['buy', 'sell'].includes(lado) ? (lado === 'buy' ? qty : -qty) : firmado;
+    const estado = String(resp?.status ?? '').toLowerCase();
+    const precioLleno = Number(resp?.filled_avg_price);
+    const llena = estado === 'filled' && Number.isFinite(precioLleno) && precioLleno > 0;
+
+    return {
+        firmado: real,
+        orden,
+        resp,
+        llena,
+        registro: {
+            motivo,
+            fecha: new Date(),
+            accion: real > 0 ? 'COMPRA' : 'VENTA',
+            cantidad: Math.abs(real),
+            // Precio con el que se anota en el libro: el de llenado si ya se sabe; si no, el precio de ahora
+            // (se corrige solo cuando la orden se llena: conciliarAcciones)
+            precio_estimado: llena ? precioLleno : precio,
+            ...(llena && { precio_ejecucion: precioLleno, cantidad_ejecutada: Math.abs(real) }),
+            orden_id: resp?.id,
+            client_order_id: clientOrderId,
+            estado_orden: estado.toUpperCase(),
+            conciliada: llena,
+        },
+    };
+};
+
+const avisoOrdenAcciones = (envio) => (envio.llena
+    ? null
+    : `La orden de acciones quedó ${envio.registro.estado_orden || 'PENDIENTE'}: el libro usa el precio de ahora y se corrige solo `
+      + 'con el precio real cuando se llene (GET /:id/seguimiento). Si la bolsa está cerrada, se llena en la siguiente apertura.');
+
+// Compara el libro con el broker: para cada orden de acciones que no se había confirmado, pregunta cómo quedó.
+//   - Llena: corrige la caja con el precio real (el libro la había anotado con el precio estimado).
+//   - Cancelada / rechazada / expirada: deshace lo que no se llenó (acciones, caja y costos).
+// Cada corrección es UNA operación atómica de MongoDB ("solo si sigue sin conciliar"): dos consultas al mismo tiempo
+// no corrigen dos veces. Si el broker no responde, no pasa nada: se vuelve a intentar en la siguiente consulta.
+// Regresa cuántas órdenes corrigió (si es > 0 hay que volver a leer la posición).
+const ESTADOS_SIN_LLENAR = ['canceled', 'expired', 'rejected'];
+
+const conciliarAcciones = async (doc) => {
+    const pendientes = (doc.ordenes_acciones ?? []).filter((o) => o.orden_id && !o.conciliada);
+
+    if (!pendientes.length) return 0;
+
+    let corregidas = 0;
+
+    try {
+        const broker = getBrokerDeOrden(doc.broker?.nombre);
+
+        for (const o of pendientes) {
+            const r = await broker.consultarOrden(o.orden_id);
+            const estado = String(r?.status ?? '').toLowerCase();
+
+            if (estado !== 'filled' && !ESTADOS_SIN_LLENAR.includes(estado)) continue; // sigue viva: se revisa después
+
+            const signo = o.accion === 'COMPRA' ? 1 : -1;
+            const reportadas = Number(r?.filled_qty);
+            const llenas = Number.isFinite(reportadas) ? Math.min(o.cantidad, Math.max(0, reportadas)) : (estado === 'filled' ? o.cantidad : 0);
+            const precio = Number(r?.filled_avg_price);
+            const real = Number.isFinite(precio) && precio > 0 ? precio : o.precio_estimado;
+            const sinLlenar = o.cantidad - llenas;
+            // El libro anotó: caja −= signo · cantidad · estimado. Lo real fue: caja −= signo · llenas · precio real.
+            const dCaja = signo * (o.cantidad * o.precio_estimado - llenas * real);
+            const dAcciones = -signo * sinLlenar;
+            const dCostos = -sinLlenar * doc.costo_por_accion;
+            const inc = { caja_acciones: dCaja, posicion_acciones: dAcciones, costos_acumulados: dCostos };
+
+            if (doc.estado === 'CERRADA') {
+                // El P/L del cierre ya estaba calculado con el precio estimado: se corrige igual
+                const dPl = dCaja + dAcciones * o.precio_estimado;
+
+                inc['cierre.pl_acciones'] = dPl;
+                inc['cierre.costos'] = dCostos;
+                inc['cierre.pl_total'] = dPl - dCostos;
+            }
+
+            const res = await GammaScalping.updateOne(
+                { _id: doc._id, ordenes_acciones: { $elemMatch: { client_order_id: o.client_order_id, conciliada: { $ne: true } } } },
+                {
+                    $set: {
+                        'ordenes_acciones.$.conciliada': true,
+                        'ordenes_acciones.$.estado_orden': estado.toUpperCase(),
+                        'ordenes_acciones.$.cantidad_ejecutada': llenas,
+                        ...(llenas > 0 && { 'ordenes_acciones.$.precio_ejecucion': real }),
+                    },
+                    $inc: inc,
+                }
+            );
+
+            if (res?.modifiedCount) corregidas += 1;
+        }
+    } catch (error) {
+        // Broker caído, sin llaves o x-mode: offline → el libro se queda como está y se concilia en otra consulta
+        if (!error.isBoom) console.error(`Gamma Scalping: no se pudieron conciliar las órdenes de acciones de ${doc._id}.`, error);
+    }
+
+    return corregidas;
+};
+
+// Lee la posición ya conciliada con el broker
+const cargarConciliada = async (id) => {
+    const doc = await cargar(id);
+
+    return (await conciliarAcciones(doc)) > 0 ? cargar(id) : doc;
+};
+
+const resumenOrdenAcciones = (o) => ({
+    motivo: o.motivo, fecha: o.fecha, accion: o.accion, cantidad: o.cantidad,
+    precio_estimado: o.precio_estimado, precio_ejecucion: o.precio_ejecucion ?? null,
+    orden_id: o.orden_id, estado_orden: o.estado_orden, confirmada: Boolean(o.conciliada),
+});
 
 export const ejecutar = async (id, body = {}) => {
     const doc = await cargar(id);
@@ -534,10 +669,11 @@ export const ejecutar = async (id, body = {}) => {
 
 // ---------- GET /estrategias/gamma-scalping/:id/orden ----------
 // Revisa en el broker donde se mandó (broker.nombre) la orden de apertura. Si se llenó, la posición pasa a ABIERTA con el precio real pagado
-// y se anota la cobertura inicial (acciones calculadas con el precio de ese momento).
+// y se manda al mismo broker la cobertura inicial (orden de mercado de acciones, calculada con el precio de ese momento).
+// ?solo_registro=true → la cobertura solo se anota, no se manda.
 
 export const ordenEstado = async (id, query = {}) => {
-    const doc = await cargar(id);
+    const doc = await cargarConciliada(id);
 
     if (!doc.broker?.orden_id) throw boom.badRequest('Esta posición no tiene una orden enviada al broker (usa POST /:id/ejecutar).');
 
@@ -554,6 +690,8 @@ export const ordenEstado = async (id, query = {}) => {
                 precio_ejecucion: doc.broker.precio_ejecucion ?? null,
                 cantidad_ejecutada: doc.broker.cantidad_ejecutada ?? null,
             },
+            acciones_en_cartera: doc.posicion_acciones,
+            ordenes_acciones: (doc.ordenes_acciones ?? []).map(resumenOrdenAcciones),
         };
     }
 
@@ -600,22 +738,52 @@ export const ordenEstado = async (id, query = {}) => {
             { precio_subyacente: S, tasa_libre_riesgo: doc.mercado.tasa_libre_riesgo, dividendos: doc.mercado.dividendos ?? 0, volatilidad: doc.mercado.volatilidad, fecha_referencia: ahora }
         ));
         const g = griegasNetasPosicion(legs, S, doc.mercado.tasa_libre_riesgo, doc.mercado.dividendos ?? 0);
-        const { objetivo: acciones } = accionesDeCobertura(g.delta);
+        const { objetivo } = accionesDeCobertura(g.delta);
         const contratos = doc.piernas.reduce((a, p) => a + p.cantidad, 0);
+        let acciones = objetivo;
+        let precioAcciones = S;
+        let ordenCobertura = null;
+        let nota = 'Delta neutral desde el inicio: no hizo falta operar acciones.';
+
+        if (objetivo !== 0 && String(query.solo_registro) === 'true') {
+            nota = 'solo_registro: las acciones de cobertura se ANOTARON, no se mandaron al broker.';
+        } else if (objetivo !== 0) {
+            // Cobertura inicial en el mismo broker. Si el broker la rechaza, la posición queda ABIERTA sin acciones
+            // (el straddle ya está comprado) y se cubre después con POST /:id/ajustar.
+            try {
+                const envio = await enviarAcciones(broker, doc, {
+                    motivo: 'COBERTURA_INICIAL', firmado: objetivo, precio: S, clientOrderId: `gamma-${doc._id}-cob`,
+                });
+
+                acciones = envio.firmado;
+                precioAcciones = envio.registro.precio_estimado;
+                doc.ordenes_acciones.push(envio.registro);
+                ordenCobertura = { id: envio.resp?.id, estado: envio.resp?.status, orden_enviada: envio.orden };
+                nota = avisoOrdenAcciones(envio) ?? `Cobertura inicial llena en ${doc.broker.nombre ?? 'el broker'}.`;
+            } catch (error) {
+                if (!error.isBoom) throw error;
+                acciones = 0;
+                nota = `No se pudo mandar la cobertura inicial (${error.message}). La posición quedó SIN acciones de cobertura: `
+                    + 'mándala con POST /:id/ajustar.';
+            }
+        }
 
         doc.apertura = { fecha: ahora, precio_subyacente: S, prima_neta: primaNetaDe(doc.piernas) };
         doc.posicion_acciones = acciones;
-        doc.caja_acciones = -acciones * S;
+        doc.caja_acciones = acciones === 0 ? 0 : -acciones * precioAcciones;
         doc.costos_acumulados = contratos * doc.costo_por_contrato + Math.abs(acciones) * doc.costo_por_accion;
-        doc.analisis_inicial = { ...(doc.analisis_inicial ?? {}), acciones_requeridas: acciones, delta_neto: g.delta, gamma_neta: g.gamma, vega_neta: g.vega, theta_neta: g.theta };
+        doc.analisis_inicial = { ...(doc.analisis_inicial ?? {}), acciones_requeridas: objetivo, delta_neto: g.delta, gamma_neta: g.gamma, vega_neta: g.vega, theta_neta: g.theta };
 
         apertura = {
             precio_subyacente: S,
             prima_pagada_por_accion: redondear(pagado, 4),
             cobertura_inicial: {
+                acciones_requeridas: objetivo,
                 acciones,
                 accion: acciones === 0 ? 'NINGUNA' : acciones > 0 ? 'COMPRA' : 'VENTA',
-                nota: 'Las acciones de cobertura se ANOTAN, no se mandan al broker: opéralas tú en el broker y registra los ajustes con POST /:id/ajustar.',
+                enviada_al_broker: Boolean(ordenCobertura),
+                ...(ordenCobertura && { orden: ordenCobertura }),
+                nota,
             },
         };
     }
@@ -633,8 +801,9 @@ export const ordenEstado = async (id, query = {}) => {
 };
 
 // ---------- POST /estrategias/gamma-scalping/:id/cerrar ----------
-// Cierra la posición: vende las opciones (en el broker donde se abrieron; si se abrió a mano, solo se registra) y liquida las
-// acciones de cobertura al precio actual. Calcula el P/L final y deja la posición en CERRADA.
+// Cierra la posición. Si se abrió en un broker: manda ahí la venta de las opciones (límite) y la orden de mercado que
+// deja en cero las acciones de cobertura. Si se abrió a mano (o solo_registro: true), solo se registra.
+// Calcula el P/L final y deja la posición en CERRADA.
 
 // Valor por acción de las opciones hoy (modelo), o su intrínseco si ya vencieron
 const valorOpcionesHoy = (doc, S, ahora) => {
@@ -656,18 +825,22 @@ const valorOpcionesHoy = (doc, S, ahora) => {
 };
 
 export const cerrar = async (id, body = {}) => {
-    const doc = await cargar(id);
+    const doc = await cargarConciliada(id);
 
     if (doc.estado !== 'ABIERTA') throw boom.conflict(`Solo se cierra una posición ABIERTA (estado actual: ${doc.estado}).`);
 
     const ahora = new Date();
     const S = await precioActual(doc.ticker, body?.precio_subyacente);
     const valorManual = numeroOpcional(body?.valor_opciones, 'valor_opciones');
-    const abiertaEnBroker = String(doc.broker?.estado_orden ?? '').toUpperCase() === 'FILLED' && body?.solo_registro !== true;
+    const abiertaEnBroker = enBroker(doc) && body?.solo_registro !== true;
+    const accionesAlCerrar = doc.posicion_acciones;
 
     let valor;
     let origen;
     let ordenCierre = null;
+    let ordenAcciones = null;
+    let precioAcciones = S;         // precio al que se liquidan las acciones de cobertura
+    let avisoAcciones = accionesAlCerrar === 0 ? 'No había acciones de cobertura que cerrar.' : null;
 
     if (abiertaEnBroker) {
         // Venta de las opciones en el broker donde se abrieron. Límite = lo que se quiere recibir (el usuario o el valor de modelo).
@@ -689,6 +862,26 @@ export const cerrar = async (id, body = {}) => {
             valor = Number.isFinite(precio) && precio > 0 ? precio : credito;
             origen = String(doc.broker?.nombre ?? 'ALPACA').toUpperCase();
             ordenCierre = { id: resp.id, estado: resp.status, precio_limite: redondear(credito, 2), orden_enviada: orden };
+
+            // Las acciones de cobertura: orden de mercado contraria para quedar en 0 (vender si hay, recomprar si están en corto).
+            // Si el broker la rechaza, el cierre se registra igual (las opciones ya se mandaron a vender) y se avisa.
+            if (accionesAlCerrar !== 0) {
+                try {
+                    const envio = await enviarAcciones(broker, doc, {
+                        motivo: 'CIERRE', firmado: -accionesAlCerrar, precio: S, clientOrderId: `gamma-${doc._id}-cerrar-acc`,
+                    });
+
+                    precioAcciones = envio.registro.precio_estimado;
+                    doc.ordenes_acciones.push(envio.registro);
+                    ordenAcciones = { id: envio.resp?.id, estado: envio.resp?.status, orden_enviada: envio.orden };
+                    avisoAcciones = avisoOrdenAcciones(envio)?.replace('GET /:id/seguimiento', 'GET /:id/orden')
+                        ?? 'Las acciones de cobertura se cerraron en el broker.';
+                } catch (error) {
+                    if (!error.isBoom) throw error;
+                    avisoAcciones = `No se pudo mandar el cierre de las ${Math.abs(accionesAlCerrar)} acciones de cobertura (${error.message}): `
+                        + 'ciérralas tú en el broker.';
+                }
+            }
         } finally {
             await liberar(GammaScalping, doc._id);
         }
@@ -702,7 +895,7 @@ export const cerrar = async (id, body = {}) => {
 
     const contratos = doc.piernas.reduce((a, p) => a + p.cantidad, 0);
     const plOpciones = (valor - primaNetaDe(doc.piernas)) * MULTIPLICADOR;
-    const plAcciones = doc.caja_acciones + doc.posicion_acciones * S;   // las acciones se liquidan a S
+    const plAcciones = doc.caja_acciones + doc.posicion_acciones * precioAcciones;   // las acciones se liquidan a este precio
     const costosCierre = Math.abs(doc.posicion_acciones) * doc.costo_por_accion + contratos * doc.costo_por_contrato;
     const costos = doc.costos_acumulados + costosCierre;
 
@@ -710,7 +903,7 @@ export const cerrar = async (id, body = {}) => {
         fecha: ahora, precio_subyacente: S, valor_opciones: valor, origen_valor: origen,
         pl_opciones: plOpciones, pl_acciones: plAcciones, costos, pl_total: plOpciones + plAcciones - costos,
     };
-    doc.caja_acciones += doc.posicion_acciones * S;
+    doc.caja_acciones += doc.posicion_acciones * precioAcciones;
     doc.posicion_acciones = 0;
     doc.costos_acumulados = costos;
     doc.estado = 'CERRADA';
@@ -720,9 +913,10 @@ export const cerrar = async (id, body = {}) => {
         estado: doc.estado,
         cierre: doc.cierre,
         ...(ordenCierre && { orden_cierre: ordenCierre }),
+        ...(ordenAcciones && { orden_acciones: ordenAcciones }),
         aviso: abiertaEnBroker
             ? `Las opciones se mandaron a vender en ${doc.broker?.nombre ?? 'ALPACA'}; el P/L usa el precio límite si todavía no se llena (revísala en GET /orders/:id). `
-              + 'Las acciones de cobertura NO se mandan: ciérralas tú en el broker.'
+              + avisoAcciones
             : 'Cierre registrado sin mandar órdenes al broker.',
     });
 };
@@ -730,7 +924,7 @@ export const cerrar = async (id, body = {}) => {
 // ---------- GET /estrategias/gamma-scalping/:id/seguimiento ----------
 
 export const seguimiento = async (id, query = {}) => {
-    const doc = await cargarAbierta(id);
+    const doc = await cargarAbierta(id, { conciliar: true });
     const S = await precioActual(doc.ticker, query.precio_subyacente);
     const vol = numeroOpcional(query.volatilidad_actual, 'volatilidad_actual', { estricto: true });
 
@@ -739,6 +933,9 @@ export const seguimiento = async (id, query = {}) => {
         ticker: doc.ticker,
         estructura: doc.estructura,
         ajustes_realizados: doc.ajustes.length,
+        // true = las acciones de cobertura se mandan al broker; false = posición abierta a mano (solo libro)
+        cobertura_en_broker: enBroker(doc),
+        ordenes_acciones_sin_confirmar: (doc.ordenes_acciones ?? []).filter((o) => o.orden_id && !o.conciliada).length,
         ...estadoActual(doc, S, new Date(), vol),
     });
 };
@@ -747,8 +944,10 @@ export const seguimiento = async (id, query = {}) => {
 
 // Rebalancea la delta. Sin cantidad_acciones, el servidor calcula cuántas acciones operar para volver a delta 0
 // (y solo ajusta si la delta salió del umbral, o si mandan forzar: true). El P/L lo calcula el servidor.
+// Si la posición se abrió en un broker, la compra o venta de acciones se MANDA a ese broker (orden de mercado) y luego
+// se anota en el libro. Con solo_registro: true, o si la posición se abrió a mano, solo se anota.
 export const ajustar = async (id, body = {}) => {
-    const doc = await cargarAbierta(id);
+    const doc = await cargarAbierta(id, { conciliar: true });
     const ahora = new Date();
     const S = await precioActual(doc.ticker, body?.precio_subyacente);
     const vol = numeroOpcional(body?.volatilidad_actual, 'volatilidad_actual', { estricto: true });
@@ -779,24 +978,42 @@ export const ajustar = async (id, body = {}) => {
     const accionesLeidas = doc.posicion_acciones;
     const ajustesLeidos = doc.ajustes.length;
 
-    // Libro de acciones: compras restan efectivo, ventas lo suman
-    const firmado = accion === 'COMPRA' ? cantidad : -cantidad;
+    let firmado = accion === 'COMPRA' ? cantidad : -cantidad;
+    let precioOperado = S;
+    let envio = null;
 
+    // Orden de acciones al broker donde vive la posición. client_order_id por número de ajuste: dos peticiones al
+    // mismo tiempo (doble clic) producen UNA sola orden, y abajo solo una de las dos logra anotarla (la otra → 409).
+    if (enBroker(doc) && body?.solo_registro !== true) {
+        const broker = getBrokerDeOrden(doc.broker?.nombre); // otra cabecera x-broker → 409
+
+        envio = await enviarAcciones(broker, doc, {
+            motivo: 'AJUSTE', firmado, precio: S, clientOrderId: `gamma-${doc._id}-aj-${ajustesLeidos + 1}`,
+        });
+        firmado = envio.firmado;
+        cantidad = Math.abs(firmado);
+        accion = firmado > 0 ? 'COMPRA' : 'VENTA';
+        precioOperado = envio.registro.precio_estimado;
+    }
+
+    // Libro de acciones: compras restan efectivo, ventas lo suman
     doc.posicion_acciones += firmado;
-    doc.caja_acciones -= firmado * S;
+    doc.caja_acciones -= firmado * precioOperado;
     doc.costos_acumulados += cantidad * doc.costo_por_accion;
 
     const despues = estadoActual(doc, S, ahora, vol);
 
     const nuevoAjuste = {
         fecha: ahora,
-        precio_subyacente: S,
+        precio_subyacente: precioOperado,
         accion,
         cantidad_acciones: cantidad,
         acciones_totales: doc.posicion_acciones,
         delta_antes: antes.delta.total,
         delta_despues: despues.delta.total,
         pl_acumulado: despues.resultado.pl_total,
+        origen: envio ? 'BROKER' : 'MANUAL',
+        ...(envio && { orden_id: envio.resp?.id }),
     };
 
     // Control de concurrencia: se guarda SOLO si la posición sigue como se leyó (mismas acciones y mismo número
@@ -810,7 +1027,7 @@ export const ajustar = async (id, body = {}) => {
                 caja_acciones: doc.caja_acciones,
                 costos_acumulados: doc.costos_acumulados,
             },
-            $push: { ajustes: nuevoAjuste },
+            $push: { ajustes: nuevoAjuste, ...(envio && { ordenes_acciones: envio.registro }) },
         },
         { new: true }
     );
@@ -832,7 +1049,12 @@ export const ajustar = async (id, body = {}) => {
             delta_antes: redondear(ultimo.delta_antes),
             delta_despues: redondear(ultimo.delta_despues),
             pl_acumulado: redondear(ultimo.pl_acumulado, 2),
+            enviada_al_broker: Boolean(envio),
         },
+        ...(envio && {
+            orden_acciones: { broker: doc.broker?.nombre ?? null, id: envio.resp?.id, estado: envio.resp?.status, orden_enviada: envio.orden },
+            ...(avisoOrdenAcciones(envio) && { aviso: avisoOrdenAcciones(envio) }),
+        }),
         seguimiento: redondearObj(despues),
         posicion: actualizado,
     };
@@ -867,7 +1089,7 @@ export const obtener = async (id) => {
 };
 
 // ---------- DELETE /estrategias/gamma-scalping/:id (ABIERTA pide ?confirmar=true) ----------
-// Este módulo no manda órdenes al broker: borrar solo quita el registro de MongoDB.
+// Borrar solo quita el registro de MongoDB: NO cancela órdenes ni cierra opciones o acciones en el broker.
 
 export const eliminar = async (id, query = {}) => {
     const doc = await obtener(id);

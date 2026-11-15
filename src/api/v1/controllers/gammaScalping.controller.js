@@ -39,7 +39,9 @@ export const cerrar = async (req, res, next) => {
 export const ajustar = async (req, res, next) => {
     try {
         const resultado = await GammaService.ajustar(req.params.id, req.body);
-        res.status(200).json(OK(resultado.rebalanceado ? 'Posición ajustada (Gamma Scalped).' : resultado.mensaje, resultado));
+        res.status(200).json(OK(resultado.rebalanceado
+            ? (resultado.orden_acciones ? `Posición ajustada: orden de acciones enviada a ${resultado.orden_acciones.broker}.` : 'Posición ajustada (Gamma Scalped).')
+            : resultado.mensaje, resultado));
     } catch (error) { next(error); }
 };
 

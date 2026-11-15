@@ -55,7 +55,7 @@ const gammaScalpingSchema = new mongoose.Schema(
 
         // Orden de apertura en el broker (se llena en POST /:id/ejecutar y se actualiza en GET /:id/orden)
         broker: {
-            nombre: String,                     // ALPACA, WEBULL o IBKR (según x-broker); /orden y /cerrar van a este broker
+            nombre: String,                     // ALPACA, WEBULL o IBKR (según x-broker); /orden, /ajustar y /cerrar van a este broker
             orden_id: String,
             client_order_id: String,
             estado_orden: String,               // estado de Alpaca en mayúsculas (ACCEPTED, FILLED, CANCELED…)
@@ -121,6 +121,28 @@ const gammaScalpingSchema = new mongoose.Schema(
                 delta_antes: Number,
                 delta_despues: Number,
                 pl_acumulado: Number,               // P/L total (opciones + acciones − costos) en USD, calculado por el servidor
+                origen: { type: String, enum: ['BROKER', 'MANUAL'] }, // BROKER = se mandó la orden de acciones; MANUAL = solo se anotó
+                orden_id: String,                   // orden de acciones en el broker (si origen = BROKER)
+            },
+        ],
+
+        // Órdenes de ACCIONES mandadas al broker: cobertura inicial, cada rebalanceo y el cierre.
+        // El libro (posicion_acciones / caja_acciones) se anota al mandarlas con precio_estimado; cuando el broker
+        // confirma el llenado se corrige con el precio real y se marca conciliada (gammaScalping.service.js → conciliarAcciones).
+        ordenes_acciones: [
+            {
+                _id: false,
+                motivo: { type: String, enum: ['COBERTURA_INICIAL', 'AJUSTE', 'CIERRE'] },
+                fecha: { type: Date, default: Date.now },
+                accion: { type: String, enum: ['COMPRA', 'VENTA'] },
+                cantidad: Number,
+                precio_estimado: Number,            // precio con el que se anotó en el libro
+                precio_ejecucion: Number,           // precio real de llenado (cuando el broker lo confirma)
+                cantidad_ejecutada: Number,
+                orden_id: String,
+                client_order_id: String,
+                estado_orden: String,               // estado en el broker, en mayúsculas (ACCEPTED, FILLED, CANCELED…)
+                conciliada: { type: Boolean, default: false }, // true = el libro ya coincide con lo que pasó en el broker
             },
         ],
     },
