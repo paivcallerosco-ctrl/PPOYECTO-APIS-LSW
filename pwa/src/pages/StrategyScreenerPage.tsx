@@ -1,39 +1,40 @@
-//Página única del screener de estrategias (3 modos). Orden visual: empresa → GRÁFICA ARRIBA → cores |
-// recomendadas + desglose | panel operativo → noticias e institucionales.
-//  Single strategy-screener page (3 modes) with the chart on top.
+// FIC: Página única del screener de estrategias (3 modos), solo con datos reales. Orden visual: empresa → GRÁFICA →
+// cores | tabla única de estrategias (contrato del recomendador) + desglose | panel operativo → actividad y noticias.
+// Si los datos de la empresa no llegan, se muestra el motivo y un botón para reintentar (no hay datos de demostración).
+// FIC: Single strategy-screener page (3 modes) with real data only.
 import { Usuarios } from '../components/Usuarios';
-import { useEffect, useMemo, useState } from 'react';
-import type { CoreConfig, Evaluacion, Modo, PlanInput, StrategyId } from '../types/screener';
+import { useEffect, useState } from 'react';
+import type { CoreConfig, Modo, PlanInput, StrategyId } from '../types/screener';
 import TopBar, { type Vista } from '../components/TopBar';
 import PosicionesPage from './PosicionesPage';
 import OrdenesPage from './OrdenesPage';
-import useMercado from '../hooks/useMercado';
+import useMercado, { datosDe, pedir, pedirCadena, useEmpresas, useMercadoVarios } from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
 import CandleChart, { type Capas, type Resaltado } from '../components/CandleChart';
 import CoresPanel from '../components/CoresPanel';
-import StrategyList, { type Grupo } from '../components/StrategyList';
+import StrategyList, { type FilaTabla, type Grupo } from '../components/StrategyList';
 import ScoreBreakdown from '../components/ScoreBreakdown';
 import OperationPanel from '../components/OperationPanel';
 import EventTables from '../components/EventTables';
-import ApiRecomendaciones from '../components/ApiRecomendaciones';
-import { USAR_API } from '../services/screenerApi';
-import { analizar, PERFILES } from '../lib/mockData';
+import useRecomendaciones, { limpiarRecomendaciones } from '../hooks/useRecomendaciones';
+import type { FilaRecomendada } from '../lib/recomendador';
+import { analizar } from '../lib/analisis';
 import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
-const ordenar = (xs: Evaluacion[]) => [...xs].sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || b.compatibilidad - a.compatibilidad);
 
 // Capas de la gráfica que dependen de un core (si el core se apaga, la capa se oculta)
-const CAPA_CORE: Partial<Record<keyof Capas, string>> = { sr: 'sr', tendencia: 'tendencia', institucional: 'institucional', noticias: 'noticias', calendario: 'calendario' };
+const CAPA_CORE: Partial<Record<keyof Capas, string>> = { sr: 'sr', tendencia: 'tendencia', noticias: 'noticias', actividad: 'actividad', calendario: 'calendario' };
 const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'tendencia', nombre: 'Medias y cruces', color: 'var(--sma20)' },
   { id: 'sr', nombre: 'Soportes / resistencias', color: 'var(--up)' },
-  { id: 'institucional', nombre: 'Institucional', color: 'var(--cyan)' },
+  { id: 'actividad', nombre: 'Actividad de opciones', color: 'var(--cyan)' },
   { id: 'noticias', nombre: 'Noticias', color: 'var(--news)' },
   { id: 'calendario', nombre: 'Calendario', color: 'var(--muted)' },
   { id: 'operacion', nombre: 'Operación', color: 'var(--accent)' },
   { id: 'volumen', nombre: 'Volumen', color: 'var(--dim)' },
+  { id: 'etiquetas', nombre: 'Etiquetas', color: 'var(--text)' },
 ];
 
 // Navegación por hash (#/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html)
@@ -41,6 +42,8 @@ const vistaDeHash = (): Vista => {
   const h = window.location.hash.replace(/^#\/?/, '');
   return h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'screener';
 };
+
+type Extra = 'operacion' | 'volumen' | 'etiquetas';
 
 export default function StrategyScreenerPage() {
   const [vista, setVista] = useState<Vista>(vistaDeHash);
@@ -51,35 +54,82 @@ export default function StrategyScreenerPage() {
   }, []);
   const [ticker, setTicker] = useState('TSLA');
   const [modo, setModo] = useState<Modo>('EMPRESA');
-  const [filtro, setFiltro] = useState<StrategyId>('wheel');
+  const [filtro, setFiltro] = useState<StrategyId>('pmcc');
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
-  const [extra, setExtra] = useState({ operacion: true, volumen: true });
+  const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true });
   const [rango, setRango] = useState(126);
+  // Cambios que la persona hace en el panel sobre el contrato del recomendador
   const [override, setOverride] = useState<Partial<PlanInput>>({});
   const [resaltado, setResaltado] = useState<Resaltado | null>(null);
   const [animar, setAnimar] = useState(0);
+  const [recargar, setRecargar] = useState(0);
+  // Fila elegida: empresa + estrategia + el contrato del recomendador (null = el recomendador no encontró contrato)
+  const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId; fila: FilaRecomendada | null }>({ ticker: 'TSLA', estrategia: 'pmcc', fila: null });
+  // Al abrir una empresa se elige su mejor estrategia en cuanto la tabla tiene sus calificaciones
+  const [elegirMejor, setElegirMejor] = useState<string | null>('TSLA');
 
-  // Velas y noticias reales del backend; mientras cargan (o si fallan) la gráfica usa la demo
   const mercado = useMercado(ticker);
-  const a = analizar(ticker, mercado.datos);
+  const a = mercado.datos ? analizar(mercado.datos) : null;
 
-  // Evaluaciones de la lista según el modo (los pesos solo cambian la suma, el resto viene de memoria)
-  const grupos: Grupo[] = useMemo(() => {
-    if (modo === 'EMPRESA') return [{ titulo: null, filas: ordenar(ESTRATEGIAS.map((e) => evaluar(a, e.id, config))) }];
-    if (modo === 'ESTRATEGIA') return [{ titulo: null, filas: ordenar(PERFILES.map((p) => evaluar(analizar(p.ticker), filtro, config))) }];
-    return ESTRATEGIAS.map((e) => ({ titulo: e.nombre, color: e.color, filas: ordenar(PERFILES.map((p) => evaluar(analizar(p.ticker), e.id, config))).slice(0, 3) }));
-  }, [modo, filtro, config, a]);
+  // La tabla única: filas del recomendador del backend (universo del backend + empresas de la base)
+  const { empresas } = useEmpresas();
+  const rec = useRecomendaciones(modo, filtro, ticker, empresas.map((e) => e.ticker), recargar);
+  const tickersFilas = [...new Set(rec.filas.map((f) => f.ticker))];
+  const varios = useMercadoVarios(tickersFilas, true);
 
-  const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId }>(() => ({ ticker: 'TSLA', estrategia: grupos[0].filas[0].estrategia }));
-  const ev = evaluar(seleccion.ticker === ticker ? a : analizar(seleccion.ticker), seleccion.estrategia, config, override);
+  // Cada fila se califica con los cores sobre EL MISMO contrato del recomendador
+  const filasTabla: FilaTabla[] = rec.filas.map((fila) => {
+    const st = varios[fila.ticker];
+    if (!st?.datos || !fila.override) return { fila, ev: null, error: st?.error ?? null };
+    return { fila, ev: evaluar(analizar(st.datos), fila.estrategia, config, fila.override) };
+  });
+  const ordenarFilas = (xs: FilaTabla[]) => [...xs].sort((x, y) => {
+    if (!x.ev || !y.ev) return x.ev ? -1 : y.ev ? 1 : 0;
+    return ORDEN_ESTADO[x.ev.estado] - ORDEN_ESTADO[y.ev.estado] || y.ev.compatibilidad - x.ev.compatibilidad;
+  });
+  const grupos: Grupo[] = modo === 'LIBRE'
+    ? ESTRATEGIAS.map((e) => ({ titulo: e.nombre, color: e.color, filas: ordenarFilas(filasTabla.filter((f) => f.fila.estrategia === e.id)) }))
+    : [{ titulo: null, filas: ordenarFilas(filasTabla) }];
+  const pendientes = filasTabla.filter((f) => !f.ev && !f.error).length;
+  const avisoLista = [rec.error ? `No se pudo consultar el recomendador: ${rec.error}` : null, rec.progreso,
+    pendientes ? `Calificando ${pendientes} fila${pendientes > 1 ? 's' : ''} con los datos de cada empresa…` : null].filter(Boolean).join(' · ') || null;
+
+  // Cadenas de opciones que falten para las filas (por ejemplo, un vencimiento semanal que eligió el recomendador)
+  const faltanTabla = filasTabla.flatMap((f) => (f.ev ? f.ev.plan.faltanCadenas.map((v) => `${f.fila.ticker}|${v}`) : []));
+  useEffect(() => {
+    faltanTabla.forEach((k) => { const [t, v] = k.split('|'); pedirCadena(t, v); });
+  }, [faltanTabla.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mejor estrategia de la empresa abierta (Por empresa), en cuanto hay calificaciones
+  useEffect(() => {
+    if (elegirMejor !== ticker || modo !== 'EMPRESA' || rec.cargando) return;
+    const listas = ordenarFilas(filasTabla.filter((f) => f.fila.ticker === ticker && f.ev));
+    if (listas.length) setSeleccion({ ticker, estrategia: listas[0].fila.estrategia, fila: listas[0].fila });
+    else if (!filasTabla.length) setSeleccion({ ticker, estrategia: seleccion.estrategia, fila: null });
+    else return; // todavía se están calificando
+    setElegirMejor(null);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const datosSel = seleccion.ticker === ticker ? mercado.datos : datosDe(seleccion.ticker);
+  const aSel = datosSel ? analizar(datosSel) : null;
+  const ev = aSel && seleccion.fila?.override ? evaluar(aSel, seleccion.estrategia, config, { ...seleccion.fila.override, ...override }) : null;
+  // Lo que se guarda: el body del recomendador tal cual si no se cambió nada en el panel; si se cambió, el que arma la pantalla
+  const bodyBackend = seleccion.fila?.body && Object.keys(override).length === 0 ? seleccion.fila.body : null;
+
+  // Si el plan necesita la cadena de un vencimiento que no se ha pedido (por ejemplo, otra fecha en el panel), se pide
+  const faltan = ev?.plan.faltanCadenas.join(',') ?? '';
+  useEffect(() => {
+    if (ev) ev.plan.faltanCadenas.forEach((v) => pedirCadena(ev.ticker, v));
+  }, [faltan]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const capas: Capas = {
-    sr: config.sr.activo, tendencia: config.tendencia.activo, institucional: config.institucional.activo,
-    noticias: config.noticias.activo, calendario: config.calendario.activo, operacion: extra.operacion, volumen: extra.volumen,
+    sr: config.sr.activo, tendencia: config.tendencia.activo, noticias: config.noticias.activo, actividad: config.actividad.activo,
+    calendario: config.calendario.activo, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
   };
 
-  const elegir = (e: Evaluacion) => {
-    setTicker(e.ticker);
-    setSeleccion({ ticker: e.ticker, estrategia: e.estrategia });
+  const elegir = (f: FilaTabla) => {
+    setTicker(f.fila.ticker);
+    setSeleccion({ ticker: f.fila.ticker, estrategia: f.fila.estrategia, fila: f.fila });
     setOverride({});
     setAnimar((k) => k + 1);
   };
@@ -87,85 +137,107 @@ export default function StrategyScreenerPage() {
   const cambiarTicker = (t: string) => {
     if (vista !== 'screener') window.location.hash = '#/screener';
     setTicker(t);
-    const mejor = ordenar(ESTRATEGIAS.map((e) => evaluar(analizar(t), e.id, config)))[0];
-    setSeleccion({ ticker: t, estrategia: mejor.estrategia });
     setOverride({});
     setModo('EMPRESA');
+    setSeleccion((s) => ({ ticker: t, estrategia: s.estrategia, fila: null }));
+    setElegirMejor(t);
+  };
+
+  const cambiarModo = (m: Modo) => {
+    setModo(m);
+    if (m === 'EMPRESA') setElegirMejor(ticker);
   };
 
   const toggleCapa = (id: keyof Capas) => {
     const core = CAPA_CORE[id];
     if (core) setConfig((c) => ({ ...c, [core]: { ...c[core], activo: !c[core].activo } }));
-    else setExtra((x) => ({ ...x, [id]: !x[id as 'operacion' | 'volumen'] }));
+    else setExtra((x) => ({ ...x, [id]: !x[id as Extra] }));
   };
 
-  const planEnGrafica = seleccion.ticker === ticker ? ev.plan : null;
+  const planEnGrafica = ev && seleccion.ticker === ticker ? ev.plan : null;
+  const sinContrato = seleccion.ticker === ticker && !seleccion.fila && !rec.cargando
+    ? rec.descartadas.find((d) => d.ticker === ticker && d.estrategia === seleccion.estrategia) ?? rec.descartadas.find((d) => d.ticker === ticker) ?? null
+    : null;
 
   return (
     <>
       <TopBar vista={vista} onTicker={cambiarTicker} />
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
-         {vista === 'clase' && <main className="page"><Usuarios /></main>}
+      {vista === 'clase' && <main className="page"><Usuarios /></main>}
       {vista === 'screener' && <main className="page">
-        <QuoteHeader a={a} />
+        {!a && (
+          <section className="panel" aria-live="polite" style={{ padding: 16 }}>
+            {mercado.error
+              ? <>
+                  <b className="down">No se pudieron cargar los datos de {ticker}.</b>
+                  <p className="muted" style={{ margin: '6px 0 10px', fontSize: 12 }}>{mercado.error}</p>
+                  <button type="button" className="ghost" onClick={() => pedir(ticker, true)}>Reintentar</button>
+                </>
+              : <>
+                  <b>Cargando datos de {ticker}…</b>
+                  <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>Precios, noticias, opciones, calendario y reportes financieros.</p>
+                </>}
+          </section>
+        )}
+        {a && <QuoteHeader a={a} errorFinanciero={mercado.datos?.financieroError} cargandoExtras={mercado.datos?.cargandoExtras} />}
 
-        <section className="panel" aria-label="Gráfica histórica de velas">
+        {a && <section className="panel" aria-label="Gráfica histórica de velas">
           <div className="chart-bar">
             <b className="num" style={{ color: 'var(--text-strong)' }}>{ticker}</b>
             <span className="muted" style={{ fontSize: 12 }}>Diario</span>
-            {mercado.cargando
-              ? <span className="tag">Cargando velas…</span>
-              : a.fuente === 'REAL'
-                ? <span className="tag ok" title="GET /mercado/barras y GET /noticias. Institucional y calendario siguen siendo demo.">Velas reales · Alpaca IEX</span>
-                : <span className="tag warn" title={mercado.motivoDemo ?? undefined}>DEMO{mercado.motivoDemo ? ` · ${mercado.motivoDemo.slice(0, 70)}` : ''}</span>}
+            <span className="tag ok" title="Precios, noticias y opciones de Alpaca">Datos de Alpaca{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
             <div className="seg">
               {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={rango === v ? 'on' : ''} onClick={() => setRango(v as number)}>{t}</button>)}
             </div>
             <div className="layers" role="group" aria-label="Capas de la gráfica">
               {CHIPS.map((c) => (
                 <button key={c.id} type="button" className={`chip ${capas[c.id] ? 'on' : ''}`} style={{ color: capas[c.id] ? undefined : 'var(--dim)' }} aria-pressed={capas[c.id]} onClick={() => toggleCapa(c.id)}>
-                  <i style={{ background: c.color }} />{c.nombre}{a.fuente === 'REAL' && (c.id === 'institucional' || c.id === 'calendario') ? ' · demo' : ''}
+                  <i style={{ background: c.color }} />{c.nombre}
                 </button>
               ))}
             </div>
           </div>
           <CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} />
           <div className="legend">
-            <span><i style={{ background: 'var(--sma20)' }} />SMA20</span>
-            <span><i style={{ background: 'var(--sma50)' }} />SMA50</span>
+            <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
+            <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>
             <span><i style={{ borderTop: '2px dashed var(--up)', height: 0 }} />Soporte</span>
             <span><i style={{ borderTop: '2px dashed var(--down)', height: 0 }} />Resistencia</span>
-            <span><i style={{ background: 'var(--cyan)' }} />Institucional (▲ compra · ▼ venta, M USD)</span>
+            <span><i style={{ background: 'var(--cyan)' }} />Actividad inusual de opciones (▲ calls · ▼ puts)</span>
             <span><i style={{ background: 'var(--news)' }} />Noticia (R resultados · C calificación · L legal · P producto · D directivos · F fusiones)</span>
             <span><i style={{ background: 'var(--up)', opacity: 0.4, height: 8 }} />Zona de ganancia al vencimiento</span>
             <span><i style={{ borderTop: '2px dotted var(--amber)', height: 0 }} />Breakeven</span>
+            <span>ENTRADA y SALIDA se pueden arrastrar si tapan algo · «Etiquetas» oculta los textos</span>
           </div>
-        </section>
+        </section>}
 
-        {USAR_API && (
-          <ApiRecomendaciones ticker={ticker} onVerEnGrafica={(t, e) => {
-            setTicker(t);
-            setSeleccion({ ticker: t, estrategia: e });
-            setOverride({});
-            setAnimar((k) => k + 1);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }} />
-        )}
-
-        <h2 className="demo-t">Análisis visual {a.fuente === 'REAL' ? '(velas reales; institucional, calendario y fundamentales de demostración)' : '(datos de demostración)'}</h2>
-        <div className="main">
-          <CoresPanel config={config} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))} onRestablecer={() => setConfig(configInicial())} />
-          <div className="center">
-            <StrategyList modo={modo} onModo={setModo} estrategia={filtro} onEstrategia={setFiltro} ticker={ticker} grupos={grupos} seleccion={seleccion} onElegir={elegir} />
-            <ScoreBreakdown ev={ev} config={config} />
+        {a && <>
+          <h2 className="seccion-t">Análisis de {ticker}</h2>
+          <div className="main">
+            <CoresPanel config={config} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))} onRestablecer={() => setConfig(configInicial())} />
+            <div className="center">
+              <StrategyList modo={modo} onModo={cambiarModo} estrategia={filtro} onEstrategia={setFiltro} ticker={ticker} grupos={grupos} descartadas={rec.descartadas}
+                seleccion={seleccion} onElegir={elegir} aviso={avisoLista} cargando={rec.cargando} onActualizar={() => { limpiarRecomendaciones(); setRecargar((k) => k + 1); }} />
+              {ev && <ScoreBreakdown ev={ev} config={config} />}
+            </div>
+            {ev
+              ? <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0} bodyBackend={bodyBackend}
+                  editado={Object.keys(override).length > 0} onCambiar={(o) => setOverride((x) => ({ ...x, ...o }))} onRestablecer={() => setOverride({})} />
+              : (
+                <aside className="panel ops" aria-label="Panel operativo">
+                  <div className="panel-h"><h2>Panel operativo</h2></div>
+                  <p className="muted" style={{ margin: 12, fontSize: 12.5 }}>
+                    {sinContrato
+                      ? <>El recomendador no encontró un contrato válido de {sinContrato.ticker}: {sinContrato.motivo}</>
+                      : rec.cargando || seleccion.fila ? 'Preparando el contrato del recomendador…' : 'Elige una fila de la tabla para precargar la operación.'}
+                  </p>
+                </aside>
+              )}
           </div>
-          <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0}
-            editado={Object.keys(override).length > 0} onCambiar={(o) => setOverride((x) => ({ ...x, ...o }))} onRestablecer={() => setOverride({})} />
-        </div>
-
-        <EventTables a={a} resaltado={resaltado} onResaltar={setResaltado} />
-        <p className="foot">«Recomendaciones reales», las velas y las noticias vienen del backend (Alpaca paper). Institucional, calendario, fundamentales y el panel operativo de abajo son de demostración hasta que existan sus endpoints (ver QUE-DEBE-LLEVAR.md). Información educativa, no es asesoría de inversión. El sistema sugiere, la persona decide y ejecuta.</p>
+          <EventTables a={a} resaltado={resaltado} onResaltar={setResaltado} />
+        </>}
+        <p className="foot">Precios, noticias y opciones de Alpaca (cuenta paper); fundamentales de los reportes anuales a la SEC; juntas FOMC de la Reserva Federal. Información educativa, no es asesoría de inversión. El sistema sugiere; la persona decide y ejecuta.</p>
       </main>}
     </>
   );

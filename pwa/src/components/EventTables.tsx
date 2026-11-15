@@ -1,54 +1,71 @@
-// FIC: Tablas de noticias e institucionales sincronizadas con las marcas de la gráfica (al pasar el mouse se resaltan).
-// FIC: News and institutional tables linked to chart markers (hover highlights both).
+// FIC: Tablas de abajo: actividad inusual de opciones (volumen contra open interest, de Alpaca) y noticias (sincronizadas
+// con las marcas de la gráfica: al pasar el mouse se resaltan).
+// FIC: Unusual options activity and news tables (news linked to chart markers).
 import type { Analisis } from '../types/screener';
 import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
-import { montoM } from '../lib/format';
+import { n0, n2 } from '../lib/format';
 
 interface Props { a: Analisis; resaltado: Resaltado | null; onResaltar: (r: Resaltado | null) => void }
 
 export default function EventTables({ a, resaltado, onResaltar }: Props) {
   const noticias = [...a.noticias].reverse();
-  const inst = [...a.institucional].reverse();
+  const ac = a.actividad;
   return (
     <div className="bottom">
-      <section className="panel news" aria-label="Noticias">
-        <div className="panel-h"><h2>Noticias</h2><span className="sp" /><span className="muted" style={{ fontSize: 12 }}>Fuente: GET /noticias (Benzinga vía Alpaca)</span></div>
-        <div className="scroll-x">
-          <table className="tbl">
-            <thead><tr><th>Fecha</th><th>Titular</th><th>Tipo</th><th>Tono</th><th>Impacto</th></tr></thead>
-            <tbody>
-              {noticias.map((e) => (
-                <tr key={e.idx} className={resaltado?.tipo === 'news' && resaltado.idx === e.idx ? 'hl' : ''} onMouseEnter={() => onResaltar({ tipo: 'news', idx: e.idx })} onMouseLeave={() => onResaltar(null)}>
-                  <td className="num muted">{fechaCorta(e.fecha)}</td>
-                  <td className="t">{e.titular}</td>
-                  <td className="muted">{e.tipo.toLowerCase()}</td>
-                  <td className={e.tono === 'POSITIVO' ? 'up' : e.tono === 'NEGATIVO' ? 'down' : 'muted'}>{e.tono.toLowerCase()}</td>
-                  <td className="num">{e.impacto}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="panel inst" aria-label="Actividad inusual de opciones">
+        <div className="panel-h">
+          <h2>Actividad inusual de opciones</h2><span className="sp" />
+          <span className="muted" style={{ fontSize: 12 }}>
+            {ac ? <>Hoy: {n0(ac.volumenCalls)} calls y {n0(ac.volumenPuts)} puts negociadas · Put/Call {ac.putCall != null ? n2(ac.putCall) : '—'}</> : 'Opciones de Alpaca'}
+          </span>
         </div>
+        {!ac
+          ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>No llegaron los datos de opciones de esta empresa.</p>
+          : !ac.inusuales.length
+            ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>Hoy ningún contrato tuvo volumen mayor a su open interest (con al menos 100 contratos).</p>
+            : (
+              <div className="scroll-x">
+                <table className="tbl">
+                  <thead><tr><th>Contrato</th><th>Vence</th><th className="r">Volumen</th><th className="r">Open interest</th><th className="r">Volumen / OI</th><th className="r">Prima negociada</th></tr></thead>
+                  <tbody>
+                    {ac.inusuales.map((c) => (
+                      <tr key={c.occ} title="Volumen del día mayor que los contratos abiertos: entró dinero nuevo a ese contrato">
+                        <td className={c.tipo === 'CALL' ? 'up' : 'down'}>{c.tipo === 'CALL' ? '▲ Call' : '▼ Put'} {n2(c.strike)}</td>
+                        <td className="num muted">{fechaCorta(c.vence)}</td>
+                        <td className="num r">{n0(c.volumen)}</td>
+                        <td className="num r">{n0(c.openInterest)}</td>
+                        <td className="num r" style={{ color: 'var(--text-strong)' }}>{c.ratio != null ? `${c.ratio.toFixed(1)}×` : '—'}</td>
+                        <td className="num r">{c.primaTotal != null ? `$${n0(c.primaTotal)}` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
       </section>
-      <section className="panel inst" aria-label="Movimientos institucionales">
-        <div className="panel-h"><h2>Institucionales</h2><span className="sp" /><span className="muted" style={{ fontSize: 12 }}>13F y flujo de opciones · M USD</span></div>
-        <div className="scroll-x">
-          <table className="tbl">
-            <thead><tr><th>Fecha</th><th>Fondo</th><th>Fuente</th><th>Lado</th><th className="r">Monto</th></tr></thead>
-            <tbody>
-              {inst.map((e) => (
-                <tr key={e.idx} title={e.detalle} className={resaltado?.tipo === 'inst' && resaltado.idx === e.idx ? 'hl' : ''} onMouseEnter={() => onResaltar({ tipo: 'inst', idx: e.idx })} onMouseLeave={() => onResaltar(null)}>
-                  <td className="num muted">{fechaCorta(e.fecha)}</td>
-                  <td style={{ color: 'var(--text-strong)' }}>{e.fondo}</td>
-                  <td className="muted">{e.fuente}</td>
-                  <td className={e.lado === 'COMPRA' ? 'up' : 'down'}>{e.lado.toLowerCase()}</td>
-                  <td className="num r">{montoM(e.montoM)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <section className="panel news" aria-label="Noticias">
+        <div className="panel-h"><h2>Noticias</h2><span className="sp" /><span className="muted" style={{ fontSize: 12 }}>Benzinga, vía Alpaca · últimos 7 días</span></div>
+        {!noticias.length
+          ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>No hay noticias de esta empresa en los últimos 7 días.</p>
+          : (
+            <div className="scroll-x">
+              <table className="tbl">
+                <thead><tr><th>Fecha</th><th>Titular</th><th>Tipo</th><th>Tono</th><th>Impacto</th></tr></thead>
+                <tbody>
+                  {noticias.map((e, k) => (
+                    <tr key={`${k}-${e.fecha}-${e.titular}`} className={resaltado?.tipo === 'news' && resaltado.idx === e.idx ? 'hl' : ''} onMouseEnter={() => onResaltar({ tipo: 'news', idx: e.idx })} onMouseLeave={() => onResaltar(null)}>
+                      <td className="num muted">{fechaCorta(e.fecha)}</td>
+                      <td className="t">{e.titular}</td>
+                      <td className="muted">{e.tipo.toLowerCase()}</td>
+                      <td className={e.tono === 'POSITIVO' ? 'up' : e.tono === 'NEGATIVO' ? 'down' : 'muted'}>{e.tono.toLowerCase()}</td>
+                      <td className="num">{e.impacto}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
       </section>
     </div>
   );

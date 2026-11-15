@@ -116,11 +116,11 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
   const filas = filasDe(datos);
 
   return (
-    <section className="panel api" aria-label="Recomendaciones reales del backend">
+    <section className="panel api" aria-label="Recomendaciones del servidor">
       <div className="panel-h" style={{ flexWrap: 'wrap' }}>
-        <h2>Recomendaciones reales</h2>
-        <span className="tag ok">API · Alpaca</span>
-        <div className="seg" role="radiogroup" aria-label="Modo de la API">
+        <h2>Recomendaciones</h2>
+        <span className="tag ok">Datos de Alpaca</span>
+        <div className="seg" role="radiogroup" aria-label="Modo de las recomendaciones">
           {(['LIBRE', 'ESTRATEGIA', 'EMPRESA'] as ModoApi[]).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={modo === m} className={modo === m ? 'on' : ''} onClick={() => setModo(m)}>
               {m === 'LIBRE' ? 'Libre' : m === 'ESTRATEGIA' ? 'Por estrategia' : 'Por empresa'}
@@ -136,7 +136,7 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
         )}
         {modo === 'EMPRESA' && (
           <form className="api-tk" onSubmit={(e) => { e.preventDefault(); cargar(); }}>
-            <input value={tk} onChange={(e) => setTk(e.target.value.toUpperCase())} aria-label="Ticker para la API" placeholder="AAPL" maxLength={10} />
+            <input value={tk} onChange={(e) => setTk(e.target.value.toUpperCase())} aria-label="Ticker para las recomendaciones" placeholder="AAPL" maxLength={10} />
             <button type="submit" className="ghost">Buscar</button>
           </form>
         )}
@@ -161,7 +161,7 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
             </tr>
           </thead>
           <tbody>
-            {cargando && !filas.length && <tr><td colSpan={6} className="muted">Pidiendo datos a la API… (la primera vez puede tardar unos segundos)</td></tr>}
+            {cargando && !filas.length && <tr><td colSpan={6} className="muted">Buscando recomendaciones… (la primera vez puede tardar unos segundos)</td></tr>}
             {!cargando && !error && !filas.length && <tr><td colSpan={6} className="muted">Ninguna estrategia salió apta con estos datos.</td></tr>}
             {filas.map((f) => {
               const elegida = sel?.estrategia === f.estrategia && sel.e.ticker === f.e.ticker && sel.e === f.e;
@@ -299,7 +299,7 @@ function Operar({ fila, onCerrar, onVerEnGrafica }: { fila: Fila; onCerrar: () =
       {fila.efecto && <p className="muted" style={{ margin: '4px 0' }}>Noticias: {fila.efecto}</p>}
 
       <details>
-        <summary className="muted">Lo que se va a mandar (body_para_guardar)</summary>
+        <summary className="muted">Ver el detalle de lo que se guarda</summary>
         <pre className="json">{JSON.stringify(e.body_para_guardar, null, 2)}</pre>
       </details>
 
@@ -328,14 +328,14 @@ function Operar({ fila, onCerrar, onVerEnGrafica }: { fila: Fila; onCerrar: () =
               correr('ejecutar', async () => {
                 const r = await ejecutarPosicion(estrategia, guardada);
                 setEjecutada(r);
-                setMsg({ tipo: 'ok', texto: 'Orden enviada a Alpaca paper. Revisa su estado en /seguimiento o en Alpaca.' });
+                setMsg({ tipo: 'ok', texto: 'Orden enviada a Alpaca paper. Revisa cómo va en la pestaña Posiciones.' });
               });
             }}>
             {ocupado === 'ejecutar' ? 'Enviando…' : '2. Iniciar operación (Alpaca paper)'}
           </button>
         )}
         {guardada && !puedeEjecutar(estrategia) && (
-          <span className="api-msg warn">Gamma Scalping no tiene /ejecutar en el backend: la posición queda guardada y se ajusta con /:id/ajustar.</span>
+          <span className="api-msg warn">Esta estrategia se queda guardada como borrador.</span>
         )}
         {guardada && !ejecutada && (
           <button type="button" className="ghost" disabled={ocupado !== null}

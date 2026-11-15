@@ -28,16 +28,6 @@ export interface Cruce {
   motivo: string;
 }
 
-export interface EventoInstitucional {
-  idx: number;
-  fecha: string;
-  fondo: string;
-  lado: 'COMPRA' | 'VENTA';
-  montoM: number; // millones de USD
-  fuente: '13F' | 'Flujo de opciones';
-  detalle: string;
-}
-
 export type Tono = 'POSITIVO' | 'NEGATIVO' | 'NEUTRO';
 
 export interface Noticia {
@@ -56,30 +46,85 @@ export interface EventoCalendario {
   etiqueta: string;
 }
 
-export interface Fundamentales {
-  pe: number;
-  deudaEbitda: number;
-  altmanZ: number;
-  piotroski: number;
-  crecimientoIngresos: number; // decimal
-  margenOperativo: number; // decimal
-  capMercadoB: number; // miles de millones
+/** IV real en el dinero (Alpaca, vencimiento mensual más cercano a 30 días) + IV Rank cuando ya hay historia. */
+export interface IvReal {
+  iv: number; // decimal
+  vencimiento: string; // ISO
+  contratos: number; // cuántos contratos se promediaron
+  spread: number | null; // (ask − bid) / medio promedio de esos contratos, decimal
+  diasHistoria: number;
+  ivRank: number | null; // 0..100, null con menos de 20 días de historia
+  ivPercentil: number | null;
 }
 
+/** Un contrato de la cadena real de Alpaca. */
+export interface Contrato {
+  occ: string;
+  tipo: 'CALL' | 'PUT';
+  strike: number;
+  vence: string; // ISO
+  bid: number | null;
+  ask: number | null;
+  prima: number | null; // precio medio (bid + ask) / 2
+  volumen: number | null;
+  iv: number | null;
+  delta: number | null;
+  gamma: number | null;
+  theta: number | null; // por día
+  vega: number | null; // por 1 punto de IV
+}
+
+export interface Dividendo { exDividendo: string; pago: string | null; monto: number | null }
+
+/** Calendario real de la empresa. */
+export interface CalendarioEmpresa {
+  dividendoProximo: Dividendo | null;
+  dividendoUltimo: Dividendo | null;
+  opex: string[];
+  fomc: string[];
+  resultados: { fecha: string; horario: string | null } | null;
+}
+
+/** Actividad de opciones (volumen contra open interest). */
+export interface ContratoInusual { occ: string; tipo: 'CALL' | 'PUT'; strike: number; vence: string; volumen: number; openInterest: number; ratio: number | null; primaTotal: number | null }
+export interface ActividadOpciones {
+  volumenCalls: number;
+  volumenPuts: number;
+  openInterestCalls: number;
+  openInterestPuts: number;
+  putCall: number | null;
+  inusuales: ContratoInusual[];
+  totalInusuales: number;
+}
+
+/** Fundamentales de los reportes 10-K a la SEC (y el precio de Alpaca). */
+export interface Financiero {
+  capMercado: number | null; // USD
+  pe: number | null;
+  deudaEbitda: number | null;
+  altmanZ: number | null;
+  altmanZona: 'RIESGO' | 'GRIS' | 'SEGURA' | null;
+  piotroski: number;
+  piotroskiEvaluados: number;
+  crecIngresos: number | null;
+  margenOperativo: number | null;
+  fechaReporte: string;
+}
+
+/** Comportamiento de los últimos 2 años (mismas fórmulas que el recomendador del PMCC del backend). */
+export interface Historia2a {
+  rendimiento: number; // decimal: cambio del precio en 2 años
+  caidaMax: number; // decimal negativo: la peor caída desde un máximo
+  diasSobreSma200: number; // 0..1: fracción de días con el cierre arriba de su promedio de 200 días
+  hv2a: number; // volatilidad histórica anualizada de 2 años
+  dias: number; // días con datos
+}
+
+/** Nombre, sector y bolsa de la empresa (de la base de empresas). */
 export interface PerfilEmpresa {
   ticker: string;
   nombre: string;
   sector: string;
-  bolsa: string;
-  precioBase: number;
-  vol: number; // volatilidad anual
-  deriva: number;
-  ivPremium: number; // IV / HV
-  ivRank: number; // 0..100
-  spreadOpciones: number; // decimal
-  oi: number;
-  dividendo: boolean;
-  fundamentales: Fundamentales;
 }
 
 /** Todo lo que se calcula de una empresa a partir de sus velas y eventos (una sola vez por ticker). */
@@ -96,26 +141,41 @@ export interface Analisis {
   bbPctB: number;
   atr: number;
   hv20: number;
+  /** IV de Alpaca si se pudo obtener; si no, es la HV20 (volatilidad histórica real), nunca un valor inventado. */
   iv: number;
-  ivRank: number;
+  ivFuente: 'ALPACA' | 'HV20';
+  ivVencimiento: string | null;
+  ivRank: number | null;
+  ivDiasHistoria: number;
+  /** Prima de volatilidad = IV / HV20 (1 = las opciones cuestan lo que la acción se mueve). */
+  primaVol: number;
+  /** Spread real de las opciones en el dinero (decimal) o null si no hay cadena. */
+  spreadOpciones: number | null;
   soportes: Nivel[];
   resistencias: Nivel[];
   posRango: number; // 0 = en soporte, 1 = en resistencia
   tendencia: number; // -1..1
   momentum: number; // -1..1
   cruces: Cruce[];
-  institucional: EventoInstitucional[];
-  flujoNetoM: number;
+  /** Historia de 2 años (null con menos de 400 días de precios). */
+  historia: Historia2a | null;
   noticias: Noticia[];
   tonoNoticias: number; // -1..1
   nivelNoticias: 'ALTO' | 'MEDIO' | 'BAJO' | 'SIN_NOTICIAS';
+  /** Eventos reales: ex-dividendo, vencimientos mensuales, FOMC y resultados (si hay fuente). */
   calendario: EventoCalendario[];
-  diasAResultados: number;
+  /** Días a los próximos resultados (null si no se conoce la fecha). */
+  diasAResultados: number | null;
   volUsdM: number;
-  calidadFinanciera: number; // 0..100
+  /** Open interest total de las opciones en los próximos 60 días (null si no llegó). */
+  openInterest: number | null;
+  actividad: ActividadOpciones | null;
   calidadLiquidez: number; // 0..100
-  /** REAL = velas (y noticias) del backend; DEMO = todo generado. Institucional, calendario y fundamentales siempre son demo. */
-  fuente?: 'REAL' | 'DEMO';
+  financiero: Financiero | null;
+  /** Calidad financiera 0..100 (null si no hay datos de la SEC). */
+  calidadFinanciera: number | null;
+  /** Cadenas reales por vencimiento (ISO) que ya se pidieron. */
+  cadenas: Record<string, Contrato[]>;
 }
 
 export interface Pierna {
@@ -130,6 +190,10 @@ export interface Pierna {
   gamma: number;
   theta: number;
   vega: number;
+  iv: number; // IV de la pata (la de Alpaca si está cotizada)
+  /** true = precio y griegas de la cadena real de Alpaca; false = no hay cotización (valor calculado con Black-Scholes). */
+  cotizada: boolean;
+  occ?: string;
 }
 
 export interface Griegas {
@@ -144,6 +208,10 @@ export interface PlanInput {
   strikePrincipal?: number;
   strikeSecundario?: number;
   vence: string; // ISO de la pata principal
+  /** PMCC: vencimiento de la LEAPS (si no viene, la LEAPS de enero a más de un año). */
+  venceLargo?: string;
+  /** Ratio/Backspread: variante elegida por el recomendador (si no viene, se decide con la volatilidad). */
+  variante?: 'RATIO' | 'BACKSPREAD';
   fechaInicio: string;
   contratos: number;
 }
@@ -171,6 +239,10 @@ export interface Plan {
   griegas: Griegas;
   accionesCobertura: number;
   plEn: (precio: number) => number;
+  /** true si todas las patas tienen precio real de la cadena (solo así se puede guardar y mandar la orden). */
+  cotizado: boolean;
+  /** Vencimientos cuya cadena todavía no se ha pedido (la pantalla los pide y se recalcula). */
+  faltanCadenas: string[];
 }
 
 export interface ResultadoMC {
@@ -193,8 +265,9 @@ export interface CoreDef {
   grupo: 'GRAFICA' | 'EMPRESA' | 'OPCION';
   descripcion: string;
   pesoBase: number;
-  fuente: string; // endpoint del backend o "pendiente"
-  estadoApi: 'API' | 'PARCIAL' | 'PENDIENTE';
+  /** Por qué tiene esa importancia (una línea, en español sencillo). */
+  razonPeso: string;
+  fuente: string; // de dónde sale el dato, en palabras sencillas
   color?: string; // si se dibuja en la gráfica
 }
 
@@ -213,6 +286,8 @@ export interface CorePuntaje {
   sub: number; // 0..100
   razon: string;
   formula?: string;
+  /** true = no llegaron los datos de este core: no cuenta en la compatibilidad. */
+  sinDatos?: boolean;
 }
 
 export interface Evaluacion {

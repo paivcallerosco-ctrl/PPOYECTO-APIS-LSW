@@ -162,12 +162,16 @@ button, input, select { font: inherit; color: inherit; }
 .ghost:hover { color: var(--text-strong); border-color: #39424f; }
 .note { font-size: 11px; color: var(--dim); }
 .note code { font-family: var(--font-mono); color: var(--muted); }
+/* ⓘ: muestra la fórmula al pasar el mouse o al enfocar con el teclado (title + aria-label) */
+.info { display: inline-block; margin-left: 4px; color: var(--dim); font-size: 11px; cursor: help; text-transform: none; letter-spacing: 0; }
+.info:hover, .info:focus { color: var(--accent); }
+.info:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 .result { padding: 8px 10px; border: 1px solid rgba(34, 181, 115, 0.35); background: var(--up-soft); border-radius: var(--radius); font-size: 12px; }
 .json { margin: 0; max-height: 180px; overflow: auto; padding: 8px; background: #0b0e13; border: 1px solid var(--line-soft); border-radius: var(--radius); font: 11px/1.4 var(--font-mono); color: var(--muted); }
 details.mini summary { cursor: pointer; font-size: 11.5px; color: var(--accent); }
 
 /* ---------- inferior ---------- */
-.bottom { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
+.bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; }
 .news td.t { white-space: normal; color: var(--text-strong); }
 .news tr.hl td, .inst tr.hl td { background: #1a2433; }
 .foot { text-align: center; color: var(--dim); font-size: 11.5px; }
@@ -223,7 +227,7 @@ svg text { font-family: var(--font-mono); }
 .api-botones .buy { width: auto; padding: 0 16px; font-size: 13px; }
 .api-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; cursor: pointer; }
 .api-check input { accent-color: var(--up); }
-.demo-t { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.seccion-t { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 @media (max-width: 640px) {
   .api-login { position: fixed; left: 16px; right: 16px; top: 64px; width: auto; }
   .api-motivo { min-width: 200px; }
@@ -239,3 +243,4 @@ svg text { font-family: var(--font-mono); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
+.warn-t { color: var(--amber); font-size: 11px; }

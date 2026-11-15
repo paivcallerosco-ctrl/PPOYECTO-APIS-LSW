@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js tests/recomendaciones.unit.test.js tests/indicadores.unit.test.js tests/volatilidad.unit.test.js tests/limpiezaWheel.unit.test.js tests/pmccRol.unit.test.js tests/gammaAjustar.unit.test.js tests/gammaEjecutar.unit.test.js tests/cadenaVivo.unit.test.js tests/wheelOperaciones.unit.test.js tests/rutas.unit.test.js tests/alpacaAdapter.unit.test.js tests/coberturas.unit.test.js tests/ordenDoble.unit.test.js tests/auth.unit.test.js tests/motorServicios.unit.test.js tests/ibkrAdapter.unit.test.js tests/webullAdapter.unit.test.js",
+    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js tests/recomendaciones.unit.test.js tests/indicadores.unit.test.js tests/volatilidad.unit.test.js tests/limpiezaWheel.unit.test.js tests/pmccRol.unit.test.js tests/gammaAjustar.unit.test.js tests/gammaEjecutar.unit.test.js tests/cadenaVivo.unit.test.js tests/wheelOperaciones.unit.test.js tests/rutas.unit.test.js tests/alpacaAdapter.unit.test.js tests/coberturas.unit.test.js tests/ordenDoble.unit.test.js tests/auth.unit.test.js tests/motorServicios.unit.test.js tests/ibkrAdapter.unit.test.js tests/webullAdapter.unit.test.js tests/datosEmpresa.unit.test.js tests/datosEmpresaRutas.unit.test.js",
     "test:integracion": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/integracion/wheel.integration.test.js tests/integracion/estrategias.integration.test.js tests/integracion/pmcc.integration.test.js",
     "babel-node": "babel-node",
     "dev": "nodemon --exec npm run babel-node -- src/index.js",
@@ -20,7 +20,9 @@
     "pwa:instalar": "npm --prefix pwa install",
     "pwa": "npm --prefix pwa run dev",
     "pwa:build": "npm --prefix pwa run build",
-    "pwa:typecheck": "npm --prefix pwa run typecheck"
+    "pwa:typecheck": "npm --prefix pwa run typecheck",
+    "pwa:test": "npm --prefix pwa test",
+    "sembrar:empresas": "babel-node --config-file ./src/.babelrc scripts/sembrar-empresas.js"
   },
   "keywords": [],
   "author": "",

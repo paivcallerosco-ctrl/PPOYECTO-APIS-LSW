@@ -1,12 +1,10 @@
 // FIC: Servicios HTTP hacia el backend del equipo (Express, puerto 3020). Solo fetch nativo, AbortSignal opcional,
 // 2 reintentos en 5xx/429 (backoff 1 s / 2 s). Las rutas que guardan o mandan órdenes llevan el token de POST /auth.
 // FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
-import type { Noticia, StrategyId, Vela } from '../types/screener';
+import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
 export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1';
-// La sección "Recomendaciones reales" siempre usa la API; VITE_USAR_API=false la apaga (solo demo).
-export const USAR_API = import.meta.env.VITE_USAR_API !== 'false';
 
 interface Respuesta<T> {
   message: string;
@@ -52,6 +50,19 @@ export const EVENTO_SESION = 'balines:sesion';
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// El servidor acepta 150 peticiones por minuto por equipo. La pantalla se queda en 110 para no rebasarlo cuando revisa
+// muchas empresas a la vez: si ya se usaron, la siguiente petición espera su turno (no se pierde).
+const LIMITE_POR_MINUTO = 110;
+const marcas: number[] = [];
+const turno = async () => {
+  for (;;) {
+    const ahora = Date.now();
+    while (marcas.length && ahora - marcas[0] >= 60_000) marcas.shift();
+    if (marcas.length < LIMITE_POR_MINUTO) { marcas.push(ahora); return; }
+    await esperar(60_000 - (ahora - marcas[0]) + 50);
+  }
+};
+
 export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}, intentos = 2): Promise<T> => {
   const sesion = leerSesion();
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...((init.headers as Record<string, string>) ?? {}) };
@@ -60,13 +71,20 @@ export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}
   for (let k = 0; ; k++) {
     let res: Response;
     try {
+      await turno();
       res = await fetch(`${API_URL}${ruta}`, { ...init, headers });
     } catch (error) {
       if ((error as Error).name === 'AbortError') throw error;
       throw new ErrorApi('No hay conexión con la API. ¿Está corriendo "npm run dev" en la carpeta del backend?', 0);
     }
     // Solo se reintentan fallas pasajeras. 503 = falta configurar algo (llaves, base): reintentar no lo arregla.
-    if ((res.status === 429 || res.status === 500 || res.status === 502 || res.status === 504) && k < intentos) {
+    // 429 = demasiadas peticiones: se espera lo que pide el servidor (máximo 1 minuto) y se reintenta hasta 2 veces
+    if (res.status === 429 && k < Math.max(intentos, 2)) {
+      const seg = Number(res.headers.get('Retry-After'));
+      await esperar(Math.min(60, Number.isFinite(seg) && seg > 0 ? seg : 20) * 1000);
+      continue;
+    }
+    if ((res.status === 500 || res.status === 502 || res.status === 504) && k < intentos) {
       await esperar(1000 * (k + 1));
       continue;
     }
@@ -107,6 +125,76 @@ export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal
   const r = await fetchConReintento<{ ticker: string; barras: { t: string; o: number; h: number; l: number; c: number; v: number }[] }>(
     `/mercado/barras?ticker=${encodeURIComponent(ticker)}&dias=${dias}`, { signal });
   return r.barras.map((b) => ({ fecha: b.t.slice(0, 10), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+};
+
+interface ContratoVivo {
+  occ: string;
+  tipo: 'CALL' | 'PUT';
+  strike: number;
+  fecha_vencimiento: string;
+  bid: number | null;
+  ask: number | null;
+  prima: number | null;
+  volumen: number | null;
+  alpaca: { iv: number | null; delta: number | null; gamma: number | null; theta: number | null; vega: number | null };
+}
+
+const numONull = (x: unknown): number | null => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
+
+/** Cadena real de opciones de un vencimiento (Alpaca): bid/ask, precio medio, IV y griegas por contrato. */
+export const getCadena = async (ticker: string, vencimiento: string, signal?: AbortSignal): Promise<Contrato[]> => {
+  const r = await fetchConReintento<{ contratos: ContratoVivo[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vivo?vencimiento=${vencimiento}`, { signal });
+  return (r.contratos ?? []).map((c) => ({
+    occ: c.occ, tipo: c.tipo, strike: Number(c.strike), vence: c.fecha_vencimiento,
+    bid: numONull(c.bid), ask: numONull(c.ask), prima: numONull(c.prima), volumen: numONull(c.volumen),
+    iv: numONull(c.alpaca?.iv), delta: numONull(c.alpaca?.delta), gamma: numONull(c.alpaca?.gamma), theta: numONull(c.alpaca?.theta), vega: numONull(c.alpaca?.vega),
+  }));
+};
+
+/** IV real en el dinero (la calcula el backend con la cadena de Alpaca y guarda la del día para el IV Rank). */
+export const getVolatilidad = async (ticker: string, signal?: AbortSignal): Promise<IvReal> => {
+  const r = await fetchConReintento<{ iv: number; vencimiento: string; contratos: number; spread: number | null; dias_historia: number; iv_rank: number | null; iv_percentil: number | null }>(
+    `/volatilidad?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return { iv: r.iv, vencimiento: r.vencimiento, contratos: r.contratos, spread: r.spread, diasHistoria: r.dias_historia, ivRank: r.iv_rank, ivPercentil: r.iv_percentil };
+};
+
+interface DividendoApi { ex_dividendo: string; pago: string | null; monto: number | null }
+const dividendo = (d: DividendoApi | null) => (d ? { exDividendo: d.ex_dividendo, pago: d.pago, monto: d.monto } : null);
+
+/** Calendario real: ex-dividendo (Alpaca), vencimientos mensuales, FOMC y resultados (si el servidor tiene la fuente). */
+export const getCalendario = async (ticker: string, signal?: AbortSignal): Promise<CalendarioEmpresa> => {
+  const r = await fetchConReintento<{ dividendos: { proximo: DividendoApi | null; ultimo: DividendoApi | null }; opex: string[]; fomc: string[]; resultados: { fecha: string; horario: string | null } | null }>(
+    `/calendario?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return { dividendoProximo: dividendo(r.dividendos?.proximo ?? null), dividendoUltimo: dividendo(r.dividendos?.ultimo ?? null), opex: r.opex ?? [], fomc: r.fomc ?? [], resultados: r.resultados ?? null };
+};
+
+/** Actividad de opciones: volumen contra open interest (Alpaca). */
+export const getActividad = async (ticker: string, signal?: AbortSignal): Promise<ActividadOpciones> => {
+  const r = await fetchConReintento<{
+    volumen_calls: number; volumen_puts: number; open_interest_calls: number; open_interest_puts: number; put_call_volumen: number | null; total_inusuales: number;
+    inusuales: { occ: string; tipo: 'CALL' | 'PUT'; strike: number; fecha_vencimiento: string; volumen: number; open_interest: number; ratio: number | null; prima_total: number | null }[];
+  }>(`/opciones/actividad-inusual?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return {
+    volumenCalls: r.volumen_calls, volumenPuts: r.volumen_puts, openInterestCalls: r.open_interest_calls, openInterestPuts: r.open_interest_puts,
+    putCall: r.put_call_volumen, totalInusuales: r.total_inusuales,
+    inusuales: (r.inusuales ?? []).map((c) => ({ occ: c.occ, tipo: c.tipo, strike: c.strike, vence: c.fecha_vencimiento, volumen: c.volumen, openInterest: c.open_interest, ratio: c.ratio, primaTotal: c.prima_total })),
+  };
+};
+
+/** Fundamentales de los reportes 10-K a la SEC. */
+export const getFinanciero = async (ticker: string, signal?: AbortSignal): Promise<Financiero> => {
+  const r = await fetchConReintento<{ cap_mercado: number | null; pe: number | null; deuda_ebitda: number | null; altman_z: number | null; altman_zona: Financiero['altmanZona']; piotroski: number; piotroski_evaluados: number; crec_ingresos: number | null; margen_operativo: number | null; fecha_reporte: string }>(
+    `/financiero?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return {
+    capMercado: r.cap_mercado, pe: r.pe, deudaEbitda: r.deuda_ebitda, altmanZ: r.altman_z, altmanZona: r.altman_zona,
+    piotroski: r.piotroski, piotroskiEvaluados: r.piotroski_evaluados, crecIngresos: r.crec_ingresos, margenOperativo: r.margen_operativo, fechaReporte: r.fecha_reporte,
+  };
+};
+
+/** Empresas dadas de alta en la base (nombre y sector). */
+export const getEmpresas = async (signal?: AbortSignal): Promise<(PerfilEmpresa & { activo: boolean })[]> => {
+  const r = await fetchConReintento<{ ticker: string; nombre: string; sector?: string; activo?: boolean }[]>('/underlyings', { signal });
+  return (Array.isArray(r) ? r : []).map((u) => ({ ticker: u.ticker, nombre: u.nombre, sector: u.sector ?? '', activo: u.activo !== false }));
 };
 
 interface NoticiaApi { titular: string; fecha: string; fuente: string | null; url: string | null; eventos: string[]; peso: number; tono: number }
@@ -160,8 +248,22 @@ export const RUTA: Record<StrategyId, string> = {
   gamma_scalping: '/estrategias/gamma-scalping',
 };
 
-/** Gamma Scalping no tiene /:id/ejecutar (se maneja con /:id/ajustar), las otras tres sí. */
-export const puedeEjecutar = (e: StrategyId) => e !== 'gamma_scalping';
+/** Las cuatro estrategias tienen POST /:id/ejecutar (Gamma Scalping manda el straddle; las acciones van después). */
+export const puedeEjecutar = (_e: StrategyId) => true;
+
+// ---- Gamma Scalping: rutas propias después de ejecutar ----
+const rutaGamma = (id: string, paso: string) => `${RUTA.gamma_scalping}/${encodeURIComponent(id)}/${paso}`;
+
+/** GET /:id/orden: pregunta al broker si el straddle ya se llenó (ENVIADA → ABIERTA y manda la cobertura inicial). */
+export const ordenGamma = (id: string) => fetchConReintento<Record<string, any>>(rutaGamma(id, 'orden'), {}, 0);
+
+/** POST /:id/ajustar: si la delta salió de la banda, manda al broker la compra o venta de acciones (pide token). */
+export const ajustarGamma = (id: string) =>
+  fetchConReintento<Record<string, any>>(rutaGamma(id, 'ajustar'), { method: 'POST', body: '{}' }, 0);
+
+/** POST /:id/cerrar: vende el straddle y deja en cero las acciones de cobertura en el broker (pide token). */
+export const cerrarGamma = (id: string) =>
+  fetchConReintento<Record<string, any>>(rutaGamma(id, 'cerrar'), { method: 'POST', body: '{}' }, 0);
 
 const idDe = (doc: Record<string, unknown>): string | null => {
   const id = doc._id ?? doc.id ?? (doc.posicion as Record<string, unknown> | undefined)?._id ?? (doc.posicion as Record<string, unknown> | undefined)?.id;

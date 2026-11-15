@@ -1,8 +1,11 @@
 // FIC: Barra superior: navegación (Screener, Posiciones, Órdenes), búsqueda de ticker y estado de mercado/broker.
 // FIC: Top bar with hash navigation, ticker search (any US ticker) and market/broker status.
 import { useState } from 'react';
-import { PERFILES, hoyMercado } from '../lib/mockData';
-import { USAR_API } from '../services/screenerApi';
+import { fechaLarga, habilesHasta, hoyUtc } from '../lib/dates';
+import { useEmpresas } from '../hooks/useMercado';
+import { SesionBox } from './ApiRecomendaciones';
+
+const hoyMercado = (): string => fechaLarga(habilesHasta(hoyUtc(), 1)[0]);
 
 export type Vista = 'screener' | 'posiciones' | 'ordenes' | 'clase';
 
@@ -23,6 +26,7 @@ export default function TopBar({ vista, onTicker }: Props) {
   const [q, setQ] = useState('');
   const [aviso, setAviso] = useState<string | null>(null);
   const abierto = mercadoAbierto();
+  const { empresas } = useEmpresas();
   return (
     <header className="topbar">
       <div className="brand">balines<small>/opciones</small></div>
@@ -40,13 +44,13 @@ export default function TopBar({ vista, onTicker }: Props) {
         setQ('');
       }}>
         <input list="tickers" value={q} onChange={(e) => { setQ(e.target.value); setAviso(null); }} placeholder="Ticker…" aria-label="Buscar ticker"
-          aria-invalid={aviso ? true : undefined} title={aviso ?? 'Cualquier acción de EE. UU.; la lista solo son sugerencias'} />
-        <datalist id="tickers">{PERFILES.map((p) => <option key={p.ticker} value={p.ticker}>{p.nombre}</option>)}</datalist>
+          aria-invalid={aviso ? true : undefined} title={aviso ?? 'Cualquier acción de EE. UU.; la lista son las empresas dadas de alta'} />
+        <datalist id="tickers">{empresas.map((p) => <option key={p.ticker} value={p.ticker}>{p.nombre}</option>)}</datalist>
       </form>
       <div className="tags">
         <span className={`tag ${abierto ? 'ok' : ''}`}><span className="dot" style={{ background: abierto ? 'var(--up)' : 'var(--dim)' }} />{abierto ? 'Mercado abierto' : <>Cerrado<span className="hide-sm">&nbsp;· {hoyMercado()}</span></>}</span>
         <span className="tag info hide-sm">Alpaca paper</span>
-        <span className={`tag ${USAR_API ? 'ok' : 'warn'} hide-sm`} title={USAR_API ? 'Datos del backend; lo que aún no tiene endpoint es demo' : 'Datos de demostración sembrados por ticker'}>{USAR_API ? 'API' : 'Solo demo'}</span>
+        <SesionBox />
       </div>
     </header>
   );

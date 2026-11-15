@@ -30,6 +30,7 @@ import noticiasRoutes from './noticias.routes.js';
 import mercadoRoutes from './mercado.routes.js';
 import indicadoresRoutes from './indicadores.routes.js';
 import authRoutes from './auth.routes.js';
+import { calendarioRouter, opcionesRouter, financieroRouter, volatilidadRouter } from './datosEmpresa.routes.js';
 import { contexto } from '../../../middlewares/contexto.middleware.js';
 import { protegerEscrituras } from '../../../middlewares/auth.middleware.js';
 
@@ -81,6 +82,12 @@ const routerAPI = (app) => {
   router.use('/noticias', noticiasRoutes);
   router.use('/indicadores', indicadoresRoutes);
   router.use('/mercado', mercadoRoutes);
+
+  // Datos de empresa del screener (calendario, actividad de opciones, financiero SEC, volatilidad e IV Rank)
+  router.use('/calendario', calendarioRouter);
+  router.use('/opciones', opcionesRouter);
+  router.use('/financiero', financieroRouter);
+  router.use('/volatilidad', volatilidadRouter);
 
   return router;
 };

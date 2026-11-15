@@ -1,39 +1,45 @@
-// FIC: Los 12 cores, su lectura por empresa y su sub-puntaje (0–100) por estrategia.
+// FIC: Los 13 cores, su lectura por empresa y su sub-puntaje (0–100) por estrategia, todos con datos reales.
 // Compatibilidad = Σ(subᵢ × pesoᵢ) / Σ pesos de los cores activos → explicable línea por línea (sin caja negra).
-// FIC: The 12 cores, per-company reading and per-strategy sub-score; compatibility is a transparent weighted mean.
+// Si un core no tiene datos (por ejemplo, la SEC no respondió), NO se rellena con un valor: queda "sin datos" y no
+// cuenta en la suma.
+// FIC: The 12 cores with real data; a core without data is excluded from the weighted mean.
 import type { Analisis, CoreConfig, CoreDef, CoreLectura, CorePuntaje, Evaluacion, Plan, ResultadoBacktest, ResultadoMC, StrategyId } from '../types/screener';
-import { fechaCorta } from './dates';
-import { senalInstitucional } from './mockData';
+import { diasEntre, fechaCorta } from './dates';
 import { limitar } from './quant';
-import { backtest, construirPlan, monteCarlo, varianteRatio } from './strategies';
+import { backtest, construirPlan, monteCarlo, nivelVol, varianteRatio } from './strategies';
 
 export const CORES: CoreDef[] = [
-  { id: 'sr', nombre: 'Soportes y resistencias', grupo: 'GRAFICA', descripcion: 'Pivotes agrupados por ATR; toques = fuerza', pesoBase: 10, fuente: 'pendiente · /indicadores/niveles', estadoApi: 'PENDIENTE', color: '#8b95a7' },
-  { id: 'tendencia', nombre: 'Tendencia y cruces', grupo: 'GRAFICA', descripcion: 'SMA20 vs SMA50, señales de cruce', pesoBase: 10, fuente: 'recomendadores (SMA)', estadoApi: 'PARCIAL', color: '#e3a03b' },
-  { id: 'indicadores', nombre: 'Indicadores', grupo: 'GRAFICA', descripcion: 'RSI 14 · MACD 12/26/9 · ADX 14 · Bollinger 20/2', pesoBase: 8, fuente: 'GET /indicadores', estadoApi: 'API' },
-  { id: 'institucional', nombre: 'Institucional', grupo: 'GRAFICA', descripcion: '13F y flujo de opciones (sweeps) en M USD', pesoBase: 8, fuente: 'pendiente · /institucional', estadoApi: 'PENDIENTE', color: '#3fb6c9' },
-  { id: 'noticias', nombre: 'Noticias', grupo: 'GRAFICA', descripcion: 'Tipo de evento, tono e impacto', pesoBase: 8, fuente: 'GET /noticias', estadoApi: 'API', color: '#d9b44a' },
-  { id: 'calendario', nombre: 'Calendario de eventos', grupo: 'GRAFICA', descripcion: 'Resultados, FOMC, OpEx, ex-dividendo', pesoBase: 6, fuente: 'pendiente · /calendario', estadoApi: 'PENDIENTE', color: '#9aa4b5' },
-  { id: 'volatilidad', nombre: 'Volatilidad', grupo: 'EMPRESA', descripcion: 'IV vs HV20 e IV Rank', pesoBase: 12, fuente: 'POST /quant/iv', estadoApi: 'API' },
-  { id: 'financiero', nombre: 'Financiero', grupo: 'EMPRESA', descripcion: 'Altman Z, Piotroski, P/E, deuda', pesoBase: 8, fuente: 'pendiente · /financiero', estadoApi: 'PENDIENTE' },
-  { id: 'liquidez', nombre: 'Liquidez', grupo: 'EMPRESA', descripcion: 'Volumen en USD, spread y open interest', pesoBase: 8, fuente: 'recomendadores', estadoApi: 'PARCIAL' },
-  { id: 'bs', nombre: 'Black-Scholes + griegas', grupo: 'OPCION', descripcion: 'Precio teórico y eficiencia de la estructura', pesoBase: 10, fuente: 'POST /quant/valuar', estadoApi: 'API' },
-  { id: 'montecarlo', nombre: 'Monte Carlo', grupo: 'OPCION', descripcion: '4,000 trayectorias con σ = IV', pesoBase: 8, fuente: 'gamma-scalping (falta en las otras 3)', estadoApi: 'PARCIAL' },
-  { id: 'backtest', nombre: 'Backtesting', grupo: 'OPCION', descripcion: 'La misma estructura en ventanas históricas', pesoBase: 4, fuente: 'gamma-scalping (falta en las otras 3)', estadoApi: 'PARCIAL' },
+  { id: 'sr', nombre: 'Soportes y resistencias', grupo: 'GRAFICA', descripcion: 'Niveles donde el precio rebotó varias veces (más toques = más fuerte)', pesoBase: 6, razonPeso: 'Marca dónde conviene poner los strikes, pero los niveles se rompen seguido.', fuente: 'Precios de Alpaca', color: '#8b95a7' },
+  { id: 'tendencia', nombre: 'Tendencia y cruces', grupo: 'GRAFICA', descripcion: 'Media de 20 días contra la de 50 y sus cruces', pesoBase: 8, razonPeso: 'La dirección del precio dice si la estrategia tiene el viento a favor.', fuente: 'Precios de Alpaca', color: '#e3a03b' },
+  { id: 'indicadores', nombre: 'Indicadores', grupo: 'GRAFICA', descripcion: 'RSI 14 · MACD 12/26/9 · ADX 14 · Bollinger 20/2', pesoBase: 6, razonPeso: 'Confirman el momento de entrada (sobrecompra, fuerza de la tendencia); son de corto plazo.', fuente: 'Precios de Alpaca' },
+  { id: 'actividad', nombre: 'Actividad de opciones', grupo: 'GRAFICA', descripcion: 'Contratos con volumen mayor a su open interest (dinero nuevo entrando)', pesoBase: 4, razonPeso: 'Muestra dónde entra dinero nuevo en opciones, pero es una señal de un solo día.', fuente: 'Opciones de Alpaca', color: '#3fb6c9' },
+  { id: 'noticias', nombre: 'Noticias', grupo: 'GRAFICA', descripcion: 'Tipo de evento, tono e impacto', pesoBase: 4, razonPeso: 'Las noticias fuertes mueven el precio, pero su efecto se diluye en pocos días.', fuente: 'Noticias de Alpaca (Benzinga)', color: '#d9b44a' },
+  { id: 'calendario', nombre: 'Calendario de eventos', grupo: 'GRAFICA', descripcion: 'Resultados, FOMC, ex-dividendo y vencimientos antes de que venza la operación', pesoBase: 2, razonPeso: 'Avisa de resultados o juntas de la Fed antes del vencimiento; pocas veces cambia la decisión.', fuente: 'Alpaca, Reserva Federal', color: '#9aa4b5' },
+  { id: 'historia', nombre: 'Historia 2 años', grupo: 'EMPRESA', descripcion: 'Cuánto subió en 2 años, su peor caída y qué tanto estuvo arriba de su promedio de 200 días', pesoBase: 10, razonPeso: 'Dos años de comportamiento real: si sube sin desplomes, quedarse con la acción es menos riesgoso.', fuente: 'Precios de Alpaca (2 años)' },
+  { id: 'volatilidad', nombre: 'Volatilidad', grupo: 'EMPRESA', descripcion: 'IV real contra la volatilidad histórica (IV Rank cuando hay historia)', pesoBase: 12, razonPeso: 'Es lo que más mueve el precio de una opción: decide si conviene comprarla o venderla.', fuente: 'Opciones de Alpaca' },
+  { id: 'financiero', nombre: 'Financiero', grupo: 'EMPRESA', descripcion: 'Altman Z, Piotroski, P/E y deuda/EBITDA', pesoBase: 8, razonPeso: 'Una empresa con malas finanzas puede caer fuerte aunque el contrato se vea bien.', fuente: 'Reportes anuales a la SEC' },
+  { id: 'liquidez', nombre: 'Liquidez', grupo: 'EMPRESA', descripcion: 'Volumen en dólares, spread y open interest de las opciones', pesoBase: 10, razonPeso: 'Sin volumen ni spread angosto la orden se llena caro o no se llena.', fuente: 'Alpaca' },
+  { id: 'bs', nombre: 'Precio y griegas', grupo: 'OPCION', descripcion: 'Qué tan eficiente es la estructura con los precios reales', pesoBase: 12, razonPeso: 'Dice si el contrato conviene con sus precios reales: es el centro de la decisión.', fuente: 'Cadena de opciones de Alpaca' },
+  { id: 'montecarlo', nombre: 'Monte Carlo', grupo: 'OPCION', descripcion: '4,000 caminos del precio con la IV real', pesoBase: 12, razonPeso: 'Es la probabilidad de ganar con la volatilidad real del mercado.', fuente: 'Cálculo con datos de Alpaca' },
+  { id: 'backtest', nombre: 'Backtesting', grupo: 'OPCION', descripcion: 'La misma estructura en los movimientos reales del pasado', pesoBase: 6, razonPeso: 'Prueba la estructura con lo que pasó de verdad, aunque el pasado no se repite igual.', fuente: 'Precios de Alpaca' },
 ];
 
 export const GRUPOS: Record<CoreDef['grupo'], string> = {
-  GRAFICA: 'Se dibujan en la gráfica',
+  GRAFICA: 'Se dibujan en la gráfica · momento de entrada',
   EMPRESA: 'Filtros de la empresa',
   OPCION: 'Valuación de la opción',
 };
+
+// Importancia de cada core (pesoBase): suman 100, así que cada número es el % de la calificación.
+// Empresa 40 (volatilidad, liquidez, historia, finanzas) · Valuación de la opción 30 · Gráfica / momento de entrada 30.
 
 export const configInicial = (): Record<string, CoreConfig> =>
   Object.fromEntries(CORES.map((c) => [c.id, { activo: true, peso: c.pesoBase }]));
 
 const f2 = (x: number) => x.toFixed(2);
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
-const usdM = (x: number) => `${x >= 0 ? '+' : '−'}$${Math.abs(x) >= 100 ? Math.round(Math.abs(x)).toLocaleString('en-US') : Math.abs(x).toFixed(1)}M`;
+const miles = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)} M` : x >= 1e3 ? `${(x / 1e3).toFixed(0)} mil` : String(Math.round(x)));
+const usdCorto = (x: number) => (x >= 1e12 ? `${(x / 1e12).toFixed(2)} billones` : x >= 1e9 ? `${(x / 1e9).toFixed(0)} mil millones` : `${(x / 1e6).toFixed(0)} millones`);
 
 /** Valor corto de cada core para la empresa (lo que se ve en el panel de cores). */
 export const lecturas = (a: Analisis): CoreLectura[] => {
@@ -42,19 +48,21 @@ export const lecturas = (a: Analisis): CoreLectura[] => {
   const r = a.resistencias[0];
   const ultCruce = a.cruces[a.cruces.length - 1];
   const prox = a.calendario[0];
+  const f = a.financiero;
   return [
     { id: 'sr', lectura: `S ${s ? f2(s.precio) : '—'} · R ${r ? f2(r.precio) : '—'}` },
     { id: 'tendencia', lectura: `${a.tendencia > 0.2 ? 'Alcista' : a.tendencia < -0.2 ? 'Bajista' : 'Lateral'}${ultCruce ? ` · cruce ${ultCruce.tipo === 'COMPRA' ? '↑' : '↓'} ${fechaCorta(a.velas[ultCruce.idx].fecha)}` : ''}` },
     { id: 'indicadores', lectura: `RSI ${a.rsi.toFixed(0)} · ADX ${a.adx.toFixed(0)}` },
-    { id: 'institucional', lectura: `${usdM(a.flujoNetoM)} en 90 d` },
+    { id: 'actividad', lectura: a.actividad ? `${a.actividad.totalInusuales} inusuales · P/C ${a.actividad.putCall != null ? f2(a.actividad.putCall) : '—'}` : 'sin datos' },
     { id: 'noticias', lectura: `${a.nivelNoticias.replace('_', ' ').toLowerCase()} · ${a.tonoNoticias > 0.2 ? 'positivo' : a.tonoNoticias < -0.2 ? 'negativo' : 'neutro'}` },
-    { id: 'calendario', lectura: prox ? `${prox.tipo === 'RESULTADOS' ? 'Resultados' : prox.tipo === 'OPEX' ? 'OpEx' : prox.tipo === 'FOMC' ? 'FOMC' : 'Ex-div'} ${fechaCorta(prox.fecha)}` : '—' },
-    { id: 'volatilidad', lectura: `IV ${pct(a.iv, 0)} · Rank ${a.ivRank}` },
-    { id: 'financiero', lectura: `Z ${a.perfil.fundamentales.altmanZ.toFixed(1)} · F ${a.perfil.fundamentales.piotroski}/9` },
-    { id: 'liquidez', lectura: `$${a.volUsdM >= 1000 ? `${(a.volUsdM / 1000).toFixed(1)}B` : `${a.volUsdM.toFixed(0)}M`}/día` },
+    { id: 'calendario', lectura: prox ? `${prox.tipo === 'RESULTADOS' ? 'Resultados' : prox.tipo === 'OPEX' ? 'Vencimiento' : prox.tipo === 'FOMC' ? 'FOMC' : 'Ex-div'} ${fechaCorta(prox.fecha)}` : 'sin datos' },
+    { id: 'historia', lectura: a.historia ? `${a.historia.rendimiento >= 0 ? '+' : ''}${pct(a.historia.rendimiento, 0)} · caída ${pct(a.historia.caidaMax, 0)}` : 'menos de 2 años' },
+    { id: 'volatilidad', lectura: a.ivFuente === 'ALPACA' ? `IV ${pct(a.iv, 0)} · ${a.ivRank != null ? `Rank ${a.ivRank.toFixed(0)}` : `IV/HV ${f2(a.primaVol)}`}` : `Sin IV · HV20 ${pct(a.hv20, 0)}` },
+    { id: 'financiero', lectura: f ? `Z ${f.altmanZ != null ? f.altmanZ.toFixed(1) : '—'} · F ${f.piotroski}/${f.piotroskiEvaluados}` : 'sin datos' },
+    { id: 'liquidez', lectura: `$${a.volUsdM >= 1000 ? `${(a.volUsdM / 1000).toFixed(1)}B` : `${a.volUsdM.toFixed(0)}M`}/día${a.openInterest != null ? ` · OI ${miles(a.openInterest)}` : ''}` },
     { id: 'bs', lectura: 'por estrategia' },
     { id: 'montecarlo', lectura: 'por estrategia' },
-    { id: 'backtest', lectura: `${n} velas` },
+    { id: 'backtest', lectura: `${n} días` },
   ];
 };
 
@@ -64,16 +72,15 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   const p = a.posRango;
   const t = a.tendencia;
   const m = a.momentum;
-  const inst = senalInstitucional(a);
   const tono = a.tonoNoticias;
   const ruido = a.nivelNoticias === 'ALTO' ? 1 : a.nivelNoticias === 'MEDIO' ? 0.6 : a.nivelNoticias === 'BAJO' ? 0.25 : 0;
-  const resultadosAntes = a.diasAResultados <= plan.dteFin;
   const ratio = id === 'ratio_backspread' ? varianteRatio(a) : '';
+  const vendeVol = id === 'wheel' || ratio === 'RATIO';
   const S = a.soportes[0]?.precio;
   const R = a.resistencias[0]?.precio;
   const out: CorePuntaje[] = [];
 
-  // 1. Soportes y resistencias
+  // Soportes y resistencias
   const sr = {
     pmcc: { v: limitar(((R ? (R - a.spot) / a.spot : 0.08) / 0.08) * 100), r: R ? `Espacio de ${pct((R - a.spot) / a.spot)} hasta la resistencia ${f2(R)}; la call corta conviene cerca o arriba de ella.` : 'Sin resistencia cercana: espacio libre al alza.' },
     wheel: { v: limitar((1 - p) * 100), r: S ? `Precio al ${pct(p, 0)} del rango; más cerca del soporte ${f2(S)} = put con respaldo.` : 'Sin soporte claro debajo.' },
@@ -84,7 +91,7 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }[id];
   out.push({ id: 'sr', sub: sr.v, razon: sr.r, formula: 'posición = (precio − S) / (R − S)' });
 
-  // 2. Tendencia y cruces
+  // Tendencia y cruces
   const ten = {
     pmcc: { v: 50 + 50 * t, r: 'PMCC gana si la acción sube despacio: premia tendencia alcista.' },
     wheel: { v: limitar(65 + 45 * t), r: 'Wheel tolera lateral o alcista; castiga tendencia bajista (asignación con pérdida).' },
@@ -93,7 +100,7 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }[id];
   out.push({ id: 'tendencia', sub: limitar(ten.v), razon: `${ten.r} Tendencia = ${f2(t)} (−1 a +1).`, formula: 't = 0.75·tanh(12·(SMA20/SMA50 − 1)) ± 0.25' });
 
-  // 3. Indicadores
+  // Indicadores
   const ind = {
     pmcc: 50 + 50 * m,
     wheel: limitar(100 - a.rsi) * 0.6 + 40 * (1 - Math.abs(m)),
@@ -102,40 +109,99 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }[id];
   out.push({ id: 'indicadores', sub: limitar(ind), razon: `RSI ${a.rsi.toFixed(1)}, histograma MACD ${a.macdHist >= 0 ? 'positivo' : 'negativo'}, ADX ${a.adx.toFixed(1)}, %B ${f2(a.bbPctB)}. Momentum = ${f2(m)}.`, formula: 'm = ½·(RSI−50)/25 + ½·tanh(MACD_hist / 0.4% precio)' });
 
-  // 4. Institucional
-  const ins = { pmcc: 50 + 50 * inst, wheel: 55 + 40 * inst, ratio_backspread: ratio === 'RATIO' ? 70 - 30 * Math.abs(inst) : 50 + 50 * inst, gamma_scalping: 40 + 60 * Math.abs(inst) }[id];
-  out.push({ id: 'institucional', sub: limitar(ins), razon: `Flujo neto 90 días ${usdM(a.flujoNetoM)} (13F + sweeps). Señal = ${f2(inst)}.`, formula: 'i = ½·tanh(neto13F/800) + ½·tanh(netoSweeps/15)' });
+  // Actividad de opciones: dinero nuevo en calls (alcista) o en puts (bajista/cobertura)
+  if (a.actividad) {
+    const ac = a.actividad;
+    const volIn = (tipo: 'CALL' | 'PUT') => ac.inusuales.filter((c) => c.tipo === tipo).reduce((s, c) => s + c.volumen, 0);
+    const vc = volIn('CALL');
+    const vp = volIn('PUT');
+    const sesgo = vc + vp > 0 ? (vc - vp) / (vc + vp) : 0; // −1 puts … +1 calls
+    const intensidad = Math.min(1, ac.totalInusuales / 10);
+    const v = {
+      pmcc: 50 + 40 * sesgo * intensidad,
+      wheel: 60 + 30 * sesgo * intensidad - 15 * intensidad * (sesgo < 0 ? 1 : 0),
+      ratio_backspread: ratio === 'RATIO' ? 70 - 40 * intensidad : 50 + 40 * sesgo * intensidad,
+      gamma_scalping: 40 + 55 * intensidad,
+    }[id];
+    out.push({ id: 'actividad', sub: limitar(v), razon: `${ac.totalInusuales} contratos con volumen mayor a su open interest (${miles(vc)} en calls, ${miles(vp)} en puts). Put/Call del día ${ac.putCall != null ? f2(ac.putCall) : '—'}.`, formula: 'inusual = volumen ≥ 100 y volumen / open interest ≥ 1' });
+  } else {
+    out.push({ id: 'actividad', sub: 0, razon: 'No llegaron los datos de actividad de opciones: este core no cuenta.', sinDatos: true });
+  }
 
-  // 5. Noticias
-  const vendeVol = id === 'wheel' || ratio === 'RATIO';
+  // Noticias
   const not = vendeVol ? 80 - 55 * ruido + 15 * tono : id === 'pmcc' ? 55 + 35 * tono - 10 * ruido : 45 + 45 * ruido;
   out.push({ id: 'noticias', sub: limitar(not), razon: `Actividad ${a.nivelNoticias.toLowerCase().replace('_', ' ')}, tono ${f2(tono)}. ${vendeVol ? 'Vender volatilidad con noticias fuertes es riesgoso.' : id === 'pmcc' ? 'Tono positivo ayuda a la LEAPS.' : 'Las noticias traen el movimiento que esta estrategia compra.'}` });
 
-  // 6. Calendario
-  const cal = vendeVol ? (resultadosAntes ? 20 : 85) : id === 'pmcc' ? (resultadosAntes ? 50 : 78) : resultadosAntes ? 88 : 45;
-  out.push({ id: 'calendario', sub: cal, razon: resultadosAntes ? `Hay resultados en ${a.diasAResultados} días, antes del vencimiento (${plan.dteFin} d).` : `Los resultados (${a.diasAResultados} d) caen después del vencimiento (${plan.dteFin} d).` });
+  // Calendario: eventos reales antes del vencimiento de la operación
+  if (a.calendario.length) {
+    const antes = a.calendario.filter((e) => e.fecha <= plan.fechaFin && e.tipo !== 'OPEX');
+    const resultados = antes.some((e) => e.tipo === 'RESULTADOS');
+    const exDiv = antes.some((e) => e.tipo === 'EX_DIVIDENDO');
+    const fomc = antes.some((e) => e.tipo === 'FOMC');
+    const choque = (resultados ? 0.6 : 0) + (fomc ? 0.25 : 0) + (exDiv && (id === 'pmcc' || ratio === 'RATIO') ? 0.15 : 0);
+    const v = vendeVol ? 85 - 70 * choque : id === 'pmcc' ? 78 - 40 * choque : 45 + 50 * choque;
+    const lista = antes.map((e) => `${e.tipo === 'RESULTADOS' ? 'resultados' : e.tipo === 'FOMC' ? 'FOMC' : 'ex-dividendo'} ${fechaCorta(e.fecha)}`).join(', ');
+    const sinRes = a.diasAResultados == null ? ' La fecha de resultados no está disponible.' : '';
+    out.push({ id: 'calendario', sub: limitar(v), razon: `${lista ? `Antes del vencimiento (${fechaCorta(plan.fechaFin)}): ${lista}.` : `Sin eventos fuertes antes del vencimiento (${fechaCorta(plan.fechaFin)}).`}${sinRes}`, formula: 'resultados 60% · FOMC 25% · ex-dividendo 15% (solo calls vendidas)' });
+  } else {
+    out.push({ id: 'calendario', sub: 0, razon: 'No llegó el calendario: este core no cuenta.', sinDatos: true });
+  }
 
-  // 7. Volatilidad
-  const hvIv = a.hv20 / a.iv;
+  // Historia de 2 años: las alcistas (PMCC, Wheel, Backspread) quieren que haya subido sin caídas fuertes; el Ratio
+  // (vende volatilidad) quiere estabilidad; Gamma quiere que la acción se mueva más de lo que cuesta la opción.
+  const h = a.historia;
+  if (h) {
+    const subida = limitar((h.rendimiento / 0.6) * 100);
+    const aguante = limitar((1 + h.caidaMax / 0.5) * 100);
+    const constancia = h.diasSobreSma200 * 100;
+    const estable = limitar(100 - ((h.hv2a - 0.15) / 0.45) * 100);
+    const movida = limitar((h.hv2a / Math.max(a.iv, 0.01)) * 60);
+    const v = {
+      pmcc: 0.4 * subida + 0.3 * aguante + 0.3 * constancia,
+      wheel: 0.3 * subida + 0.4 * aguante + 0.3 * constancia,
+      ratio_backspread: ratio === 'RATIO' ? 0.5 * estable + 0.3 * aguante + 0.2 * (100 - Math.abs(constancia - 50) * 2) : 0.4 * subida + 0.2 * aguante + 0.4 * constancia,
+      gamma_scalping: 0.6 * movida + 0.4 * (100 - constancia * 0.5),
+    }[id];
+    const txt = `En 2 años ${h.rendimiento >= 0 ? 'subió' : 'bajó'} ${pct(Math.abs(h.rendimiento))}, su peor caída fue de ${pct(h.caidaMax)} y estuvo arriba de su promedio de 200 días el ${pct(h.diasSobreSma200, 0)} del tiempo (volatilidad de 2 años ${pct(h.hv2a)}).`;
+    const porQue = { pmcc: 'La LEAPS dura más de un año: conviene una acción que suba sin desplomes.', wheel: 'Si asignan, te quedas con la acción: conviene una que se recupere.', ratio_backspread: ratio === 'RATIO' ? 'El ratio vende volatilidad: conviene una acción estable.' : 'El backspread compra subida: conviene una acción con tendencia.', gamma_scalping: 'Gamma gana si la acción se mueve más de lo que cuesta la opción (volatilidad de 2 años contra la IV).' }[id];
+    out.push({ id: 'historia', sub: limitar(v), razon: `${porQue} ${txt}`, formula: 'subida = rendimiento 2 años / 60% · aguante = 1 + caída máx / 50% · constancia = días arriba del promedio de 200' });
+  } else {
+    out.push({ id: 'historia', sub: 0, razon: `Solo hay ${a.velas.length} días de precios (se necesitan 400 para 2 años): este core no cuenta.`, sinDatos: true });
+  }
+
+  // Volatilidad: IV Rank real si ya hay 20+ días de historia; si no, IV / HV20 (prima de volatilidad)
+  const nv = nivelVol(a);
+  const conRank = a.ivRank != null;
+  const txtIv = a.ivFuente !== 'ALPACA'
+    ? 'Sin IV real de Alpaca: se usa la HV20 como IV (IV/HV = 1).'
+    : conRank
+      ? `IV Rank ${a.ivRank!.toFixed(0)} con ${a.ivDiasHistoria} días de historia → opciones ${nv >= 66 ? 'caras' : nv <= 33 ? 'baratas' : 'a precio normal'}.`
+      : `IV / HV20 = ${f2(a.primaVol)} → opciones ${nv >= 66 ? 'caras' : nv <= 33 ? 'baratas' : 'a precio normal'}.`;
   const vol = {
-    pmcc: { v: 100 - 0.7 * a.ivRank, r: `Comprar la LEAPS con IV Rank ${a.ivRank} (más bajo = más barata).` },
-    wheel: { v: a.ivRank * 0.8 + 20, r: `Vender la put con IV Rank ${a.ivRank} (más alto = más prima).` },
-    ratio_backspread: ratio === 'RATIO' ? { v: a.ivRank, r: `IV Rank ${a.ivRank} ≥ 50 → variante RATIO (vende volatilidad).` } : { v: 100 - a.ivRank, r: `IV Rank ${a.ivRank} < 50 → variante BACKSPREAD (compra volatilidad).` },
-    gamma_scalping: { v: limitar(50 + 120 * (hvIv - 1)) * 0.6 + (100 - a.ivRank) * 0.4, r: `HV20 / IV = ${f2(hvIv)}: gana si la volatilidad realizada supera a la pagada.` },
+    pmcc: { v: 100 - 0.7 * nv, r: `Comprar la LEAPS conviene con opciones baratas. ${txtIv}` },
+    wheel: { v: nv * 0.8 + 20, r: `Vender la put conviene con opciones caras (más prima). ${txtIv}` },
+    ratio_backspread: ratio === 'RATIO'
+      ? { v: nv, r: `Opciones caras → variante RATIO (vende volatilidad). ${txtIv}` }
+      : { v: 100 - nv, r: `Opciones no caras → variante BACKSPREAD (compra volatilidad). ${txtIv}` },
+    gamma_scalping: { v: limitar(50 + 120 * (1 / a.primaVol - 1)) * 0.6 + (100 - nv) * 0.4, r: `Gana si la acción se mueve más de lo que cuestan las opciones. ${txtIv}` },
   }[id];
-  out.push({ id: 'volatilidad', sub: limitar(vol.v), razon: `${vol.r} IV ${pct(a.iv)}, HV20 ${pct(a.hv20)}.`, formula: 'IV Rank = (IV − IV mín 52s) / (IV máx − IV mín)' });
+  out.push({ id: 'volatilidad', sub: limitar(vol.v), razon: `${vol.r} IV ${pct(a.iv)}${a.ivVencimiento ? ` (vence ${fechaCorta(a.ivVencimiento)})` : ''}, HV20 ${pct(a.hv20)}.`, formula: conRank ? 'IV Rank = (IV hoy − mínima) / (máxima − mínima) × 100' : 'nivel = (IV/HV20 − 0.90) / (1.20 − 0.90) × 100' });
 
-  // 8. Financiero
+  // Financiero (reportes anuales a la SEC)
   const q = a.calidadFinanciera;
-  const fin = id === 'wheel' || id === 'pmcc' ? q : 50 + (q - 50) * (id === 'gamma_scalping' ? 0.2 : 0.4);
-  const fu = a.perfil.fundamentales;
-  out.push({ id: 'financiero', sub: limitar(fin), razon: `Altman Z ${fu.altmanZ.toFixed(2)} (${fu.altmanZ < 1.81 ? 'zona de riesgo' : fu.altmanZ > 2.99 ? 'zona segura' : 'zona gris'}), Piotroski ${fu.piotroski}/9, P/E ${fu.pe}, deuda/EBITDA ${fu.deudaEbitda}. Calidad ${q.toFixed(0)}/100.`, formula: '0.35·Z + 0.30·F + 0.15·P/E + 0.20·deuda' });
+  const fu = a.financiero;
+  if (q != null && fu) {
+    const fin = id === 'wheel' || id === 'pmcc' ? q : 50 + (q - 50) * (id === 'gamma_scalping' ? 0.2 : 0.4);
+    out.push({ id: 'financiero', sub: limitar(fin), razon: `Altman Z ${fu.altmanZ != null ? `${fu.altmanZ.toFixed(2)} (${fu.altmanZona === 'RIESGO' ? 'zona de riesgo' : fu.altmanZona === 'SEGURA' ? 'zona segura' : 'zona gris'})` : 'no aplica'}, Piotroski ${fu.piotroski}/${fu.piotroskiEvaluados}, P/E ${fu.pe != null ? fu.pe.toFixed(1) : '—'}, deuda/EBITDA ${fu.deudaEbitda != null ? fu.deudaEbitda.toFixed(1) : '—'}${fu.capMercado != null ? `, valor de mercado ${usdCorto(fu.capMercado)} USD` : ''}. Calidad ${q.toFixed(0)}/100 (10-K al ${fechaCorta(fu.fechaReporte)}).`, formula: '0.35·Z + 0.30·F + 0.15·P/E + 0.20·deuda (solo lo que exista)' });
+  } else {
+    out.push({ id: 'financiero', sub: 0, razon: 'No llegaron los reportes de la SEC: este core no cuenta.', sinDatos: true });
+  }
 
-  // 9. Liquidez
+  // Liquidez
   const patas = plan.piernas.filter((x) => x.tipo !== 'ACCION').reduce((s, x) => s + x.cantidad, 0);
-  out.push({ id: 'liquidez', sub: limitar(a.calidadLiquidez - (patas - 1) * 3), razon: `Volumen ${a.volUsdM >= 1000 ? `${(a.volUsdM / 1000).toFixed(1)} B` : `${a.volUsdM.toFixed(0)} M`} USD/día, spread de opciones ${pct(a.perfil.spreadOpciones)}, OI ${(a.perfil.oi / 1e6).toFixed(1)} M. ${patas} contratos por estructura.` });
+  out.push({ id: 'liquidez', sub: limitar(a.calidadLiquidez - (patas - 1) * 3), razon: `Volumen ${a.volUsdM >= 1000 ? `${(a.volUsdM / 1000).toFixed(1)} B` : `${a.volUsdM.toFixed(0)} M`} USD/día${a.spreadOpciones != null ? `, spread de las opciones en el dinero ${pct(a.spreadOpciones)}` : ''}${a.openInterest != null ? `, open interest ${miles(a.openInterest)} contratos` : ''}. ${patas} contratos por estructura.` });
 
-  // 10. Black-Scholes + griegas: eficiencia de la estructura
+  // Precio y griegas: eficiencia de la estructura con los precios reales de la cadena
   let bs = 50;
   let bsR = '';
   if (id === 'pmcc') {
@@ -145,7 +211,7 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     bs = limitar((colchon / 0.4) * 100);
     bsR = `Colchón = (ancho ${f2(ancho)} − débito ${f2(debito)}) / débito = ${f2(colchon)}. LEAPS Δ ${f2(plan.piernas[0].delta)}.`;
   } else if (id === 'wheel') {
-    const rend = (plan.piernas[0].prima / plan.strikePrincipal) * (365 / plan.dteFin);
+    const rend = (plan.piernas[0].prima / plan.strikePrincipal) * (365 / Math.max(plan.dteFin, 1));
     bs = limitar((rend / 0.3) * 100);
     bsR = `Rendimiento anualizado sobre colateral = ${f2(plan.piernas[0].prima)} / ${f2(plan.strikePrincipal)} × 365/${plan.dteFin} = ${pct(rend)}.`;
   } else if (id === 'ratio_backspread') {
@@ -159,25 +225,37 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     bs = limitar((esperado / necesario) * 60);
     bsR = `Movimiento necesario ${pct(necesario)} vs esperado σ√T ${pct(esperado)}; Γ ${plan.griegas.gamma.toFixed(2)}, Θ ${plan.griegas.theta.toFixed(0)} USD/día.`;
   }
+  if (!plan.cotizado) bsR += ' Ojo: alguna pata no tiene precio real en la cadena.';
   out.push({ id: 'bs', sub: bs, razon: bsR });
 
-  // 11. Monte Carlo
-  out.push({ id: 'montecarlo', sub: limitar(mc.probabilidad * 100), razon: `${mc.ganadoras.toLocaleString('en-US')} de ${mc.trayectorias.toLocaleString('en-US')} trayectorias terminan con ganancia; P/L promedio ${mc.plPromedio >= 0 ? '+' : ''}${mc.plPromedio.toFixed(0)} USD.`, formula: 'sub = probabilidad × 100' });
+  // Monte Carlo
+  out.push({ id: 'montecarlo', sub: limitar(mc.probabilidad * 100), razon: `${mc.ganadoras.toLocaleString('en-US')} de ${mc.trayectorias.toLocaleString('en-US')} caminos terminan con ganancia; resultado promedio ${mc.plPromedio >= 0 ? '+' : ''}${mc.plPromedio.toFixed(0)} USD.`, formula: 'calificación = probabilidad × 100' });
 
-  // 12. Backtesting
+  // Backtesting
   out.push({ id: 'backtest', sub: limitar(bt.acierto * 100), razon: `${bt.ganadoras} de ${bt.operaciones} ventanas de ${bt.diasHabiles} días hábiles habrían ganado (${pct(bt.acierto, 0)}).` });
 
   return out.map((x) => ({ ...x, sub: Number(x.sub.toFixed(1)) }));
 };
 
-// FIC: Reglas de veto (se aplican antes del ranking, igual que FR-003.4): una estrategia vetada no se recomienda.
-// FIC: Veto rules applied before ranking (FR-003.4 precedent).
+// FIC: Reglas de veto (se aplican antes del ranking): una estrategia vetada no se recomienda.
+// FIC: Veto rules applied before ranking.
 const vetos = (a: Analisis, id: StrategyId, plan: Plan): string[] => {
   const v: string[] = [];
-  if ((id === 'wheel' || id === 'pmcc') && a.perfil.fundamentales.altmanZ < 1.81) v.push(`Altman Z ${a.perfil.fundamentales.altmanZ} < 1.81: riesgo financiero, no se recomienda quedarse con la acción.`);
-  if (a.perfil.spreadOpciones > 0.1) v.push('Spread de opciones mayor a 10%: ilíquida.');
-  if (id === 'wheel' && a.nivelNoticias === 'ALTO' && a.tonoNoticias < -0.2) v.push('Noticias fuertes y negativas: The Wheel se descarta (misma regla que el backend).');
-  if (id === 'ratio_backspread' && varianteRatio(a) === 'RATIO' && plan.maxPerdida === 'ILIMITADA') v.push('Ratio 1×2 deja una call vendida descubierta: Alpaca la rechaza en paper. Verificar con el broker.');
+  const z = a.financiero?.altmanZ;
+  if ((id === 'wheel' || id === 'pmcc') && z != null && z < 1.81) v.push(`Altman Z ${z.toFixed(2)} < 1.81 (reportes a la SEC): riesgo financiero, no conviene quedarse con la acción.`);
+  if (a.spreadOpciones != null && a.spreadOpciones > 0.1) v.push(`Spread de las opciones en el dinero de ${pct(a.spreadOpciones)} (más de 10%): ilíquida.`);
+  if (id === 'wheel' && a.nivelNoticias === 'ALTO' && a.tonoNoticias < -0.2) v.push('Noticias fuertes y negativas: The Wheel se descarta.');
+  if (id === 'ratio_backspread' && varianteRatio(a) === 'RATIO' && plan.maxPerdida === 'ILIMITADA') v.push('Ratio 1×2 deja una call vendida descubierta: Alpaca la rechaza en paper.');
+  // Misma regla que el recomendador del PMCC: en 2 años debe haber subido y sin caídas de más de 50%
+  if (id === 'pmcc' && a.historia && a.historia.rendimiento <= 0) v.push(`PMCC: en 2 años no subió (${pct(a.historia.rendimiento)}).`);
+  if (id === 'pmcc' && a.historia && a.historia.caidaMax < -0.5) v.push(`PMCC: en 2 años llegó a caer ${pct(-a.historia.caidaMax)} desde un máximo.`);
+  if (id === 'pmcc') {
+    const debito = -plan.netoPorContrato / 100;
+    const ancho = plan.strikePrincipal - (plan.strikeSecundario ?? 0);
+    if (ancho <= debito) v.push(`PMCC: la distancia entre strikes (${f2(ancho)}) no supera el débito (${f2(debito)}); si la acción sube se pierde dinero.`);
+    const leaps = plan.piernas.find((p) => p.accion === 'COMPRA');
+    if (leaps && diasEntre(plan.hoy, leaps.vence) < 365) v.push('PMCC: la LEAPS debe vencer en más de un año.');
+  }
   return v;
 };
 
@@ -189,30 +267,32 @@ export interface Precalculo {
   vetos: string[];
 }
 
-const memo = new Map<string, Precalculo>();
+// Memoria por análisis (cada análisis es un objeto nuevo cuando cambian sus datos, así nunca se mezclan)
+const memo = new WeakMap<Analisis, Map<string, Precalculo>>();
 
 /** Plan + Monte Carlo + backtest + sub-puntajes (no dependen de los pesos, se guardan en memoria). */
 export const precalcular = (a: Analisis, id: StrategyId, override?: Parameters<typeof construirPlan>[2]): Precalculo => {
-  // La fuente y la última vela van en la clave: al llegar las velas reales no se reusa el cálculo hecho con la demo
-  const clave = `${a.perfil.ticker}|${a.fuente ?? 'DEMO'}|${a.velas[a.velas.length - 1]?.fecha}|${a.velas.length}|${id}|${JSON.stringify(override ?? {})}`;
-  const g = memo.get(clave);
+  const clave = `${id}|${JSON.stringify(override ?? {})}`;
+  let porA = memo.get(a);
+  if (!porA) { porA = new Map(); memo.set(a, porA); }
+  const g = porA.get(clave);
   if (g) return g;
   const plan = construirPlan(a, id, override);
   const mc = monteCarlo(plan);
   const bt = backtest(a, plan);
   const r = { plan, mc, backtest: bt, puntajes: puntajes(a, id, plan, mc, bt), vetos: vetos(a, id, plan) };
-  memo.set(clave, r);
+  porA.set(clave, r);
   return r;
 };
 
-/** Aplica los pesos y los cores activos: aquí se obtiene la compatibilidad. */
+/** Aplica los pesos y los cores activos: aquí se obtiene la compatibilidad (los cores sin datos no cuentan). */
 export const evaluar = (a: Analisis, id: StrategyId, config: Record<string, CoreConfig>, override?: Parameters<typeof construirPlan>[2]): Evaluacion => {
   const pre = precalcular(a, id, override);
   let sumaPesos = 0;
   let sumaPonderada = 0;
   for (const p of pre.puntajes) {
     const c = config[p.id];
-    if (!c?.activo || c.peso <= 0) continue;
+    if (!c?.activo || c.peso <= 0 || p.sinDatos) continue;
     sumaPesos += c.peso;
     sumaPonderada += c.peso * p.sub;
   }

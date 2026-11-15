@@ -1,12 +1,17 @@
-// FIC: Panel operativo: se precarga (delta, strike, fechas de inicio y fin) al elegir una recomendación; el usuario
-// puede ajustar, revisa la orden y la confirma con "Iniciar operación". Nunca se ejecuta sin esa confirmación.
-// FIC: Order panel prefilled from the selected recommendation; editable; execution only after explicit confirmation.
+// FIC: Panel operativo: se precarga (delta, strike, fechas) al elegir una recomendación; el usuario puede ajustar,
+// revisa y la manda en dos pasos: 1) Guardar borrador (queda guardada, sin orden) y 2) Enviar a Alpaca paper, con
+// confirmación. Las patas usan los contratos REALES de la cadena (precio medio bid/ask); si alguna no tiene cotización
+// se avisa y no se puede mandar. Nunca se ejecuta sin la confirmación de la persona.
+// FIC: Order panel with the real save → confirm → execute flow (Alpaca paper).
 import { useState } from 'react';
 import type { Evaluacion, PlanInput } from '../types/screener';
-import { colorEstrategia, ESTRATEGIAS, nombreEstrategia } from '../lib/strategies';
+import { colorEstrategia, nombreEstrategia } from '../lib/strategies';
 import { diasEntre, fechaCorta, fechaLarga, vencimientos } from '../lib/dates';
 import { pasoStrike } from '../lib/quant';
 import { n0, n2, pct, usd } from '../lib/format';
+import { cuerpoParaGuardar } from '../lib/cuerpos';
+import { cancelarOrden, ejecutarPosicion, eliminarPosicion, ErrorApi, guardarPosicion } from '../services/screenerApi';
+import { useSesion } from './ApiRecomendaciones';
 import { strikesTxt } from './StrategyList';
 
 interface Props {
@@ -15,45 +20,64 @@ interface Props {
   onRestablecer: () => void;
   editado: boolean;
   animar: boolean;
+  /** Lo que armó el recomendador del backend para guardar (se usa tal cual si no se cambió nada en el panel). */
+  bodyBackend?: Record<string, unknown> | null;
 }
 
 const ETIQ: Record<string, [string, string?]> = {
   pmcc: ['Strike call corta', 'Strike LEAPS'],
   wheel: ['Strike put vendida'],
   ratio_backspread: ['Strike K2 (×2)', 'Strike K1'],
-  gamma_scalping: ['Strike ATM (straddle)'],
+  gamma_scalping: ['Strike del straddle'],
 };
 
-const occ = (ticker: string, vence: string, tipo: string, strike: number) =>
-  `${ticker}${vence.slice(2).replace(/-/g, '')}${tipo[0]}${String(Math.round(strike * 1000)).padStart(8, '0')}`;
+/** Busca el id de la orden del broker en la respuesta de "ejecutar" (cada estrategia la regresa un poco distinto). */
+export const idDeOrden = (r: unknown): string | null => {
+  if (!r || typeof r !== 'object') return null;
+  const o = r as Record<string, unknown>;
+  for (const k of ['orden_id', 'order_id', 'broker_order_id']) if (typeof o[k] === 'string') return o[k] as string;
+  for (const k of ['orden', 'broker', 'order', 'posicion']) {
+    const v = o[k];
+    if (v && typeof v === 'object') {
+      const id = (v as Record<string, unknown>).id;
+      if (k !== 'posicion' && typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) return id;
+      const dentro = idDeOrden(v);
+      if (dentro) return dentro;
+    }
+  }
+  return null;
+};
 
-export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, animar }: Props) {
+export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, animar, bodyBackend }: Props) {
   const [revisado, setRevisado] = useState(false);
-  const [enviada, setEnviada] = useState<{ id: string; hora: string } | null>(null);
+  const [guardada, setGuardada] = useState<string | null>(null);
+  const [orden, setOrden] = useState<{ id: string | null; estado: string | null } | null>(null);
+  const [ocupado, setOcupado] = useState<null | 'guardar' | 'ejecutar' | 'eliminar' | 'cancelar'>(null);
+  const [msg, setMsg] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(null);
+  const sesion = useSesion();
   const p = ev.plan;
   const color = colorEstrategia(ev.estrategia);
   const { mensuales } = vencimientos(p.hoy);
   const paso = pasoStrike(p.spot);
-  const opciones = p.piernas.filter((x) => x.tipo !== 'ACCION');
-  const endpoint = ESTRATEGIAS.find((e) => e.id === ev.estrategia)!.endpoint;
   const neto = p.netoPorContrato * p.input.contratos;
   const colateral = ev.estrategia === 'wheel' ? p.strikePrincipal * 100 * p.input.contratos : Math.max(0, -neto);
+  const cuerpo: ReturnType<typeof cuerpoParaGuardar> = bodyBackend ? { ok: true, body: bodyBackend } : cuerpoParaGuardar(p);
+  const bloqueada = ev.estado === 'BLOQUEADA';
 
-  const orden = {
-    order_class: 'mleg',
-    qty: String(p.input.contratos),
-    type: 'limit',
-    limit_price: n2(Math.abs(p.netoPorContrato / 100)),
-    time_in_force: 'day',
-    legs: opciones.map((x) => ({
-      symbol: occ(p.ticker, x.vence, x.tipo, x.strike),
-      side: x.accion === 'COMPRA' ? 'buy' : 'sell',
-      ratio_qty: String(x.cantidad),
-      position_intent: x.accion === 'COMPRA' ? 'buy_to_open' : 'sell_to_open',
-    })),
+  const cambiar = (o: Partial<PlanInput>) => { setRevisado(false); setMsg(null); onCambiar(o); };
+
+  const correr = async (pasoActual: NonNullable<typeof ocupado>, fn: () => Promise<void>) => {
+    setOcupado(pasoActual);
+    setMsg(null);
+    try {
+      await fn();
+    } catch (err) {
+      const status = err instanceof ErrorApi ? err.status : 0;
+      setMsg({ tipo: 'err', texto: status === 401 ? 'Tu sesión no es válida o venció: inicia sesión otra vez.' : (err as Error).message });
+    } finally {
+      setOcupado(null);
+    }
   };
-
-  const cambiar = (o: Partial<PlanInput>) => { setRevisado(false); setEnviada(null); onCambiar(o); };
 
   return (
     <aside className={`panel ops ${animar ? 'prefill' : ''}`} aria-label="Panel operativo">
@@ -82,7 +106,7 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
         )}
         <div className="field">
           <label htmlFor="op-n">Contratos</label>
-          <input id="op-n" type="number" min={1} max={50} value={p.input.contratos} onChange={(e) => cambiar({ contratos: Math.max(1, Number(e.target.value) || 1) })} />
+          <input id="op-n" type="number" min={1} max={50} value={p.input.contratos} onChange={(e) => cambiar({ contratos: Math.max(1, Math.floor(Number(e.target.value)) || 1) })} />
         </div>
         <div className="field">
           <label htmlFor="op-ini">Fecha de inicio <em>entrada</em></label>
@@ -90,7 +114,7 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
         </div>
         <div className="field">
           <label htmlFor="op-fin">Fecha de fin <em>{p.dteFin} días</em></label>
-          <select id="op-fin" value={p.input.vence} onChange={(e) => cambiar({ vence: e.target.value })}>
+          <select id="op-fin" value={p.input.vence} onChange={(e) => cambiar({ vence: e.target.value, strikePrincipal: undefined, strikeSecundario: undefined })}>
             {mensuales.map((v) => <option key={v} value={v}>{fechaLarga(v)} · {diasEntre(p.fechaInicio, v)} d</option>)}
           </select>
         </div>
@@ -98,19 +122,22 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
 
       <div className="legs scroll-x">
         <table className="tbl">
-          <thead><tr><th>Pata</th><th className="r">Strike</th><th>Vence</th><th className="r">Prima</th><th className="r">Δ</th></tr></thead>
+          <thead><tr><th>Pata</th><th className="r">Strike</th><th>Vence</th><th className="r" title="Precio medio entre la compra y la venta de la cadena real">Prima</th><th className="r">Δ</th></tr></thead>
           <tbody>
             {p.piernas.map((x, i) => (
               <tr key={i}>
                 <td className={x.accion === 'COMPRA' ? 'up' : 'down'}>{x.accion === 'COMPRA' ? 'Compra' : 'Vende'} {x.tipo === 'ACCION' ? `${n0(x.cantidad * p.input.contratos)} acc.` : `${x.cantidad * p.input.contratos} ${x.tipo.toLowerCase()}`}</td>
                 <td className="num r">{n2(x.strike)}</td>
                 <td className="num muted">{x.tipo === 'ACCION' ? '—' : fechaCorta(x.vence)}</td>
-                <td className="num r">{x.tipo === 'ACCION' ? '—' : n2(x.prima)}</td>
+                <td className="num r" title={x.tipo !== 'ACCION' && !x.cotizada ? 'Sin cotización en la cadena: valor calculado, no se puede mandar' : undefined}>
+                  {x.tipo === 'ACCION' ? '—' : x.cotizada ? n2(x.prima) : <span className="warn-t">sin cotización</span>}
+                </td>
                 <td className="num r">{x.delta.toFixed(2)}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {p.faltanCadenas.length > 0 && <p className="muted" style={{ fontSize: 11.5, margin: '4px 0 0' }}>Cargando la cadena de opciones del {p.faltanCadenas.map(fechaCorta).join(', ')}…</p>}
       </div>
 
       <div className="metrics">
@@ -130,24 +157,70 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
 
       <div className="confirm">
         {ev.vetos.length > 0 && <ul className="vetos">{ev.vetos.map((v) => <li key={v}>{v}</li>)}</ul>}
-        <label>
-          <input type="checkbox" checked={revisado} onChange={(e) => setRevisado(e.target.checked)} />
-          <span>Revisé strike <b className="num">{strikesTxt(ev)}</b>, delta <b className="num">{Math.abs(p.deltaPrincipal).toFixed(2)}</b> y fechas <b className="num">{fechaCorta(p.fechaInicio)} → {fechaCorta(p.fechaFin)}</b>.</span>
-        </label>
-        <button type="button" className="buy" disabled={!revisado || ev.estado === 'BLOQUEADA'}
-          onClick={() => setEnviada({ id: `DEMO-${p.ticker}-${Date.now().toString(36).toUpperCase()}`, hora: new Date().toLocaleTimeString('es-MX') })}>
-          Simular operación (demo) · {neto >= 0 ? 'recibir' : 'pagar'} {usd(Math.abs(neto))}
-        </button>
-        {enviada && (
-          <div className="result">
-            Simulación (NO se mandó ninguna orden) · <span className="num">{enviada.id}</span> · {enviada.hora}. Para operar de verdad usa «Recomendaciones reales».
+        {!cuerpo.ok && <p className="api-msg warn">{cuerpo.motivo}</p>}
+        {!sesion && <p className="api-msg warn">Para guardar o mandar la orden primero inicia sesión (botón «Iniciar sesión» arriba a la derecha).</p>}
+        {!guardada && (
+          <label>
+            <input type="checkbox" checked={revisado} onChange={(e) => setRevisado(e.target.checked)} />
+            <span>Revisé strike <b className="num">{strikesTxt(ev)}</b>, delta <b className="num">{Math.abs(p.deltaPrincipal).toFixed(2)}</b> y fechas <b className="num">{fechaCorta(p.fechaInicio)} → {fechaCorta(p.fechaFin)}</b>.</span>
+          </label>
+        )}
+        {!guardada && (
+          <button type="button" className="buy" disabled={!revisado || !sesion || !cuerpo.ok || bloqueada || ocupado !== null}
+            title={bloqueada ? 'Esta estrategia está bloqueada por una regla de seguridad' : undefined}
+            onClick={() => cuerpo.ok && correr('guardar', async () => {
+              const r = await guardarPosicion(ev.estrategia, cuerpo.body);
+              setGuardada(r.id);
+              setMsg({ tipo: 'ok', texto: `Guardada como borrador${r.id ? ` (id ${r.id})` : ''}. Todavía no se manda ninguna orden.` });
+            })}>
+            {ocupado === 'guardar' ? 'Guardando…' : `1. Guardar borrador · ${neto >= 0 ? 'recibir' : 'pagar'} ${usd(Math.abs(neto))}`}
+          </button>
+        )}
+        {guardada && !orden && (
+          <div className="api-botones">
+            <button type="button" className="buy" disabled={ocupado !== null}
+              onClick={() => {
+                if (!window.confirm(`¿Mandar la orden de ${nombreEstrategia(ev.estrategia)} ${p.ticker} (${strikesTxt(ev)}) a Alpaca PAPER?`)) return;
+                correr('ejecutar', async () => {
+                  const r = await ejecutarPosicion(ev.estrategia, guardada);
+                  const id = idDeOrden(r);
+                  setOrden({ id, estado: typeof (r as Record<string, unknown>)?.estado === 'string' ? (r as Record<string, string>).estado : null });
+                  setMsg({ tipo: 'ok', texto: `Orden enviada a Alpaca paper${id ? ` (orden ${id.slice(0, 8)}…)` : ''}. Solo se llena de 9:30 a 16:00, hora de Nueva York.` });
+                });
+              }}>
+              {ocupado === 'ejecutar' ? 'Enviando…' : '2. Enviar a Alpaca paper'}
+            </button>
+            <button type="button" className="ghost" disabled={ocupado !== null}
+              onClick={() => correr('eliminar', async () => {
+                await eliminarPosicion(ev.estrategia, guardada);
+                setGuardada(null);
+                setRevisado(false);
+                setMsg({ tipo: 'ok', texto: 'Borrador eliminado.' });
+              })}>
+              {ocupado === 'eliminar' ? 'Eliminando…' : 'Eliminar borrador'}
+            </button>
           </div>
         )}
-        <span className="note">Con el backend: <code>POST {endpoint}</code> → <code>POST {endpoint}/:id/ejecutar</code>. Las órdenes de opciones solo se llenan de 9:30 a 16:00 (Nueva York).</span>
-        <details className="mini">
-          <summary>Ver orden multi-pierna (JSON)</summary>
-          <pre className="json">{JSON.stringify(orden, null, 2)}</pre>
-        </details>
+        {orden && (
+          <div className="api-botones">
+            <a className="ghost" href="#/posiciones" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Ver en Posiciones</a>
+            {orden.id && (
+              <button type="button" className="ghost" disabled={ocupado !== null}
+                onClick={() => {
+                  if (!window.confirm('¿Cancelar la orden en Alpaca paper? (solo si todavía no se llena)')) return;
+                  correr('cancelar', async () => {
+                    await cancelarOrden(orden.id!);
+                    setMsg({ tipo: 'ok', texto: 'Orden cancelada en Alpaca paper.' });
+                    setOrden({ ...orden, id: null });
+                  });
+                }}>
+                {ocupado === 'cancelar' ? 'Cancelando…' : 'Cancelar orden'}
+              </button>
+            )}
+          </div>
+        )}
+        {msg && <p className={`api-msg ${msg.tipo}`} role="status">{msg.texto}</p>}
+        <span className="note">Las órdenes de opciones solo se llenan de 9:30 a 16:00 (Nueva York). Cuenta paper: dinero ficticio.</span>
       </div>
     </aside>
   );

@@ -91,7 +91,7 @@ export default function OrdenesPage() {
                           setMsg(null);
                           try {
                             await cancelarOrden(o.id);
-                            setMsg({ tipo: 'ok', texto: 'Cancelación enviada al broker. Revisa /seguimiento de la posición para que quede CANCELADA.' });
+                            setMsg({ tipo: 'ok', texto: 'Cancelación enviada al broker. En la pestaña Posiciones, «Seguimiento» la deja como CANCELADA.' });
                             await cargar();
                           } catch (e) {
                             setMsg({ tipo: 'err', texto: (e as Error).message });
