@@ -113,6 +113,7 @@ router.post('/:id/ejecutar', GammaController.ejecutar);
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *       - { in: query, name: precio_subyacente, required: false, schema: { type: number }, description: "Precio para la cobertura inicial; si no, el del broker" }
+ *       - { in: query, name: solo_registro, required: false, schema: { type: boolean }, description: "true = la cobertura inicial solo se anota, no se manda al broker" }
  *       - { in: header, name: x-broker, required: false, schema: { type: string, enum: [alpaca, webull, ibkr] }, description: "Opcional. Si no coincide con el broker donde se mandó la orden → 409" }
  *     responses:
  *       200: { description: "{ estado, llenada, broker, apertura?, orden_alpaca }" }
@@ -130,7 +131,8 @@ router.get('/:id/orden', GammaController.ordenEstado);
  *     summary: Cierra la posición (vende las opciones y liquida las acciones de cobertura)
  *     description: >
  *       Si la posición se abrió por un broker (POST /:id/ejecutar), manda a ese mismo broker la venta de las opciones (sell_to_close, límite = valor_opciones
- *       o el valor de modelo). Si se abrió a mano (abrir: true) o mandas solo_registro: true, solo registra el cierre.
+ *       o el valor de modelo) y la orden de mercado que deja en cero las acciones de cobertura (vende las que hay o recompra las que están en corto).
+ *       Si se abrió a mano (abrir: true) o mandas solo_registro: true, solo registra el cierre.
  *       Calcula el P/L final (opciones + acciones − costos) y deja la posición en CERRADA.
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
@@ -146,7 +148,7 @@ router.get('/:id/orden', GammaController.ordenEstado);
  *               valor_opciones: { type: number, description: "Crédito por acción al vender las opciones (límite si va al broker)" }
  *               solo_registro: { type: boolean, description: "true = no mandar la orden al broker, solo registrar" }
  *     responses:
- *       200: { description: "{ estado: CERRADA, cierre, orden_cierre? }" }
+ *       200: { description: "{ estado: CERRADA, cierre, orden_cierre?, orden_acciones?, aviso }" }
  *       409: { description: No está ABIERTA, o la cabecera x-broker pide otro broker }
  */
 router.post('/:id/cerrar', GammaController.cerrar);
@@ -160,6 +162,7 @@ router.post('/:id/cerrar', GammaController.cerrar);
  *     description: >
  *       Revalúa la posición con el precio de ahora (el del broker si no mandas precio_subyacente) y el tiempo
  *       que lleva abierta. Indica cuántas acciones comprar o vender y el P/L separado en opciones, acciones y costos.
+ *       Si hay órdenes de acciones sin confirmar, primero pregunta al broker cómo quedaron y corrige el libro con el precio real.
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *       - { in: query, name: precio_subyacente, required: false, schema: { type: number } }
@@ -180,9 +183,12 @@ router.get('/:id/seguimiento', GammaController.seguimiento);
  *     description: >
  *       Sin cuerpo, calcula con el precio actual cuántas acciones operar y solo ajusta si la delta total
  *       salió del umbral (o si mandas forzar=true). También acepta accion + cantidad_acciones para registrar
- *       una operación ya hecha. El P/L lo calcula el servidor. No envía órdenes al broker.
+ *       una operación a tu elección. El P/L lo calcula el servidor.
+ *       Si la posición se abrió por un broker (POST /:id/ejecutar), la compra o venta de acciones se MANDA a ese broker
+ *       como orden de mercado y luego se anota. Si se abrió a mano (abrir: true) o mandas solo_registro: true, solo se anota.
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: header, name: x-broker, required: false, schema: { type: string, enum: [alpaca, webull, ibkr] }, description: "Opcional. Si no coincide con el broker donde se abrió la posición → 409" }
  *     requestBody:
  *       required: false
  *       content:
@@ -195,6 +201,7 @@ router.get('/:id/seguimiento', GammaController.seguimiento);
  *               cantidad_acciones: { type: integer }
  *               forzar: { type: boolean }
  *               volatilidad_actual: { type: number }
+ *               solo_registro: { type: boolean, description: "true = no mandar la orden de acciones al broker, solo anotarla" }
  *     responses:
  *       200: { description: OK }
  *       409: { description: "La posición no está ABIERTA, o otra solicitud la ajustó al mismo tiempo (vuelve a consultar el seguimiento)" }
