@@ -1,0 +1,30 @@
+@api = http://localhost:3020/api/v1
+
+##############################################################################
+# BROKERS: cuál está listo para usarse (GET, libre: no pide token)
+# Lo usa el combo "Broker" de la PWA. Nunca regresa llaves, solo si están puestas.
+##############################################################################
+
+### 1. Lista de brokers. 200 con { actual, brokers: [{ id, nombre, configurado, modo, falta }] }
+###    configurado=false → falta dice qué variable del .env poner. modo = paper | real (según la URL del .env)
+GET {{api}}/brokers
+
+### 2. Mismo endpoint pidiendo Webull: "actual" cambia a webull
+GET {{api}}/brokers
+x-broker: webull
+
+### 3. Recomendaciones con los datos de Webull (sin llaves → 503 "Webull no está configurado")
+GET {{api}}/recomendaciones?ticker=AAPL
+x-broker: webull
+
+### 4. Velas de Webull para la gráfica
+GET {{api}}/mercado/barras?ticker=AAPL&dias=60
+x-broker: webull
+
+### 5. Órdenes abiertas en Webull
+GET {{api}}/orders?status=open
+x-broker: webull
+
+### 6. Broker no soportado → 400
+GET {{api}}/brokers
+x-broker: robinhood

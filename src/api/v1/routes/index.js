@@ -33,6 +33,8 @@ import authRoutes from './auth.routes.js';
 import { calendarioRouter, opcionesRouter, financieroRouter, volatilidadRouter } from './datosEmpresa.routes.js';
 import { contexto } from '../../../middlewares/contexto.middleware.js';
 import { protegerEscrituras } from '../../../middlewares/auth.middleware.js';
+import brokersEstadoRoutes from './brokersEstado.routes.js';
+import registroRoutes from './registro.routes.js';
 
 const routerAPI = (app) => {
   const router = Router();
@@ -40,6 +42,7 @@ const routerAPI = (app) => {
   app.use(api, router);
   // Fase 7: cabeceras x-broker / x-mode / x-database y token para las rutas que mandan órdenes o cambian datos
   router.use(contexto);
+  router.use('/registro', registroRoutes); // registro público (sin token), x-database elige la base
   router.use(protegerEscrituras);
   router.use('/auth', authRoutes);
 
@@ -79,6 +82,7 @@ const routerAPI = (app) => {
   router.use('/', coberturasRoutes);
 
   router.use('/recomendaciones', recomendacionesRoutes);
+  router.use('/brokers', brokersEstadoRoutes); // combo de broker de la PWA
   router.use('/noticias', noticiasRoutes);
   router.use('/indicadores', indicadoresRoutes);
   router.use('/mercado', mercadoRoutes);

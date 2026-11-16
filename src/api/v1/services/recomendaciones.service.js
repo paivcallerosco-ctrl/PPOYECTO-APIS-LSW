@@ -12,6 +12,7 @@ import boom from '@hapi/boom';
 import Etiqueta from '../models/Etiqueta.js';
 import { SP500_FALLBACK } from '../utils/sp500.js';
 import { getBroker } from './brokers/index.js';
+import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
 import { recomendarPMCC } from './pmccRecomendar.service.js';
 import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
 import { recomendarWheel } from './wheelRecomendar.service.js';
@@ -47,9 +48,13 @@ const ALIAS = {
 
 const PENDIENTES = [];
 
-let memoria = null;       // último resultado del modo LIBRE
-let enCurso = null;       // promesa de la actualización que está corriendo, para no lanzar dos a la vez
-let ultimoError = null;
+// La memoria va POR BROKER (cabecera x-broker): lo calculado con Alpaca no se le muestra a quien pidió Webull.
+const brokerPedido = () => String(obtenerContexto().broker ?? 'alpaca').trim().toLowerCase() || 'alpaca';
+const memorias = new Map(); // broker → { memoria, enCurso, ultimoError }
+const memoriaDe = (broker = brokerPedido()) => {
+    if (!memorias.has(broker)) memorias.set(broker, { memoria: null, enCurso: null, ultimoError: null });
+    return memorias.get(broker);
+};
 const memoriaEmpresas = new Map(); // ticker → { resultado, expira } del modo EMPRESA
 
 const presente = (v) => v !== undefined && v !== null && v !== '';
@@ -157,23 +162,26 @@ const calcular = async () => {
 };
 
 const actualizar = () => {
-    if (!enCurso) {
-        enCurso = calcular()
+    const m = memoriaDe();
+    if (!m.enCurso) {
+        m.enCurso = calcular()
             .then((r) => {
-                memoria = r;
-                ultimoError = null;
+                m.memoria = r;
+                m.ultimoError = null;
                 return r;
             })
-            .catch((error) => { ultimoError = error; throw error; })
-            .finally(() => { enCurso = null; });
+            .catch((error) => { m.ultimoError = error; throw error; })
+            .finally(() => { m.enCurso = null; });
     }
 
-    return enCurso;
+    return m.enCurso;
 };
 
 const obtenerLibre = async (refrescar) => {
     // Primera vez (o refresco pedido): hay que esperar el cálculo
-    if (!memoria || refrescar) return { ...(await actualizar()), desde_memoria: false };
+    const m = memoriaDe();
+    if (!m.memoria || refrescar) return { ...(await actualizar()), desde_memoria: false };
+    const { memoria } = m;
 
     const vencida = Date.now() >= new Date(memoria.proxima_actualizacion).getTime();
 
@@ -184,8 +192,8 @@ const obtenerLibre = async (refrescar) => {
     return {
         ...memoria,
         desde_memoria: true,
-        actualizando: Boolean(enCurso),
-        ...(ultimoError && { aviso: `La última actualización falló; se muestran los datos de ${memoria.actualizado_en}.` }),
+        actualizando: Boolean(m.enCurso),
+        ...(m.ultimoError && { aviso: `La última actualización falló; se muestran los datos de ${memoria.actualizado_en}.` }),
     };
 };
 
@@ -284,7 +292,7 @@ const evaluarEmpresa = async (ticker, nombres) => {
 };
 
 const obtenerEmpresa = async (ticker, nombres, refrescar) => {
-    const clave = `${ticker}|${nombres.join(',')}`;
+    const clave = `${brokerPedido()}|${ticker}|${nombres.join(',')}`;
     const guardado = memoriaEmpresas.get(clave);
 
     if (!refrescar && guardado && Date.now() < guardado.expira) {

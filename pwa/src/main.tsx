@@ -1,3 +1,4 @@
+import './broker/instalar'; // combo de broker (Alpaca / Webull / IBKR)
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
