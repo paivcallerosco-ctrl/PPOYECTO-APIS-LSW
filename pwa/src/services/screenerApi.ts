@@ -266,6 +266,34 @@ export const ajustarGamma = (id: string) =>
 export const cerrarGamma = (id: string) =>
   fetchConReintento<Record<string, any>>(rutaGamma(id, 'cerrar'), { method: 'POST', body: '{}' }, 0);
 
+// ---- Gestión de una posición ABIERTA (cerrar, rolar, avanzar el ciclo del Wheel) ----
+// Una orden ya mandada se maneja en el broker donde se abrió: se manda ESE broker en x-broker (si no, el backend
+// responde 409 cuando el combo de arriba tiene otro broker elegido).
+const conBroker = (broker?: string | null): Record<string, string> =>
+  (broker ? { 'x-broker': String(broker).toLowerCase() } : {});
+
+/** POST /estrategias/wheel/:id/cerrar: recompra la opción vendida antes de que venza (regla del 50%). */
+export const cerrarWheel = (id: string, broker?: string | null, precioLimite?: number) =>
+  fetchConReintento<Record<string, any>>(`${RUTA.wheel}/${encodeURIComponent(id)}/cerrar`, {
+    method: 'POST', headers: conBroker(broker), body: JSON.stringify({ precio_limite: precioLimite ?? 'MID' }),
+  }, 0);
+
+/** POST /:id/rolar: recompra la opción y vende otra más lejana en una sola orden (Wheel y PMCC). */
+export const rolarPosicion = (estrategia: 'wheel' | 'pmcc', id: string, broker?: string | null) =>
+  fetchConReintento<Record<string, any>>(`${RUTA[estrategia]}/${encodeURIComponent(id)}/rolar`, {
+    method: 'POST', headers: conBroker(broker), body: '{}',
+  }, 0);
+
+/** PUT /estrategias/wheel/:id/avanzar: registra que al vencer la opción te asignaron, expiró o te ejercieron. */
+export const avanzarWheel = (id: string, accion: 'ASIGNAR' | 'EXPIRAR' | 'EJERCER') =>
+  fetchConReintento<Record<string, any>>(`${RUTA.wheel}/${encodeURIComponent(id)}/avanzar`, {
+    method: 'PUT', body: JSON.stringify({ accion }),
+  }, 0);
+
+/** GET /estrategias/wheel/ciclos/:ciclo_id/resumen: P&L y primas totales del ciclo completo (put → acciones → call). */
+export const resumenCiclo = (cicloId: string) =>
+  fetchConReintento<Record<string, any>>(`${RUTA.wheel}/ciclos/${encodeURIComponent(cicloId)}/resumen`, {}, 0);
+
 const idDe = (doc: Record<string, unknown>): string | null => {
   const id = doc._id ?? doc.id ?? (doc.posicion as Record<string, unknown> | undefined)?._id ?? (doc.posicion as Record<string, unknown> | undefined)?.id;
   return id == null ? null : String(id);

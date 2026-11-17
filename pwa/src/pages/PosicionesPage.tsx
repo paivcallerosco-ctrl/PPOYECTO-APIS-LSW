@@ -1,10 +1,15 @@
 // FIC: Posiciones guardadas en el backend, por estrategia. Desde aquí se da seguimiento a la orden (pregunta al broker
-// y actualiza la posición), se ejecuta un BORRADOR (con confirmación) o se elimina.
+// y actualiza la posición), se ejecuta un BORRADOR (con confirmación) o se elimina. En The Wheel, una opción ABIERTA
+// se puede cerrar (recomprar), rolar, o marcar qué pasó al vencer (asignación / expiración / ejercicio), y se ve el
+// resumen del ciclo completo. En PMCC se puede rolar la call corta.
 // FIC: Saved positions per strategy: follow-up, execute a draft (confirmed) or delete it.
 import { useCallback, useEffect, useState } from 'react';
 import type { StrategyId } from '../types/screener';
 import { useSesion } from '../components/ApiRecomendaciones';
-import { ajustarGamma, cerrarGamma, ejecutarDesdeLista, eliminarDesdeLista, listarPosiciones, ordenGamma, seguimientoPosicion } from '../services/screenerApi';
+import {
+  ajustarGamma, avanzarWheel, cerrarGamma, cerrarWheel, ejecutarDesdeLista, eliminarDesdeLista, listarPosiciones, ordenGamma,
+  resumenCiclo, rolarPosicion, seguimientoPosicion,
+} from '../services/screenerApi';
 
 type Pestana = StrategyId | 'coberturas';
 const PESTANAS: [Pestana, string][] = [
@@ -73,6 +78,13 @@ export default function PosicionesPage() {
     return () => ac.abort();
   }, [cargar]);
 
+  /** Texto corto con lo que regresa el resumen del ciclo (P&L y primas). */
+  const textoCiclo = (r: Record<string, any>) => {
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : '—');
+    return `Ciclo ${r?.estado_general ?? '—'}: primas cobradas ${n(r?.primas_totales_cobradas)} · recompras ${n(r?.costos_recompra)} · `
+      + `P&L realizado ${n(r?.pl_realizado_estimado)}${r?.costo_base_ajustado != null ? ` · costo base ${n(r.costo_base_ajustado)}` : ''} · ${r?.historial?.length ?? 0} operación(es).`;
+  };
+
   const accion = async (id: string, nombre: string, fn: () => Promise<unknown>) => {
     setOcupado(id);
     setResultado(null);
@@ -124,12 +136,65 @@ export default function PosicionesPage() {
                   <td className="num" style={{ whiteSpace: 'normal', minWidth: 220 }}>{detalle(pestana, x)}</td>
                   <td>{x.broker?.nombre ?? (x.broker?.orden_id ? 'ALPACA' : '—')}</td>
                   <td>{fecha(x.createdAt ?? x.fecha_apertura)}</td>
-                  <td className="r" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                  <td className="r" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                     {conOrden && (
                       <button type="button" className="ghost" disabled={ocupado !== null}
                         onClick={() => accion(id, 'Seguimiento', () => seguir(pestana, id, estado))}>
                         {ocupado === id ? '…' : 'Seguimiento'}
                       </button>
+                    )}
+                    {pestana === 'wheel' && estado === 'ABIERTA' && x.tipo_operacion !== 'ACCIONES' && (
+                      <>
+                        <button type="button" className="ghost" disabled={ocupado !== null || !sesion}
+                          title={sesion ? 'Recompra la opción antes de que venza (por ejemplo, cuando ya ganaste el 50% de la prima)' : 'Inicia sesión para cerrar'}
+                          onClick={() => {
+                            const simulada = !x.broker?.orden_id;
+                            let precio: number | undefined;
+                            if (simulada) {
+                              const t = window.prompt(`Posición simulada: ¿a qué precio por acción la recompras? (cobraste ${x.prima_cobrada ?? '—'})`, String(((Number(x.prima_cobrada) || 0) / 2).toFixed(2)));
+                              if (t === null) return;
+                              precio = Number(t);
+                              if (!(precio >= 0)) { setResultado({ tipo: 'err', texto: 'Cerrar: escribe un precio válido (número ≥ 0).' }); return; }
+                            } else if (!window.confirm(`¿Recomprar ${x.tipo_operacion === 'COVERED_CALL' ? 'la call' : 'el put'} ${x.strike} de ${x.ticker}? Se manda una orden límite al precio medio a ${x.broker?.nombre ?? 'el broker'} (PAPER).`)) return;
+                            accion(id, 'Cerrar', () => cerrarWheel(id, x.broker?.nombre, precio));
+                          }}>Cerrar</button>
+                        <button type="button" className="ghost" disabled={ocupado !== null || !sesion || !x.broker?.orden_id}
+                          title={!x.broker?.orden_id ? 'Rolar solo aplica a posiciones mandadas al broker' : sesion ? 'Recompra esta opción y vende otra más lejana en una sola orden' : 'Inicia sesión para rolar'}
+                          onClick={() => {
+                            if (!window.confirm(`¿Rolar ${x.tipo_operacion === 'COVERED_CALL' ? 'la call' : 'el put'} ${x.strike} de ${x.ticker}? El backend elige el contrato nuevo (más lejano, fuera del dinero) y manda una sola orden a ${x.broker?.nombre ?? 'el broker'} (PAPER).`)) return;
+                            accion(id, 'Rolar', () => rolarPosicion('wheel', id, x.broker?.nombre));
+                          }}>Rolar</button>
+                        <select aria-label="Qué pasó al vencer" className="ghost" value="" disabled={ocupado !== null || !sesion}
+                          title={sesion ? 'Registra qué pasó cuando venció la opción' : 'Inicia sesión'}
+                          onChange={(e) => {
+                            const a = e.target.value as 'ASIGNAR' | 'EXPIRAR' | 'EJERCER';
+                            if (!a) return;
+                            const que = a === 'EXPIRAR' ? 'expiró sin valor (te quedas la prima)' : a === 'ASIGNAR' ? 'te asignaron: compraste 100 acciones por contrato al strike' : 'te ejercieron: vendiste tus acciones al strike';
+                            if (!window.confirm(`¿Registrar que ${x.ticker} ${x.strike} ${que}? Esto avanza el ciclo del Wheel.`)) return;
+                            accion(id, a === 'EXPIRAR' ? 'Expiró' : a === 'ASIGNAR' ? 'Asignación' : 'Ejercicio', () => avanzarWheel(id, a));
+                          }}>
+                          <option value="">Al vencer…</option>
+                          <option value="EXPIRAR">Expiró</option>
+                          {x.tipo_operacion === 'COVERED_CALL' ? <option value="EJERCER">Me ejercieron</option> : <option value="ASIGNAR">Me asignaron</option>}
+                        </select>
+                      </>
+                    )}
+                    {pestana === 'wheel' && x.ciclo_id && (
+                      <button type="button" className="ghost" disabled={ocupado !== null} title="P&L y primas del ciclo completo (put → acciones → call)"
+                        onClick={async () => {
+                          setOcupado(id); setResultado(null);
+                          try { const r = await resumenCiclo(String(x.ciclo_id)); setResultado({ tipo: 'ok', texto: textoCiclo(r), json: r }); }
+                          catch (e) { setResultado({ tipo: 'err', texto: `Ciclo: ${(e as Error).message}` }); }
+                          finally { setOcupado(null); }
+                        }}>Ciclo</button>
+                    )}
+                    {pestana === 'pmcc' && ['ABIERTA', 'ACTIVA'].includes(estado) && (
+                      <button type="button" className="ghost" disabled={ocupado !== null || !sesion}
+                        title={sesion ? 'Recompra la call corta y vende otra más lejana' : 'Inicia sesión para rolar'}
+                        onClick={() => {
+                          if (!window.confirm(`¿Rolar la call corta del PMCC de ${x.ticker}? Se manda una sola orden a ${x.broker?.nombre ?? 'el broker'} (PAPER).`)) return;
+                          accion(id, 'Rolar', () => rolarPosicion('pmcc', id, x.broker?.nombre));
+                        }}>Rolar</button>
                     )}
                     {pestana === 'gamma_scalping' && estado === 'ABIERTA' && (
                       <>
@@ -169,7 +234,8 @@ export default function PosicionesPage() {
       <p className="muted" style={{ fontSize: 11.5, margin: '8px 2px 0' }}>
         «Seguimiento» le pregunta al broker cómo va la orden y actualiza la posición (por ejemplo ENVIADA → ABIERTA cuando se llena).
         En Gamma Scalping, «Ajustar» rebalancea la delta con acciones y «Cerrar» vende el straddle y las acciones de cobertura.
-        Cerrar, rolar y avanzar el ciclo de las otras estrategias siguen en Swagger o en los archivos .http.
+        En The Wheel, «Cerrar» recompra la opción (regla del 50%), «Rolar» la cambia por una más lejana, «Al vencer…» registra
+        si expiró o te asignaron/ejercieron, y «Ciclo» muestra el P&L del ciclo completo. En PMCC, «Rolar» cambia la call corta.
       </p>
     </section>
   );

@@ -9,6 +9,7 @@ import type { DatosReales } from '../lib/analisis';
 import { DIAS_VELAS, MIN_VELAS } from '../lib/analisis';
 import type { PerfilEmpresa } from '../types/screener';
 import { diasEntre, vencimientos } from '../lib/dates';
+import { EMPRESAS_RESPALDO } from '../lib/empresasRespaldo';
 import {
   getActividad, getBarras, getCadena, getCalendario, getEmpresas, getFinanciero, getNoticias, getVolatilidad,
 } from '../services/screenerApi';
@@ -41,8 +42,13 @@ let empresasPromesa: Promise<PerfilEmpresa[]> | null = null;
 const cargarEmpresas = () => {
   if (!empresasPromesa) {
     empresasPromesa = getEmpresas()
-      .then((lista) => { empresas = lista.filter((e) => e.activo); empresasError = null; avisar(); return empresas; })
-      .catch((e: Error) => { empresasError = e.message; empresasPromesa = null; avisar(); return []; });
+      // Si la base no tiene empresas dadas de alta (tabla underlyings vacía) se usa el universo del recomendador
+      .then((lista) => {
+        const activas = lista.filter((e) => e.activo);
+        empresas = activas.length ? activas : EMPRESAS_RESPALDO;
+        empresasError = null; avisar(); return empresas;
+      })
+      .catch((e: Error) => { empresas = EMPRESAS_RESPALDO; empresasError = e.message; empresasPromesa = null; avisar(); return empresas; });
   }
   return empresasPromesa;
 };
