@@ -2,7 +2,7 @@
 // confirmación y token). El client_order_id dice de qué posición salió (wheel-{id}-abrir, pmcc-{id}-rolar-2…).
 // FIC: Broker orders (open / closed / all); open ones can be cancelled after confirmation.
 import { useCallback, useEffect, useState } from 'react';
-import { SesionBox, useSesion } from '../components/ApiRecomendaciones';
+import { useSesion } from '../components/ApiRecomendaciones';
 import { cancelarOrden, getOrdenes, type OrdenBroker } from '../services/screenerApi';
 
 type Filtro = 'open' | 'closed' | 'all';
@@ -54,7 +54,6 @@ export default function OrdenesPage() {
         </div>
         <span className="sp" />
         <button type="button" className="ghost" onClick={() => cargar()} disabled={cargando}>{cargando ? 'Cargando…' : 'Actualizar'}</button>
-        <SesionBox />
       </div>
 
       {error && <p className="api-msg err" role="alert">{error}</p>}

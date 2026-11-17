@@ -6,6 +6,7 @@
 import boom from '@hapi/boom';
 import config from '../../../config/config.js';
 import * as datos from './brokers/alpaca.datos.js';
+import { etiquetaBroker, getBroker } from './brokers/index.js';
 
 const TICKER_VALIDO = /^[A-Za-z][A-Za-z.]{0,9}$/;
 const DIA = 86400000;
@@ -78,8 +79,14 @@ export const obtenerCalendario = async (query = {}, ahora = new Date()) => {
     const desde = iso(new Date(ahora.getTime() - 400 * DIA));
     const hasta = iso(new Date(ahora.getTime() + 120 * DIA));
 
+    // Dividendos del broker activo: Alpaca (corporate actions) o Webull (calendario de dividendos); sin respaldo cruzado
+    const broker = etiquetaBroker();
+    const esAlpaca = broker === 'Alpaca';
+    const adaptador = esAlpaca ? null : getBroker('alpaca');
     const [dividendos, resultados] = await Promise.all([
-        datos.obtenerDividendos(ticker, { desde, hasta }),
+        esAlpaca
+            ? datos.obtenerDividendos(ticker, { desde, hasta })
+            : (typeof adaptador.obtenerDividendos === 'function' ? adaptador.obtenerDividendos(ticker, { desde, hasta }).catch(() => null) : Promise.resolve(null)),
         proximosResultados(ticker, hoy),
     ]);
     return {
@@ -89,6 +96,6 @@ export const obtenerCalendario = async (query = {}, ahora = new Date()) => {
         opex: proximosOpex(hoy, 3),
         fomc: proximasFomc(hoy, 120),
         resultados,
-        fuentes: { dividendos: 'Alpaca (corporate actions)', fomc: 'Reserva Federal (calendario oficial 2026)', resultados: resultados ? 'Finnhub' : null },
+        fuentes: { dividendos: esAlpaca ? 'Alpaca (corporate actions)' : (dividendos ? `${broker} (calendario de dividendos)` : `sin datos (${broker})`), fomc: 'Reserva Federal (calendario oficial 2026)', resultados: resultados ? 'Finnhub' : null },
     };
 };

@@ -5,23 +5,25 @@ import type { Analisis } from '../types/screener';
 import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
+import { nombreBroker } from '../broker/broker';
 
 interface Props { a: Analisis; resaltado: Resaltado | null; onResaltar: (r: Resaltado | null) => void }
 
 export default function EventTables({ a, resaltado, onResaltar }: Props) {
   const noticias = [...a.noticias].reverse();
   const ac = a.actividad;
+  const broker = nombreBroker();
   return (
     <div className="bottom">
       <section className="panel inst" aria-label="Actividad inusual de opciones">
         <div className="panel-h">
           <h2>Actividad inusual de opciones</h2><span className="sp" />
           <span className="muted" style={{ fontSize: 12 }}>
-            {ac ? <>Hoy: {n0(ac.volumenCalls)} calls y {n0(ac.volumenPuts)} puts negociadas · Put/Call {ac.putCall != null ? n2(ac.putCall) : '—'}</> : 'Opciones de Alpaca'}
+            {ac ? <>Hoy: {n0(ac.volumenCalls)} calls y {n0(ac.volumenPuts)} puts negociadas · Put/Call {ac.putCall != null ? n2(ac.putCall) : '—'}</> : `Opciones de ${broker}`}
           </span>
         </div>
         {!ac
-          ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>No llegaron los datos de opciones de esta empresa.</p>
+          ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>{broker === 'Alpaca' ? 'No llegaron los datos de opciones de esta empresa.' : `Sin datos: ${broker} no entregó la actividad de opciones de esta empresa.`}</p>
           : !ac.inusuales.length
             ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>Hoy ningún contrato tuvo volumen mayor a su open interest (con al menos 100 contratos).</p>
             : (
@@ -45,9 +47,9 @@ export default function EventTables({ a, resaltado, onResaltar }: Props) {
             )}
       </section>
       <section className="panel news" aria-label="Noticias">
-        <div className="panel-h"><h2>Noticias</h2><span className="sp" /><span className="muted" style={{ fontSize: 12 }}>Benzinga, vía Alpaca · últimos 7 días</span></div>
+        <div className="panel-h"><h2>Noticias</h2><span className="sp" /><span className="muted" style={{ fontSize: 12 }}>{broker === 'Alpaca' ? 'Benzinga, vía Alpaca · últimos 7 días' : `${broker} · sin datos de noticias`}</span></div>
         {!noticias.length
-          ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>No hay noticias de esta empresa en los últimos 7 días.</p>
+          ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>{broker === 'Alpaca' ? 'No hay noticias de esta empresa en los últimos 7 días.' : `Sin datos: ${broker} no entrega noticias.`}</p>
           : (
             <div className="scroll-x">
               <table className="tbl">

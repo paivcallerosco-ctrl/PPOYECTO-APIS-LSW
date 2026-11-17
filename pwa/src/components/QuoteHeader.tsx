@@ -4,6 +4,7 @@
 // FIC: Company header with real data only (Alpaca prices/IV, SEC fundamentals).
 import type { Analisis } from '../types/screener';
 import { fechaCorta } from '../lib/dates';
+import { nombreBroker } from '../broker/broker';
 import { n2, pct } from '../lib/format';
 
 const capTxt = (x: number) => (x >= 1e12 ? `${(x / 1e12).toFixed(2)}T` : x >= 1e9 ? `${(x / 1e9).toFixed(0)}B` : `${(x / 1e6).toFixed(0)}M`);
@@ -37,8 +38,8 @@ export default function QuoteHeader({ a, errorFinanciero, cargandoExtras }: { a:
     [prox?.tipo === 'EX_DIVIDENDO' ? 'Ex-dividendo' : 'Resultados', prox ? fechaCorta(prox.fecha) : guion, undefined, prox ? prox.etiqueta : 'Próximo evento de la empresa (sin fecha publicada)'],
   ];
   const notas = [
-    'Precios, volumen e indicadores: Alpaca.',
-    conIv ? `IV: cadena de opciones de Alpaca (vence ${fechaCorta(a.ivVencimiento!)}).` : 'IV: sin cotizaciones hoy, se usa la HV20.',
+    `Precios, volumen e indicadores: ${nombreBroker()}.`,
+    conIv ? `IV: cadena de opciones de ${nombreBroker()} (vence ${fechaCorta(a.ivVencimiento!)}).` : 'IV: sin cotizaciones hoy, se usa la HV20.',
     f ? `Fundamentales: reporte anual a la SEC al ${fechaCorta(f.fechaReporte)}.` : cargandoExtras ? 'Cargando fundamentales, calendario y actividad de opciones…' : `Fundamentales no disponibles${errorFinanciero ? `: ${errorFinanciero}` : '.'}`,
   ];
   return (

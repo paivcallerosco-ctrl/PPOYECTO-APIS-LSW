@@ -9,7 +9,7 @@
 //   analizar (no guarda) → crear (BORRADOR) → ejecutar (orden límite, sin duplicar) → seguimiento.
 import boom from '@hapi/boom';
 import Cobertura from '../models/Cobertura.js';
-import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
+import { etiquetaBroker, getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
 import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from './referencias.service.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
@@ -230,7 +230,7 @@ const resolverLimite = (doc, body, put, call) => {
     const limite = modo === 'ASK'
         ? put.ask - (call ? call.bid : 0)
         : put.mid - (call ? call.mid : 0);
-    return { limite: r2(limite), origen: `${modo} de Alpaca` };
+    return { limite: r2(limite), origen: `${modo} de ${etiquetaBroker()}` };
 };
 
 // 4. EJECUTAR (orden LÍMITE en Alpaca; nunca dos órdenes por la misma cobertura)
@@ -260,7 +260,7 @@ export const ejecutar = async (id, body = {}) => {
     const enAlpaca = (posiciones ?? []).find((p) => String(p.symbol).toUpperCase() === doc.ticker && p.asset_class === 'us_equity');
     const tiene = enAlpaca && String(enAlpaca.side).toLowerCase() !== 'short' ? Number(enAlpaca.qty) : 0;
     if (!(tiene >= doc.cantidad_acciones)) {
-        throw boom.badData(`Para cubrir ${doc.cantidad_acciones} acciones de ${doc.ticker} necesitas tenerlas en Alpaca y tienes ${tiene}.`);
+        throw boom.badData(`Para cubrir ${doc.cantidad_acciones} acciones de ${doc.ticker} necesitas tenerlas en ${etiquetaBroker()} y tienes ${tiene}.`);
     }
 
     // ¿Alcanza el dinero para pagar la cobertura? (si es crédito no hace falta)
@@ -313,7 +313,7 @@ export const ejecutar = async (id, body = {}) => {
         };
         await doc.save();
         return {
-            mensaje: 'Orden de la cobertura enviada a Alpaca. Consulta el seguimiento hasta que se llene.',
+            mensaje: `Orden de la cobertura enviada a ${etiquetaBroker()}. Consulta el seguimiento hasta que se llene.`,
             estado: doc.estado,
             orden_id: resp.id,
             client_order_id: clientOrderId,

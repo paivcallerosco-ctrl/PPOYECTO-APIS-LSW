@@ -4,7 +4,7 @@
 //                     orden ya mandada se consulta en el broker donde se abrió.
 //        x-database → base de datos elegida (supabase | mongo). La usan POST /auth (iniciar sesión), POST /registro
 //                     y /usuarios. Si la petición ya trae la cabecera, no se cambia.
-//   2) Dibuja el panel: combo Broker, combo Base de datos y botón Registrarse (abre un formulario).
+//   2) Dibuja el panel: combo Broker, combo Base de datos y botón Registrarse (abre un formulario). El panel solo se muestra sin sesión (en el login).
 //      Cambiar de broker recarga la página (todas las pantallas vuelven a pedir sus datos con el broker nuevo).
 //      Cambiar de base NO recarga: aplica desde el siguiente inicio de sesión o registro.
 // Se activa con UNA línea al inicio de main.tsx:  import './broker/instalar';
@@ -91,10 +91,25 @@ if (!w.__brokerInstalado) {
 
 interface EstadoBroker { id: BrokerId; configurado: boolean; modo: string; falta: string | null }
 
+// ¿Hay una sesión iniciada? (misma clave que usa la PWA). El panel completo (broker, base y registro) solo se muestra sin sesión, o sea en el login.
+const haySesion = (): boolean => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem('balines.sesion') ?? 'null');
+    return Boolean(s?.token) && (!s.expira_en || Date.parse(s.expira_en) > Date.now());
+  } catch { return false; }
+};
+
 function Panel() {
   const [estado, setEstado] = useState<EstadoBroker[] | null>(null);
   const [bd, setBd] = useState<BaseId>(base);
   const [registro, setRegistro] = useState(false);
+  const [conSesion, setConSesion] = useState<boolean>(haySesion);
+
+  useEffect(() => {
+    const leer = () => { const h = haySesion(); setConSesion(h); if (h) setRegistro(false); };
+    window.addEventListener('balines:sesion', leer);
+    return () => window.removeEventListener('balines:sesion', leer);
+  }, []);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -116,6 +131,9 @@ function Panel() {
     window.location.reload();
   };
   const cambiarBase = (id: BaseId) => { guardarBase(id); setBd(id); };
+
+  // Con sesión iniciada el panel no se muestra: el broker se cambia desde la barra de arriba y la base y el registro son del login.
+  if (conSesion) return null;
 
   return (
     <>

@@ -2,7 +2,7 @@
 // su resumen explicable (sesgo y aporte de cada indicador) y el efecto en cada estrategia.
 // La matemática vive en quant/indicadores.js; aquí solo se piden las barras a Alpaca.
 import boom from '@hapi/boom';
-import { getBroker } from './brokers/index.js';
+import { etiquetaBroker, getBroker } from './brokers/index.js';
 import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
 
 const BARRAS = 200;        // ~10 meses de días hábiles: suficiente para que EMA, RSI y ADX se estabilicen
@@ -17,7 +17,7 @@ export const obtenerIndicadores = async (query = {}) => {
         symbols: [ticker], timeframe: '1Day', limit: BARRAS, dias: DIAS_CALENDARIO, feed: 'iex',
     });
     const lista = barras?.[ticker] ?? [];
-    if (!lista.length) throw boom.notFound(`Alpaca no tiene barras diarias de ${ticker}: revisa que el ticker exista.`);
+    if (!lista.length) throw boom.notFound(`${etiquetaBroker()} no tiene barras diarias de ${ticker}: revisa que el ticker exista.`);
 
     const tecnico = analizarTecnico(lista);
 

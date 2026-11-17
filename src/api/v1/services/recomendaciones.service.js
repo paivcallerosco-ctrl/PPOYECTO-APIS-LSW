@@ -11,7 +11,7 @@
 import boom from '@hapi/boom';
 import Etiqueta from '../models/Etiqueta.js';
 import { SP500_FALLBACK } from '../utils/sp500.js';
-import { getBroker } from './brokers/index.js';
+import { etiquetaBroker, getBroker } from './brokers/index.js';
 import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
 import { recomendarPMCC } from './pmccRecomendar.service.js';
 import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
@@ -111,14 +111,18 @@ const descargarDatos = async (universo) => {
     return { universo, spots, barras, poder_compra: Number.isFinite(poderCompra) ? poderCompra : null, noticias, tecnico };
 };
 
-const fuenteDatos = (noticias) => ({
-    acciones: 'Alpaca, feed IEX (plan gratuito: una sola bolsa)',
-    opciones: 'Alpaca, feed indicative (plan gratuito: precios estimados, no cotizaciones OPRA)',
+const fuenteDatos = (noticias) => {
+    const b = etiquetaBroker();
+    const esAlpaca = b === 'Alpaca';
+    return {
+    acciones: esAlpaca ? 'Alpaca, feed IEX (plan gratuito: una sola bolsa)' : `${b}, precios de sus datos de mercado`,
+    opciones: esAlpaca ? 'Alpaca, feed indicative (plan gratuito: precios estimados, no cotizaciones OPRA)' : `${b}, cadena de opciones de sus datos de mercado`,
     noticias: noticias
-        ? `Alpaca (Benzinga), últimas ${HORAS_NOTICIAS} h, clasificadas por palabras clave`
+        ? `${esAlpaca ? 'Alpaca (Benzinga)' : b}, últimas ${HORAS_NOTICIAS} h, clasificadas por palabras clave`
         : 'No disponibles en esta actualización: se recomendó sin noticias',
-    tecnico: 'RSI 14, MACD 12/26/9, EMA 20, ADX 14 y Bollinger 20/2 con las barras diarias de Alpaca',
-});
+    tecnico: `RSI 14, MACD 12/26/9, EMA 20, ADX 14 y Bollinger 20/2 con las barras diarias de ${b}`,
+    };
+};
 
 // Corre un recomendador sin que el error de una estrategia tumbe a las demás
 const correr = async (nombre, datos) => {
@@ -222,7 +226,7 @@ const evaluarEmpresa = async (ticker, nombres) => {
     const datos = await descargarDatos([ticker]);
 
     if (!(Number(datos.spots?.[ticker]) > 0)) {
-        throw boom.notFound(`Alpaca no tiene precio para ${ticker}: revisa que el ticker exista y cotice en EE.UU.`);
+        throw boom.notFound(`${etiquetaBroker()} no tiene precio para ${ticker}: revisa que el ticker exista y cotice en EE.UU.`);
     }
 
     const resumenNoticias = datos.noticias?.[ticker] ?? null;

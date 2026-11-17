@@ -60,8 +60,8 @@ export const enviarSinDuplicar = async (broker, orden) => {
             throw boom.badRequest('La bolsa de valores está cerrada. Las órdenes de opciones solo se pueden enviar de 9:30 AM a 4:00 PM (hora de Nueva York).');
         }
         if (/insufficient|buying power|uncovered|not enough|not allowed|permission/i.test(motivo)) {
-            throw boom.badData(`Alpaca rechazó la orden: ${motivo}`);
+            throw boom.badData(`El broker rechazó la orden: ${motivo}`);
         }
-        throw boom.badGateway(`Alpaca rechazó la orden: ${motivo}`);
+        throw boom.badGateway(`El broker rechazó la orden: ${motivo}`);
     }
 };

@@ -7,7 +7,7 @@ import boom from '@hapi/boom';
 import mongoose from 'mongoose';
 import config from '../../../config/config.js';
 import FinancieroCache from '../models/FinancieroCache.js';
-import { getBroker } from './brokers/index.js';
+import { etiquetaBroker, getBroker } from './brokers/index.js';
 
 const TICKER_VALIDO = /^[A-Za-z][A-Za-z.]{0,9}$/;
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -218,7 +218,7 @@ export const obtenerFinanciero = async (query = {}) => {
         precio,
         ...metricas,
         anios_fiscales: anuales.anios.map((a) => a.fin),
-        fuente: 'SEC EDGAR (10-K) + precio de Alpaca',
+        fuente: `SEC EDGAR (10-K) + precio de ${etiquetaBroker()}`,
         desde_cache: anuales.cache,
     };
 };

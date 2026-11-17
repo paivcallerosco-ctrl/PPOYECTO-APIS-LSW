@@ -2,7 +2,7 @@ import boom from '@hapi/boom';
 import PMCC from '../models/pmcc.js';
 import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from '../services/referencias.service.js';
-import { getBroker, getBrokerDeOrden, nombreParaGuardar } from '../services/brokers/index.js';
+import { etiquetaBroker, getBroker, getBrokerDeOrden, nombreParaGuardar } from '../services/brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
 import {
@@ -396,7 +396,7 @@ export const ejecutar = async (id) => {
 
         throw boom.badData(
             `No se puede ejecutar: las primas de ${detalle} vienen del modelo Black-Scholes, no del mercado. ` +
-            'Vuelve a guardar la PMCC enviando prima_leaps y prima_short reales de la cadena de Alpaca.'
+            `Vuelve a guardar la PMCC enviando prima_leaps y prima_short reales de la cadena de ${etiquetaBroker()}.`
         );
     }
 
@@ -692,7 +692,7 @@ export const eliminar = async (id) => {
     const doc = await cargar(id);
 
     if (['ENVIADA', 'PARCIAL', 'ABIERTA'].includes(doc.estado)) {
-        throw boom.conflict(`No se puede borrar una PMCC en ${doc.estado}: tiene una orden o posición viva en Alpaca. Ciérrala allá primero.`);
+        throw boom.conflict(`No se puede borrar una PMCC en ${doc.estado}: tiene una orden o posición viva en ${etiquetaBroker(doc.broker?.nombre)}. Ciérrala allá primero.`);
     }
 
     await doc.deleteOne();

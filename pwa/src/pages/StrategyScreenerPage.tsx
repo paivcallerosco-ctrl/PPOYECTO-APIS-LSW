@@ -4,6 +4,7 @@
 // FIC: Single strategy-screener page (3 modes) with real data only.
 import { Usuarios } from '../components/Usuarios';
 import { useEffect, useState } from 'react';
+import { nombreBroker } from '../broker/broker';
 import type { CoreConfig, Modo, PlanInput, StrategyId } from '../types/screener';
 import TopBar, { type Vista } from '../components/TopBar';
 import PosicionesPage from './PosicionesPage';
@@ -186,7 +187,7 @@ export default function StrategyScreenerPage() {
           <div className="chart-bar">
             <b className="num" style={{ color: 'var(--text-strong)' }}>{ticker}</b>
             <span className="muted" style={{ fontSize: 12 }}>Diario</span>
-            <span className="tag ok" title="Precios, noticias y opciones de Alpaca">Datos de Alpaca{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
+            <span className="tag ok" title={`Precios, noticias y opciones de ${nombreBroker()}`}>Datos de {nombreBroker()}{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
             <div className="seg">
               {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={rango === v ? 'on' : ''} onClick={() => setRango(v as number)}>{t}</button>)}
             </div>
@@ -237,7 +238,7 @@ export default function StrategyScreenerPage() {
           </div>
           <EventTables a={a} resaltado={resaltado} onResaltar={setResaltado} />
         </>}
-        <p className="foot">Precios, noticias y opciones de Alpaca (cuenta paper); fundamentales de los reportes anuales a la SEC; juntas FOMC de la Reserva Federal. Información educativa, no es asesoría de inversión. El sistema sugiere; la persona decide y ejecuta.</p>
+        <p className="foot">Precios, noticias y opciones de {nombreBroker()} (cuenta paper); fundamentales de los reportes anuales a la SEC; juntas FOMC de la Reserva Federal. Información educativa, no es asesoría de inversión. El sistema sugiere; la persona decide y ejecuta.</p>
       </main>}
     </>
   );

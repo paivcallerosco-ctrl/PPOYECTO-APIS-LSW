@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { fechaLarga, habilesHasta, hoyUtc } from '../lib/dates';
 import { useEmpresas } from '../hooks/useMercado';
 import { SesionBox } from './ApiRecomendaciones';
+import { BROKERS, guardarBroker, leerBroker, type BrokerId } from '../broker/broker';
 
 const hoyMercado = (): string => fechaLarga(habilesHasta(hoyUtc(), 1)[0]);
 
@@ -26,6 +27,7 @@ export default function TopBar({ vista, onTicker }: Props) {
   const [q, setQ] = useState('');
   const [aviso, setAviso] = useState<string | null>(null);
   const abierto = mercadoAbierto();
+  const broker = leerBroker();
   const { empresas } = useEmpresas();
   return (
     <header className="topbar">
@@ -49,7 +51,15 @@ export default function TopBar({ vista, onTicker }: Props) {
       </form>
       <div className="tags">
         <span className={`tag ${abierto ? 'ok' : ''}`}><span className="dot" style={{ background: abierto ? 'var(--up)' : 'var(--dim)' }} />{abierto ? 'Mercado abierto' : <>Cerrado<span className="hide-sm">&nbsp;· {hoyMercado()}</span></>}</span>
-        <span className="tag info hide-sm">Alpaca paper</span>
+        <label className="tag info hide-sm" title="Broker con el que se consultan datos y se mandan órdenes">
+          Broker&nbsp;
+          <select value={broker} aria-label="Broker" onChange={(e) => {
+            const id = e.target.value as BrokerId;
+            if (id !== broker && guardarBroker(id)) window.location.reload();
+          }}>
+            {BROKERS.filter((b) => b.id !== 'ibkr' || broker === 'ibkr').map((b) => <option key={b.id} value={b.id}>{b.nombre} · paper</option>)}
+          </select>
+        </label>
         <SesionBox />
       </div>
     </header>
