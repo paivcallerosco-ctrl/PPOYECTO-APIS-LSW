@@ -63,7 +63,15 @@ test('obtenerCadenaVivo: ticker inválido o broker desconocido → 400; Webull o
     config.IBKR_ACCOUNT_ID = '';
     await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'ibkr' }), (e) => e.output.statusCode === 503);
     config.IBKR_ACCOUNT_ID = cuentaIbkr;
-    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'webull' }), (e) => e.output.statusCode === 503);
+    // Sin llaves de Webull (aunque el .env de quien corre la prueba sí las tenga) → 503 y no se llama a Webull
+    const llavesWebull = [config.WEBULL_APP_KEY, config.WEBULL_APP_SECRET];
+    config.WEBULL_APP_KEY = '';
+    config.WEBULL_APP_SECRET = '';
+    try {
+        await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'webull' }), (e) => e.output.statusCode === 503);
+    } finally {
+        [config.WEBULL_APP_KEY, config.WEBULL_APP_SECRET] = llavesWebull;
+    }
 });
 
 test('controlador de /cadenas-opciones/:ticker/vivo responde 200 con los contratos y sin aviso de obsoleta', async () => {
