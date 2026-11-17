@@ -6,22 +6,25 @@
 import type { Analisis, CoreConfig, CoreDef, CoreLectura, CorePuntaje, Evaluacion, Plan, ResultadoBacktest, ResultadoMC, StrategyId } from '../types/screener';
 import { diasEntre, fechaCorta } from './dates';
 import { limitar } from './quant';
+import { nombreBroker } from '../broker/broker';
 import { backtest, construirPlan, monteCarlo, nivelVol, varianteRatio } from './strategies';
 
+const BROKER = nombreBroker(); // se lee al cargar: cambiar de broker recarga la página
+
 export const CORES: CoreDef[] = [
-  { id: 'sr', nombre: 'Soportes y resistencias', grupo: 'GRAFICA', descripcion: 'Niveles donde el precio rebotó varias veces (más toques = más fuerte)', pesoBase: 6, razonPeso: 'Marca dónde conviene poner los strikes, pero los niveles se rompen seguido.', fuente: 'Precios de Alpaca', color: '#8b95a7' },
-  { id: 'tendencia', nombre: 'Tendencia y cruces', grupo: 'GRAFICA', descripcion: 'Media de 20 días contra la de 50 y sus cruces', pesoBase: 8, razonPeso: 'La dirección del precio dice si la estrategia tiene el viento a favor.', fuente: 'Precios de Alpaca', color: '#e3a03b' },
-  { id: 'indicadores', nombre: 'Indicadores', grupo: 'GRAFICA', descripcion: 'RSI 14 · MACD 12/26/9 · ADX 14 · Bollinger 20/2', pesoBase: 6, razonPeso: 'Confirman el momento de entrada (sobrecompra, fuerza de la tendencia); son de corto plazo.', fuente: 'Precios de Alpaca' },
-  { id: 'actividad', nombre: 'Actividad de opciones', grupo: 'GRAFICA', descripcion: 'Contratos con volumen mayor a su open interest (dinero nuevo entrando)', pesoBase: 4, razonPeso: 'Muestra dónde entra dinero nuevo en opciones, pero es una señal de un solo día.', fuente: 'Opciones de Alpaca', color: '#3fb6c9' },
-  { id: 'noticias', nombre: 'Noticias', grupo: 'GRAFICA', descripcion: 'Tipo de evento, tono e impacto', pesoBase: 4, razonPeso: 'Las noticias fuertes mueven el precio, pero su efecto se diluye en pocos días.', fuente: 'Noticias de Alpaca (Benzinga)', color: '#d9b44a' },
-  { id: 'calendario', nombre: 'Calendario de eventos', grupo: 'GRAFICA', descripcion: 'Resultados, FOMC, ex-dividendo y vencimientos antes de que venza la operación', pesoBase: 2, razonPeso: 'Avisa de resultados o juntas de la Fed antes del vencimiento; pocas veces cambia la decisión.', fuente: 'Alpaca, Reserva Federal', color: '#9aa4b5' },
-  { id: 'historia', nombre: 'Historia 2 años', grupo: 'EMPRESA', descripcion: 'Cuánto subió en 2 años, su peor caída y qué tanto estuvo arriba de su promedio de 200 días', pesoBase: 10, razonPeso: 'Dos años de comportamiento real: si sube sin desplomes, quedarse con la acción es menos riesgoso.', fuente: 'Precios de Alpaca (2 años)' },
-  { id: 'volatilidad', nombre: 'Volatilidad', grupo: 'EMPRESA', descripcion: 'IV real contra la volatilidad histórica (IV Rank cuando hay historia)', pesoBase: 12, razonPeso: 'Es lo que más mueve el precio de una opción: decide si conviene comprarla o venderla.', fuente: 'Opciones de Alpaca' },
+  { id: 'sr', nombre: 'Soportes y resistencias', grupo: 'GRAFICA', descripcion: 'Niveles donde el precio rebotó varias veces (más toques = más fuerte)', pesoBase: 6, razonPeso: 'Marca dónde conviene poner los strikes, pero los niveles se rompen seguido.', fuente: `Precios de ${BROKER}`, color: '#8b95a7' },
+  { id: 'tendencia', nombre: 'Tendencia y cruces', grupo: 'GRAFICA', descripcion: 'Media de 20 días contra la de 50 y sus cruces', pesoBase: 8, razonPeso: 'La dirección del precio dice si la estrategia tiene el viento a favor.', fuente: `Precios de ${BROKER}`, color: '#e3a03b' },
+  { id: 'indicadores', nombre: 'Indicadores', grupo: 'GRAFICA', descripcion: 'RSI 14 · MACD 12/26/9 · ADX 14 · Bollinger 20/2', pesoBase: 6, razonPeso: 'Confirman el momento de entrada (sobrecompra, fuerza de la tendencia); son de corto plazo.', fuente: `Precios de ${BROKER}` },
+  { id: 'actividad', nombre: 'Actividad de opciones', grupo: 'GRAFICA', descripcion: 'Contratos con volumen mayor a su open interest (dinero nuevo entrando)', pesoBase: 4, razonPeso: 'Muestra dónde entra dinero nuevo en opciones, pero es una señal de un solo día.', fuente: `Opciones de ${BROKER}`, color: '#3fb6c9' },
+  { id: 'noticias', nombre: 'Noticias', grupo: 'GRAFICA', descripcion: 'Tipo de evento, tono e impacto', pesoBase: 4, razonPeso: 'Las noticias fuertes mueven el precio, pero su efecto se diluye en pocos días.', fuente: BROKER === 'Alpaca' ? 'Noticias de Alpaca (Benzinga)' : `Noticias de ${BROKER}`, color: '#d9b44a' },
+  { id: 'calendario', nombre: 'Calendario de eventos', grupo: 'GRAFICA', descripcion: 'Resultados, FOMC, ex-dividendo y vencimientos antes de que venza la operación', pesoBase: 2, razonPeso: 'Avisa de resultados o juntas de la Fed antes del vencimiento; pocas veces cambia la decisión.', fuente: `${BROKER}, Reserva Federal`, color: '#9aa4b5' },
+  { id: 'historia', nombre: 'Historia 2 años', grupo: 'EMPRESA', descripcion: 'Cuánto subió en 2 años, su peor caída y qué tanto estuvo arriba de su promedio de 200 días', pesoBase: 10, razonPeso: 'Dos años de comportamiento real: si sube sin desplomes, quedarse con la acción es menos riesgoso.', fuente: `Precios de ${BROKER} (2 años)` },
+  { id: 'volatilidad', nombre: 'Volatilidad', grupo: 'EMPRESA', descripcion: 'IV real contra la volatilidad histórica (IV Rank cuando hay historia)', pesoBase: 12, razonPeso: 'Es lo que más mueve el precio de una opción: decide si conviene comprarla o venderla.', fuente: `Opciones de ${BROKER}` },
   { id: 'financiero', nombre: 'Financiero', grupo: 'EMPRESA', descripcion: 'Altman Z, Piotroski, P/E y deuda/EBITDA', pesoBase: 8, razonPeso: 'Una empresa con malas finanzas puede caer fuerte aunque el contrato se vea bien.', fuente: 'Reportes anuales a la SEC' },
-  { id: 'liquidez', nombre: 'Liquidez', grupo: 'EMPRESA', descripcion: 'Volumen en dólares, spread y open interest de las opciones', pesoBase: 10, razonPeso: 'Sin volumen ni spread angosto la orden se llena caro o no se llena.', fuente: 'Alpaca' },
-  { id: 'bs', nombre: 'Precio y griegas', grupo: 'OPCION', descripcion: 'Qué tan eficiente es la estructura con los precios reales', pesoBase: 12, razonPeso: 'Dice si el contrato conviene con sus precios reales: es el centro de la decisión.', fuente: 'Cadena de opciones de Alpaca' },
-  { id: 'montecarlo', nombre: 'Monte Carlo', grupo: 'OPCION', descripcion: '4,000 caminos del precio con la IV real', pesoBase: 12, razonPeso: 'Es la probabilidad de ganar con la volatilidad real del mercado.', fuente: 'Cálculo con datos de Alpaca' },
-  { id: 'backtest', nombre: 'Backtesting', grupo: 'OPCION', descripcion: 'La misma estructura en los movimientos reales del pasado', pesoBase: 6, razonPeso: 'Prueba la estructura con lo que pasó de verdad, aunque el pasado no se repite igual.', fuente: 'Precios de Alpaca' },
+  { id: 'liquidez', nombre: 'Liquidez', grupo: 'EMPRESA', descripcion: 'Volumen en dólares, spread y open interest de las opciones', pesoBase: 10, razonPeso: 'Sin volumen ni spread angosto la orden se llena caro o no se llena.', fuente: BROKER },
+  { id: 'bs', nombre: 'Precio y griegas', grupo: 'OPCION', descripcion: 'Qué tan eficiente es la estructura con los precios reales', pesoBase: 12, razonPeso: 'Dice si el contrato conviene con sus precios reales: es el centro de la decisión.', fuente: `Cadena de opciones de ${BROKER}` },
+  { id: 'montecarlo', nombre: 'Monte Carlo', grupo: 'OPCION', descripcion: '4,000 caminos del precio con la IV real', pesoBase: 12, razonPeso: 'Es la probabilidad de ganar con la volatilidad real del mercado.', fuente: `Cálculo con datos de ${BROKER}` },
+  { id: 'backtest', nombre: 'Backtesting', grupo: 'OPCION', descripcion: 'La misma estructura en los movimientos reales del pasado', pesoBase: 6, razonPeso: 'Prueba la estructura con lo que pasó de verdad, aunque el pasado no se repite igual.', fuente: `Precios de ${BROKER}` },
 ];
 
 export const GRUPOS: Record<CoreDef['grupo'], string> = {
@@ -54,7 +57,7 @@ export const lecturas = (a: Analisis): CoreLectura[] => {
     { id: 'tendencia', lectura: `${a.tendencia > 0.2 ? 'Alcista' : a.tendencia < -0.2 ? 'Bajista' : 'Lateral'}${ultCruce ? ` · cruce ${ultCruce.tipo === 'COMPRA' ? '↑' : '↓'} ${fechaCorta(a.velas[ultCruce.idx].fecha)}` : ''}` },
     { id: 'indicadores', lectura: `RSI ${a.rsi.toFixed(0)} · ADX ${a.adx.toFixed(0)}` },
     { id: 'actividad', lectura: a.actividad ? `${a.actividad.totalInusuales} inusuales · P/C ${a.actividad.putCall != null ? f2(a.actividad.putCall) : '—'}` : 'sin datos' },
-    { id: 'noticias', lectura: `${a.nivelNoticias.replace('_', ' ').toLowerCase()} · ${a.tonoNoticias > 0.2 ? 'positivo' : a.tonoNoticias < -0.2 ? 'negativo' : 'neutro'}` },
+    { id: 'noticias', lectura: BROKER !== 'Alpaca' && !a.noticias.length ? `sin datos · ${BROKER}` : `${a.nivelNoticias.replace('_', ' ').toLowerCase()} · ${a.tonoNoticias > 0.2 ? 'positivo' : a.tonoNoticias < -0.2 ? 'negativo' : 'neutro'}` },
     { id: 'calendario', lectura: prox ? `${prox.tipo === 'RESULTADOS' ? 'Resultados' : prox.tipo === 'OPEX' ? 'Vencimiento' : prox.tipo === 'FOMC' ? 'FOMC' : 'Ex-div'} ${fechaCorta(prox.fecha)}` : 'sin datos' },
     { id: 'historia', lectura: a.historia ? `${a.historia.rendimiento >= 0 ? '+' : ''}${pct(a.historia.rendimiento, 0)} · caída ${pct(a.historia.caidaMax, 0)}` : 'menos de 2 años' },
     { id: 'volatilidad', lectura: a.ivFuente === 'ALPACA' ? `IV ${pct(a.iv, 0)} · ${a.ivRank != null ? `Rank ${a.ivRank.toFixed(0)}` : `IV/HV ${f2(a.primaVol)}`}` : `Sin IV · HV20 ${pct(a.hv20, 0)}` },
@@ -129,8 +132,12 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }
 
   // Noticias
+  if (BROKER !== 'Alpaca' && !a.noticias.length) {
+    out.push({ id: 'noticias', sub: 0, razon: `Sin datos: ${BROKER} no entrega noticias, este core no cuenta.`, sinDatos: true });
+  } else {
   const not = vendeVol ? 80 - 55 * ruido + 15 * tono : id === 'pmcc' ? 55 + 35 * tono - 10 * ruido : 45 + 45 * ruido;
   out.push({ id: 'noticias', sub: limitar(not), razon: `Actividad ${a.nivelNoticias.toLowerCase().replace('_', ' ')}, tono ${f2(tono)}. ${vendeVol ? 'Vender volatilidad con noticias fuertes es riesgoso.' : id === 'pmcc' ? 'Tono positivo ayuda a la LEAPS.' : 'Las noticias traen el movimiento que esta estrategia compra.'}` });
+  }
 
   // Calendario: eventos reales antes del vencimiento de la operación
   if (a.calendario.length) {
@@ -173,7 +180,7 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   const nv = nivelVol(a);
   const conRank = a.ivRank != null;
   const txtIv = a.ivFuente !== 'ALPACA'
-    ? 'Sin IV real de Alpaca: se usa la HV20 como IV (IV/HV = 1).'
+    ? `Sin IV real de ${BROKER}: se usa la HV20 como IV (IV/HV = 1).`
     : conRank
       ? `IV Rank ${a.ivRank!.toFixed(0)} con ${a.ivDiasHistoria} días de historia → opciones ${nv >= 66 ? 'caras' : nv <= 33 ? 'baratas' : 'a precio normal'}.`
       : `IV / HV20 = ${f2(a.primaVol)} → opciones ${nv >= 66 ? 'caras' : nv <= 33 ? 'baratas' : 'a precio normal'}.`;
@@ -245,7 +252,7 @@ const vetos = (a: Analisis, id: StrategyId, plan: Plan): string[] => {
   if ((id === 'wheel' || id === 'pmcc') && z != null && z < 1.81) v.push(`Altman Z ${z.toFixed(2)} < 1.81 (reportes a la SEC): riesgo financiero, no conviene quedarse con la acción.`);
   if (a.spreadOpciones != null && a.spreadOpciones > 0.1) v.push(`Spread de las opciones en el dinero de ${pct(a.spreadOpciones)} (más de 10%): ilíquida.`);
   if (id === 'wheel' && a.nivelNoticias === 'ALTO' && a.tonoNoticias < -0.2) v.push('Noticias fuertes y negativas: The Wheel se descarta.');
-  if (id === 'ratio_backspread' && varianteRatio(a) === 'RATIO' && plan.maxPerdida === 'ILIMITADA') v.push('Ratio 1×2 deja una call vendida descubierta: Alpaca la rechaza en paper.');
+  if (id === 'ratio_backspread' && varianteRatio(a) === 'RATIO' && plan.maxPerdida === 'ILIMITADA') v.push('Ratio 1×2 deja una call vendida descubierta: ' + BROKER + ' la rechaza en paper.');
   // Misma regla que el recomendador del PMCC: en 2 años debe haber subido y sin caídas de más de 50%
   if (id === 'pmcc' && a.historia && a.historia.rendimiento <= 0) v.push(`PMCC: en 2 años no subió (${pct(a.historia.rendimiento)}).`);
   if (id === 'pmcc' && a.historia && a.historia.caidaMax < -0.5) v.push(`PMCC: en 2 años llegó a caer ${pct(-a.historia.caidaMax)} desde un máximo.`);
