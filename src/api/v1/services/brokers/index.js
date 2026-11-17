@@ -59,4 +59,11 @@ export const nombreBroker = (nombre = 'alpaca') => {
     return String(ctx.broker ?? nombre ?? 'alpaca').trim().toLowerCase();
 };
 
-export default { getBroker, getBrokerDeOrden, nombreBroker, nombreParaGuardar };
+// Nombre del broker para mostrarlo en textos y mensajes ("Alpaca", "Webull", "IBKR"); la cabecera x-broker gana.
+const ETIQUETAS = { alpaca: 'Alpaca', webull: 'Webull', ibkr: 'IBKR' };
+export const etiquetaBroker = (nombre = 'alpaca') => {
+    const clave = nombreBroker(nombre);
+    return ETIQUETAS[clave] ?? clave;
+};
+
+export default { getBroker, getBrokerDeOrden, nombreBroker, nombreParaGuardar, etiquetaBroker };

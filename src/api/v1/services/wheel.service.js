@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import Posicion from '../models/Posicion.js';
 import { griegas } from '../quant/valuar.js';
 import { validarObjectId, validarReferencias } from './referencias.service.js';
-import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
+import { etiquetaBroker, getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
 import { construirOCC, leerOCC } from '../utils/occ.js';
 import { apartar as apartarOrden, liberar as liberarOrden, enviarSinDuplicar } from './ordenSegura.service.js';
 
@@ -688,7 +688,7 @@ const valorOpcionActual = async (broker, p, S) => {
         const cotizacion = (crudo?.snapshots ?? {})[occ]?.latestQuote;
         const bid = Number(cotizacion?.bp);
         const ask = Number(cotizacion?.ap);
-        if (bid > 0 && ask >= bid) return { valor: (bid + ask) / 2, fuente: 'MERCADO (mid bid/ask de Alpaca)' };
+        if (bid > 0 && ask >= bid) return { valor: (bid + ask) / 2, fuente: `MERCADO (mid bid/ask de ${etiquetaBroker()})` };
     } catch (error) {
         console.warn(`wheel.estadoEnVivo: sin cotización de ${p.ticker} ${tipo} ${p.strike} (${error.message}); se usa el valor intrínseco.`);
     }
