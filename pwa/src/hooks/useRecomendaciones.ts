@@ -22,9 +22,11 @@ export interface EstadoRecomendaciones {
   /** "Analizando 4 de 10 empresas…" mientras se revisan las empresas de la base. */
   progreso: string | null;
   error: string | null;
+  /** Aviso del backend cuando valuó contratos sin cotización con precio teórico (mercado cerrado, plan sin datos). */
+  teoricos: string | null;
 }
 
-const vacio: EstadoRecomendaciones = { filas: [], descartadas: [], cargando: true, progreso: null, error: null };
+const vacio: EstadoRecomendaciones = { filas: [], descartadas: [], cargando: true, progreso: null, error: null, teoricos: null };
 
 // ---------- caché ----------
 const cache = new Map<string, { hasta: number; promesa: Promise<RespuestaRecomendaciones> }>();
@@ -48,11 +50,12 @@ const enLotes = async <T, R>(items: T[], n: number, fn: (x: T, i: number) => Pro
   return out;
 };
 
-export default function useRecomendaciones(modo: Modo, estrategia: StrategyId, ticker: string, empresasBase: string[], recargar: number): EstadoRecomendaciones {
+export default function useRecomendaciones(modo: Modo, estrategia: StrategyId, ticker: string, empresasBase: string[], recargar: number, activo = true): EstadoRecomendaciones {
   const [estado, setEstado] = useState<EstadoRecomendaciones>(vacio);
   const base = empresasBase.join(',');
 
   useEffect(() => {
+    if (!activo) { setEstado(vacio); return; }
     let vivo = true;
     const poner = (e: Partial<EstadoRecomendaciones>) => { if (vivo) setEstado((s) => ({ ...s, ...e })); };
     setEstado(vacio);
@@ -61,13 +64,13 @@ export default function useRecomendaciones(modo: Modo, estrategia: StrategyId, t
         if (modo === 'EMPRESA') {
           const r = await pedirRec({ ticker });
           const filas = filasDeEmpresa(r, ticker);
-          poner({ filas: filas.filter((f) => f.override), descartadas: filas.filter((f) => !f.override), cargando: false });
+          poner({ filas: filas.filter((f) => f.override), descartadas: filas.filter((f) => !f.override), cargando: false, teoricos: [r.fuente_datos?.respaldo_alpaca, r.fuente_datos?.precios_teoricos].filter(Boolean).join(' ') || null });
           return;
         }
         const ids = modo === 'ESTRATEGIA' ? [estrategia] : IDS;
         const r = await pedirRec(modo === 'ESTRATEGIA' ? { estrategia } : {});
         const universo = filasDeUniverso(r, ids);
-        poner({ filas: universo.filas, descartadas: universo.descartadas });
+        poner({ filas: universo.filas, descartadas: universo.descartadas, teoricos: [r.fuente_datos?.respaldo_alpaca, r.fuente_datos?.precios_teoricos].filter(Boolean).join(' ') || null });
         // Empresas de la base que el backend no revisó en su universo: se piden una por una (modo EMPRESA)
         const vistas = new Set([...universo.filas, ...universo.descartadas].map((f) => `${f.estrategia}|${f.ticker}`));
         const faltan = empresasBase.filter((t) => ids.some((id) => !vistas.has(`${id}|${t}`)));
@@ -98,7 +101,7 @@ export default function useRecomendaciones(modo: Modo, estrategia: StrategyId, t
       }
     })();
     return () => { vivo = false; };
-  }, [modo, estrategia, ticker, base, recargar]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [modo, estrategia, ticker, base, recargar, activo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return estado;
 }

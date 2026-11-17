@@ -1,0 +1,378 @@
+// FIC: Servicios HTTP hacia el backend del equipo (Express, puerto 3020). Solo fetch nativo, AbortSignal opcional,
+// 2 reintentos en 5xx/429 (backoff 1 s / 2 s). Las rutas que guardan o mandan órdenes llevan el token de POST /auth.
+// FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
+import { nombreBroker } from '../broker/broker';
+import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
+
+// En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
+export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1';
+
+interface Respuesta<T> {
+  message: string;
+  data: T;
+  success: boolean;
+}
+
+export class ErrorApi extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+// ---- Sesión (token JWT de POST /auth) ----
+const CLAVE_SESION = 'balines.sesion';
+
+export interface Sesion {
+  token: string;
+  expira_en: string;
+  usuario: { id: string; nombre: string; email: string };
+}
+
+export const leerSesion = (): Sesion | null => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(CLAVE_SESION) ?? 'null') as Sesion | null;
+    if (!s || new Date(s.expira_en).getTime() <= Date.now()) return null;
+    return s;
+  } catch {
+    return null;
+  }
+};
+
+const guardarSesion = (s: Sesion | null) => {
+  try {
+    if (s) sessionStorage.setItem(CLAVE_SESION, JSON.stringify(s));
+    else sessionStorage.removeItem(CLAVE_SESION);
+  } catch { /* sin almacenamiento: la sesión dura lo que la pestaña */ }
+  window.dispatchEvent(new Event(EVENTO_SESION));
+};
+
+/** Avisa a todos los componentes cuando se inicia o cierra sesión. */
+export const EVENTO_SESION = 'balines:sesion';
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// El servidor acepta 150 peticiones por minuto por equipo. La pantalla se queda en 110 para no rebasarlo cuando revisa
+// muchas empresas a la vez: si ya se usaron, la siguiente petición espera su turno (no se pierde).
+const LIMITE_POR_MINUTO = 110;
+const marcas: number[] = [];
+const turno = async () => {
+  for (;;) {
+    const ahora = Date.now();
+    while (marcas.length && ahora - marcas[0] >= 60_000) marcas.shift();
+    if (marcas.length < LIMITE_POR_MINUTO) { marcas.push(ahora); return; }
+    await esperar(60_000 - (ahora - marcas[0]) + 50);
+  }
+};
+
+export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}, intentos = 2): Promise<T> => {
+  const sesion = leerSesion();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...((init.headers as Record<string, string>) ?? {}) };
+  if (sesion && !headers.Authorization) headers.Authorization = `Bearer ${sesion.token}`;
+
+  for (let k = 0; ; k++) {
+    let res: Response;
+    try {
+      await turno();
+      res = await fetch(`${API_URL}${ruta}`, { ...init, headers });
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') throw error;
+      throw new ErrorApi('No hay conexión con la API. ¿Está corriendo "npm run dev" en la carpeta del backend?', 0);
+    }
+    // Solo se reintentan fallas pasajeras. 503 = falta configurar algo (llaves, base): reintentar no lo arregla.
+    // 429 = demasiadas peticiones: se espera lo que pide el servidor (máximo 1 minuto) y se reintenta hasta 2 veces
+    if (res.status === 429 && k < Math.max(intentos, 2)) {
+      const seg = Number(res.headers.get('Retry-After'));
+      await esperar(Math.min(60, Number.isFinite(seg) && seg > 0 ? seg : 20) * 1000);
+      continue;
+    }
+    if ((res.status === 500 || res.status === 502 || res.status === 504) && k < intentos) {
+      await esperar(1000 * (k + 1));
+      continue;
+    }
+    let cuerpo: Respuesta<T> | null = null;
+    try {
+      cuerpo = (await res.json()) as Respuesta<T>;
+    } catch { /* respuesta sin JSON */ }
+    if (res.status === 401) guardarSesion(null);
+    if (!res.ok || !cuerpo || cuerpo.success === false) throw new ErrorApi(cuerpo?.message || `HTTP ${res.status}`, res.status);
+    return cuerpo.data;
+  }
+};
+
+export const iniciarSesion = async (email: string, password: string): Promise<Sesion> => {
+  const s = await fetchConReintento<Sesion>('/auth', { method: 'POST', body: JSON.stringify({ email, password }) }, 0);
+  guardarSesion(s);
+  return s;
+};
+
+export const cerrarSesion = () => guardarSesion(null);
+
+// ---- Lecturas (libres, no piden token) ----
+
+export const getSalud = (signal?: AbortSignal) =>
+  fetchConReintento<{ status: string; servicios: Record<string, string> }>('/health', { signal }, 0);
+
+/** GET /recomendaciones: modos LIBRE (sin params), ESTRATEGIA (?estrategia=) y EMPRESA (?ticker=). */
+export const getRecomendaciones = (params: { estrategia?: StrategyId; ticker?: string; refrescar?: boolean }, signal?: AbortSignal) => {
+  const q = new URLSearchParams();
+  if (params.estrategia) q.set('estrategia', params.estrategia);
+  if (params.ticker) q.set('ticker', params.ticker);
+  if (params.refrescar) q.set('refrescar', 'true');
+  return fetchConReintento<RespuestaRecomendaciones>(`/recomendaciones${q.toString() ? `?${q}` : ''}`, { signal });
+};
+
+/** GET /mercado/barras: velas diarias reales (Alpaca, feed IEX) → formato de la gráfica. */
+export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal): Promise<Vela[]> => {
+  const r = await fetchConReintento<{ ticker: string; barras: { t: string; o: number; h: number; l: number; c: number; v: number }[] }>(
+    `/mercado/barras?ticker=${encodeURIComponent(ticker)}&dias=${dias}`, { signal });
+  return r.barras.map((b) => ({ fecha: b.t.slice(0, 10), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+};
+
+interface ContratoVivo {
+  occ: string;
+  tipo: 'CALL' | 'PUT';
+  strike: number;
+  fecha_vencimiento: string;
+  bid: number | null;
+  ask: number | null;
+  prima: number | null;
+  volumen: number | null;
+  alpaca: { iv: number | null; delta: number | null; gamma: number | null; theta: number | null; vega: number | null };
+}
+
+const numONull = (x: unknown): number | null => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
+
+/** Cadena real de opciones de un vencimiento (Alpaca): bid/ask, precio medio, IV y griegas por contrato. */
+export const getCadena = async (ticker: string, vencimiento: string, signal?: AbortSignal): Promise<Contrato[]> => {
+  const r = await fetchConReintento<{ contratos: ContratoVivo[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vivo?vencimiento=${vencimiento}`, { signal });
+  return (r.contratos ?? []).map((c) => ({
+    occ: c.occ, tipo: c.tipo, strike: Number(c.strike), vence: c.fecha_vencimiento,
+    bid: numONull(c.bid), ask: numONull(c.ask), prima: numONull(c.prima), volumen: numONull(c.volumen),
+    iv: numONull(c.alpaca?.iv), delta: numONull(c.alpaca?.delta), gamma: numONull(c.alpaca?.gamma), theta: numONull(c.alpaca?.theta), vega: numONull(c.alpaca?.vega),
+  }));
+};
+
+/** IV real en el dinero (la calcula el backend con la cadena de Alpaca y guarda la del día para el IV Rank). */
+export const getVolatilidad = async (ticker: string, signal?: AbortSignal): Promise<IvReal> => {
+  const r = await fetchConReintento<{ iv: number; vencimiento: string; contratos: number; spread: number | null; dias_historia: number; iv_rank: number | null; iv_percentil: number | null }>(
+    `/volatilidad?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return { iv: r.iv, vencimiento: r.vencimiento, contratos: r.contratos, spread: r.spread, diasHistoria: r.dias_historia, ivRank: r.iv_rank, ivPercentil: r.iv_percentil };
+};
+
+interface DividendoApi { ex_dividendo: string; pago: string | null; monto: number | null }
+const dividendo = (d: DividendoApi | null) => (d ? { exDividendo: d.ex_dividendo, pago: d.pago, monto: d.monto } : null);
+
+/** Calendario real: ex-dividendo (Alpaca), vencimientos mensuales, FOMC y resultados (si el servidor tiene la fuente). */
+export const getCalendario = async (ticker: string, signal?: AbortSignal): Promise<CalendarioEmpresa> => {
+  const r = await fetchConReintento<{ dividendos: { proximo: DividendoApi | null; ultimo: DividendoApi | null }; opex: string[]; fomc: string[]; resultados: { fecha: string; horario: string | null } | null }>(
+    `/calendario?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return { dividendoProximo: dividendo(r.dividendos?.proximo ?? null), dividendoUltimo: dividendo(r.dividendos?.ultimo ?? null), opex: r.opex ?? [], fomc: r.fomc ?? [], resultados: r.resultados ?? null };
+};
+
+/** Actividad de opciones: volumen contra open interest (Alpaca). */
+export const getActividad = async (ticker: string, signal?: AbortSignal): Promise<ActividadOpciones> => {
+  const r = await fetchConReintento<{
+    volumen_calls: number; volumen_puts: number; open_interest_calls: number; open_interest_puts: number; put_call_volumen: number | null; total_inusuales: number;
+    inusuales: { occ: string; tipo: 'CALL' | 'PUT'; strike: number; fecha_vencimiento: string; volumen: number; open_interest: number; ratio: number | null; prima_total: number | null }[];
+  }>(`/opciones/actividad-inusual?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return {
+    volumenCalls: r.volumen_calls, volumenPuts: r.volumen_puts, openInterestCalls: r.open_interest_calls, openInterestPuts: r.open_interest_puts,
+    putCall: r.put_call_volumen, totalInusuales: r.total_inusuales,
+    inusuales: (r.inusuales ?? []).map((c) => ({ occ: c.occ, tipo: c.tipo, strike: c.strike, vence: c.fecha_vencimiento, volumen: c.volumen, openInterest: c.open_interest, ratio: c.ratio, primaTotal: c.prima_total })),
+  };
+};
+
+/** Fundamentales de los reportes 10-K a la SEC. */
+export const getFinanciero = async (ticker: string, signal?: AbortSignal): Promise<Financiero> => {
+  const r = await fetchConReintento<{ cap_mercado: number | null; pe: number | null; deuda_ebitda: number | null; altman_z: number | null; altman_zona: Financiero['altmanZona']; piotroski: number; piotroski_evaluados: number; crec_ingresos: number | null; margen_operativo: number | null; fecha_reporte: string }>(
+    `/financiero?ticker=${encodeURIComponent(ticker)}`, { signal });
+  return {
+    capMercado: r.cap_mercado, pe: r.pe, deudaEbitda: r.deuda_ebitda, altmanZ: r.altman_z, altmanZona: r.altman_zona,
+    piotroski: r.piotroski, piotroskiEvaluados: r.piotroski_evaluados, crecIngresos: r.crec_ingresos, margenOperativo: r.margen_operativo, fechaReporte: r.fecha_reporte,
+  };
+};
+
+/** Empresas dadas de alta en la base (nombre y sector). */
+export const getEmpresas = async (signal?: AbortSignal): Promise<(PerfilEmpresa & { activo: boolean })[]> => {
+  const r = await fetchConReintento<{ ticker: string; nombre: string; sector?: string; activo?: boolean }[]>('/underlyings', { signal });
+  return (Array.isArray(r) ? r : []).map((u) => ({ ticker: u.ticker, nombre: u.nombre, sector: u.sector ?? '', activo: u.activo !== false }));
+};
+
+interface NoticiaApi { titular: string; fecha: string; fuente: string | null; url: string | null; eventos: string[]; peso: number; tono: number }
+const TIPOS: Noticia['tipo'][] = ['RESULTADOS', 'CALIFICACION', 'LEGAL', 'PRODUCTO', 'DIRECTIVOS', 'FUSIONES', 'MACRO'];
+
+/** GET /noticias: noticias reales de los últimos 7 días, clasificadas por el backend → formato de la gráfica. */
+export const getNoticias = async (ticker: string, signal?: AbortSignal): Promise<Omit<Noticia, 'idx'>[]> => {
+  const r = await fetchConReintento<{ noticias: NoticiaApi[] }>(`/noticias?ticker=${encodeURIComponent(ticker)}&horas=168`, { signal });
+  return (r.noticias ?? []).filter((n) => n.fecha).map((n) => ({
+    fecha: n.fecha.slice(0, 10),
+    titular: n.titular,
+    tipo: (TIPOS.find((t) => n.eventos?.includes(t)) ?? 'MACRO') as Noticia['tipo'],
+    tono: n.tono > 0 ? 'POSITIVO' : n.tono < 0 ? 'NEGATIVO' : 'NEUTRO',
+    impacto: n.peso >= 3 ? 'ALTO' : n.peso >= 1 ? 'MEDIO' : 'BAJO',
+    fuente: n.fuente ?? nombreBroker(),
+  }));
+};
+
+// ---- Mapa del mercado (pantalla de inicio, estilo Finviz) ----
+export interface EmpresaMapa {
+  ticker: string; nombre: string; sector: string; precio: number;
+  cambio_1d: number | null; cambio_1s: number | null; cambio_1m: number | null; volumen_usd: number; fecha: string;
+}
+export interface SectorMapa { sector: string; empresas: number; suben: number; bajan: number; cambio_1d: number | null }
+export interface RespuestaMapa {
+  actualizado_en: string; broker: string; fuente?: string; total: number; suben: number; bajan: number;
+  sectores: SectorMapa[]; empresas: EmpresaMapa[]; nota?: string; respaldo_alpaca?: string;
+}
+
+/** GET /mercado/mapa: ~110 empresas grandes por sector con su cambio de 1 día, 1 semana y 1 mes (5 min de caché). */
+export const getMapa = (refrescar = false, signal?: AbortSignal) =>
+  fetchConReintento<RespuestaMapa>(`/mercado/mapa${refrescar ? '?refrescar=true' : ''}`, { signal });
+
+// ---- Posiciones y órdenes (lecturas libres) ----
+
+/** Lo que regresa cada lista: { items } paginado o un arreglo (Ratio Spread). */
+export const listarPosiciones = async (estrategia: StrategyId | 'coberturas', signal?: AbortSignal): Promise<Record<string, any>[]> => {
+  const ruta = rutaPosicion(estrategia);
+  const r = await fetchConReintento<any>(`${ruta}?limite=100`, { signal });
+  return Array.isArray(r) ? r : (r?.items ?? []);
+};
+
+/** GET /:id/seguimiento: pregunta al broker cómo va la orden y actualiza la posición. */
+export const seguimientoPosicion = (estrategia: StrategyId | 'coberturas', id: string) =>
+  fetchConReintento<Record<string, any>>(`${rutaPosicion(estrategia)}/${encodeURIComponent(id)}/seguimiento`, {}, 0);
+
+export interface OrdenBroker {
+  id: string; cliente_orden_id?: string | null; simbolo?: string | null; lado?: string | null; tipo?: string | null;
+  qty?: string | null; filled_qty?: string | null; limite?: string | null; estado?: string | null; created_at?: string | null;
+}
+
+/** GET /orders: órdenes del broker (Alpaca paper). status = open | closed | all. */
+export const getOrdenes = (status: 'open' | 'closed' | 'all', signal?: AbortSignal) =>
+  fetchConReintento<{ broker: string; total: number; ordenes: OrdenBroker[] }>(`/orders?status=${status}&limit=100`, { signal });
+
+/** DELETE /orders/:id: cancela una orden que sigue abierta (pide token). */
+export const cancelarOrden = (id: string) =>
+  fetchConReintento<unknown>(`/orders/${encodeURIComponent(id)}`, { method: 'DELETE' }, 0);
+
+// ---- Escrituras (piden token) ----
+
+export const RUTA: Record<StrategyId, string> = {
+  pmcc: '/estrategias/pmcc',
+  wheel: '/estrategias/wheel',
+  ratio_backspread: '/estrategias/ratio-spread',
+  gamma_scalping: '/estrategias/gamma-scalping',
+};
+
+/** Las cuatro estrategias tienen POST /:id/ejecutar (Gamma Scalping manda el straddle; las acciones van después). */
+export const puedeEjecutar = (_e: StrategyId) => true;
+
+// ---- Gamma Scalping: rutas propias después de ejecutar ----
+const rutaGamma = (id: string, paso: string) => `${RUTA.gamma_scalping}/${encodeURIComponent(id)}/${paso}`;
+
+/** GET /:id/orden: pregunta al broker si el straddle ya se llenó (ENVIADA → ABIERTA y manda la cobertura inicial). */
+export const ordenGamma = (id: string) => fetchConReintento<Record<string, any>>(rutaGamma(id, 'orden'), {}, 0);
+
+/** POST /:id/ajustar: si la delta salió de la banda, manda al broker la compra o venta de acciones (pide token). */
+export const ajustarGamma = (id: string) =>
+  fetchConReintento<Record<string, any>>(rutaGamma(id, 'ajustar'), { method: 'POST', body: '{}' }, 0);
+
+/** POST /:id/cerrar: vende el straddle y deja en cero las acciones de cobertura en el broker (pide token). */
+export const cerrarGamma = (id: string) =>
+  fetchConReintento<Record<string, any>>(rutaGamma(id, 'cerrar'), { method: 'POST', body: '{}' }, 0);
+
+// ---- Gestión de una posición ABIERTA (cerrar, rolar, avanzar el ciclo del Wheel) ----
+// Una orden ya mandada se maneja en el broker donde se abrió: se manda ESE broker en x-broker (si no, el backend
+// responde 409 cuando el combo de arriba tiene otro broker elegido).
+const conBroker = (broker?: string | null): Record<string, string> =>
+  (broker ? { 'x-broker': String(broker).toLowerCase() } : {});
+
+/** POST /estrategias/wheel/:id/cerrar: recompra la opción vendida antes de que venza (regla del 50%). */
+export const cerrarWheel = (id: string, broker?: string | null, precioLimite?: number) =>
+  fetchConReintento<Record<string, any>>(`${RUTA.wheel}/${encodeURIComponent(id)}/cerrar`, {
+    method: 'POST', headers: conBroker(broker), body: JSON.stringify({ precio_limite: precioLimite ?? 'MID' }),
+  }, 0);
+
+/** POST /:id/rolar: recompra la opción y vende otra más lejana en una sola orden (Wheel y PMCC). */
+export const rolarPosicion = (estrategia: 'wheel' | 'pmcc', id: string, broker?: string | null) =>
+  fetchConReintento<Record<string, any>>(`${RUTA[estrategia]}/${encodeURIComponent(id)}/rolar`, {
+    method: 'POST', headers: conBroker(broker), body: '{}',
+  }, 0);
+
+/** PUT /estrategias/wheel/:id/avanzar: registra que al vencer la opción te asignaron, expiró o te ejercieron. */
+export const avanzarWheel = (id: string, accion: 'ASIGNAR' | 'EXPIRAR' | 'EJERCER') =>
+  fetchConReintento<Record<string, any>>(`${RUTA.wheel}/${encodeURIComponent(id)}/avanzar`, {
+    method: 'PUT', body: JSON.stringify({ accion }),
+  }, 0);
+
+/** GET /estrategias/wheel/ciclos/:ciclo_id/resumen: P&L y primas totales del ciclo completo (put → acciones → call). */
+export const resumenCiclo = (cicloId: string) =>
+  fetchConReintento<Record<string, any>>(`${RUTA.wheel}/ciclos/${encodeURIComponent(cicloId)}/resumen`, {}, 0);
+
+const idDe = (doc: Record<string, unknown>): string | null => {
+  const id = doc._id ?? doc.id ?? (doc.posicion as Record<string, unknown> | undefined)?._id ?? (doc.posicion as Record<string, unknown> | undefined)?.id;
+  return id == null ? null : String(id);
+};
+
+/** Paso 1 de "Iniciar operación": guarda la posición (queda en BORRADOR) con el body_para_guardar de /recomendaciones. */
+export const guardarPosicion = async (estrategia: StrategyId, body: unknown) => {
+  const doc = await fetchConReintento<Record<string, unknown>>(RUTA[estrategia], { method: 'POST', body: JSON.stringify(body) }, 0);
+  return { id: idDe(doc), doc };
+};
+
+/** Paso 2: manda la orden a Alpaca paper. Solo después de que la persona lo confirma. */
+export const ejecutarPosicion = (estrategia: StrategyId, id: string) =>
+  fetchConReintento<Record<string, unknown>>(`${RUTA[estrategia]}/${encodeURIComponent(id)}/ejecutar`, { method: 'POST' }, 0);
+
+/** Ejecutar o eliminar desde la pantalla de Posiciones (incluye Coberturas, que vive en /coberturas). */
+export const rutaPosicion = (e: StrategyId | 'coberturas') => (e === 'coberturas' ? '/coberturas' : RUTA[e]);
+export const ejecutarDesdeLista = (e: StrategyId | 'coberturas', id: string) =>
+  fetchConReintento<Record<string, unknown>>(`${rutaPosicion(e)}/${encodeURIComponent(id)}/ejecutar`, { method: 'POST' }, 0);
+export const eliminarDesdeLista = (e: StrategyId | 'coberturas', id: string) =>
+  fetchConReintento<unknown>(`${rutaPosicion(e)}/${encodeURIComponent(id)}`, { method: 'DELETE' }, 0);
+
+export const eliminarPosicion = (estrategia: StrategyId, id: string) =>
+  fetchConReintento<unknown>(`${RUTA[estrategia]}/${encodeURIComponent(id)}`, { method: 'DELETE' }, 0);
+
+// ---- Forma de las respuestas de /recomendaciones (solo los campos que usa la pantalla) ----
+
+export interface EmpresaRecomendada {
+  ticker: string;
+  puntaje?: number;
+  precio?: number;
+  spot?: number;
+  motivo?: string;
+  variante?: string;
+  contrato?: Record<string, any>;
+  monte_carlo?: { probabilidad_ganancia?: number; descripcion?: string };
+  backtest?: { pl_total?: number; descripcion?: string };
+  body_para_guardar?: Record<string, any>;
+  [k: string]: any;
+}
+
+export interface ResultadoEstrategia {
+  criterio?: string;
+  empresas: EmpresaRecomendada[];
+  descartadas?: { ticker: string; motivo?: string; razon?: string }[];
+  error?: string;
+}
+
+export interface EfectoApi { accion: string; factor: number; motivo: string }
+
+export interface RespuestaRecomendaciones {
+  modo: 'LIBRE' | 'ESTRATEGIA' | 'EMPRESA';
+  ticker?: string;
+  actualizado_en: string;
+  mercado_abierto: boolean;
+  precio?: number;
+  poder_compra?: number | null;
+  fuente_datos?: Record<string, string>;
+  tecnico?: { sesgo: string; puntaje: number; evidencia: string[] } | null;
+  noticias?: { nivel: string; tono: string; eventos: string[]; titulares: { titular: string; fecha: string; fuente: string; url: string; tono: string }[] } | null;
+  estrategias_aptas?: { estrategia: StrategyId; detalle: EmpresaRecomendada[]; noticias: EfectoApi | null; tecnico: EfectoApi | null }[];
+  estrategias_no_aptas?: { estrategia: StrategyId; motivos: string[]; noticias: EfectoApi | null; tecnico: EfectoApi | null }[];
+  pmcc?: ResultadoEstrategia;
+  wheel?: ResultadoEstrategia;
+  ratio_backspread?: ResultadoEstrategia;
+  gamma_scalping?: ResultadoEstrategia;
+}

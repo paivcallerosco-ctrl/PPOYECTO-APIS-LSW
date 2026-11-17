@@ -297,3 +297,21 @@ test('obtenerDividendos: solo en efectivo, dentro del rango y con la forma de Al
 test('asignaciones/expiraciones → 501', async () => {
     await assert.rejects(webull.obtenerActividades({}), (e) => e.output.statusCode === 501);
 });
+
+test('obtenerCadena con rango de fechas: NO manda start_date/end_date (la doc dice que start_date es exacta) y filtra aquí', async () => {
+    wb.peticiones.length = 0;
+    await webull.obtenerCadena('aapl', { vencimiento_desde: '2026-12-01', vencimiento_hasta: '2026-12-31', tipo: 'put', strike_gte: 160, strike_lte: 160 });
+    const q = wb.peticiones.find((p) => p.ruta === '/trading/instruments/options/contracts/list').query;
+    assert.equal(q.start_date, undefined);
+    assert.equal(q.end_date, undefined);
+});
+
+test('obtenerBars: más de 20 empresas → varios lotes de máximo 20 (límite de Webull) y count numérico', async () => {
+    wb.peticiones.length = 0;
+    const simbolos = Array.from({ length: 45 }, (_, i) => `T${i}`);
+    await webull.obtenerBars({ symbols: simbolos, limit: 504 }).catch(() => ({}));
+    const lotes = wb.peticiones.filter((p) => p.ruta === '/market-data/stocks/bars/list');
+    assert.equal(lotes.length, 3);
+    assert.ok(lotes.every((p) => p.body.symbols.length <= 20));
+    assert.equal(typeof lotes[0].body.count, 'number');
+});

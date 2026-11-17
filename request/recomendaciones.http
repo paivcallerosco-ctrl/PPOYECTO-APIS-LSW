@@ -23,3 +23,20 @@ GET {{api}}/recomendaciones?estrategia=iron_condor
 
 ### Ticker que no existe → 404
 GET {{api}}/recomendaciones?ticker=ZZZZZ
+### WEBULL: recomendaciones por empresa con noticias de Alpaca (no de Webull)
+# Verificar en la respuesta: broker = "webull", fuente_noticias = "alpaca"
+# y fuente_datos.noticias debe indicar Alpaca (Benzinga).
+GET {{api}}/recomendaciones?ticker=NVDA&refrescar=true
+x-broker: webull
+
+### WEBULL: modo LIBRE (mismo proveedor de noticias)
+GET {{api}}/recomendaciones?refrescar=true
+x-broker: webull
+
+### WEBULL: modo ESTRATEGIA
+GET {{api}}/recomendaciones?estrategia=wheel
+x-broker: webull
+
+### Importante: GET /noticias con x-broker: webull sigue siendo el endpoint DIRECTO
+# de noticias Webull. Si su sandbox no dispone de noticias, puede responder 501;
+# los recomendadores consultan Alpaca por separado y NO usan este endpoint.

@@ -189,6 +189,8 @@ test('PMCC /optimizar con cadenas manuales (sin mercado) → 200 con la mejor co
     const m = r.json.data.mejores[0];
     assert.ok(m.k_short - m.k_leaps > m.debito_por_contrato / 100, 'la regla ancho > débito se cumple');
     assert.ok(m.body_para_guardar);
+    assert.equal(m.ganancia_pico_teorica_por_contrato, m.max_ganancia_por_contrato);
+    assert.match(m.aviso_modelo, /NO ganancias garantizadas/);
 });
 
 // ---------- Ratio Spread (escenarios de openspec/specs/ratio-spread) ----------

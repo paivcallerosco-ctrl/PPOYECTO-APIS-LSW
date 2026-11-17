@@ -11,7 +11,7 @@
 import boom from '@hapi/boom';
 import Etiqueta from '../models/Etiqueta.js';
 import { SP500_FALLBACK } from '../utils/sp500.js';
-import { etiquetaBroker, getBroker } from './brokers/index.js';
+import { etiquetaBroker, getBrokerDatos as getBroker } from './brokers/index.js'; // datos completos + respaldo de Alpaca
 import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
 import { recomendarPMCC } from './pmccRecomendar.service.js';
 import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
@@ -19,13 +19,13 @@ import { recomendarWheel } from './wheelRecomendar.service.js';
 import { recomendarRatio } from './ratioRecomendar.service.js';
 import { noticiasPorTicker, efectoEnEstrategia } from './noticias.service.js';
 import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
+import { BARRAS_INDICADORES, DIAS_CALENDARIO_INDICADORES } from '../quant/parametrosIndicadores.js';
 
 const MINUTO = 60 * 1000;
 const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
 const VIGENCIA_MERCADO_CERRADO = 60 * MINUTO;
 const UNIVERSO_MAX = 60;
-const BARRAS_POR_ACCION = 70;   // ~3 meses de días hábiles (promedio de 50 días y HV de 60)
-const DIAS_CALENDARIO = 110;    // rango que se le pide a Alpaca para juntar esas barras
+// Las 4 estrategias reciben el mismo historial que GET /indicadores, evitando EMAs/MACD/ADX diferentes.
 const HORAS_NOTICIAS = 72;      // noticias de los últimos 3 días
 const EMPRESAS_EN_MEMORIA = 50; // resultados del modo EMPRESA que se guardan (los más viejos se borran)
 
@@ -94,13 +94,13 @@ const descargarDatos = async (universo) => {
 
     const [spots, barras, cuenta, noticias] = await Promise.all([
         broker.obtenerSpot(universo),
-        broker.obtenerBars({ symbols: universo, timeframe: '1Day', limit: BARRAS_POR_ACCION, dias: DIAS_CALENDARIO, feed: 'iex' }),
+        broker.obtenerBars({ symbols: universo, timeframe: '1Day', limit: BARRAS_INDICADORES, dias: DIAS_CALENDARIO_INDICADORES, feed: 'iex' }),
         broker.obtenerCuenta().catch((error) => {
             console.warn(`recomendaciones: no se pudo leer la cuenta, se omite el filtro de capital: ${error.message}`);
             return null;
         }),
         // Si fallan las noticias se recomienda igual, sin ellas (noticiasPorTicker regresa null)
-        noticiasPorTicker(universo, HORAS_NOTICIAS),
+        noticiasPorTicker(universo, HORAS_NOTICIAS, brokerPedido()),
     ]);
 
     const poderCompra = cuenta ? Number(cuenta.options_buying_power ?? cuenta.buying_power) : null;
@@ -108,19 +108,38 @@ const descargarDatos = async (universo) => {
     const tecnico = Object.fromEntries(universo.map((t) => [t, analizarTecnico(barras?.[t] ?? [])]));
     // noticias: { TICKER: { nivel, eventos, tono, titulares } } o null; tecnico: { TICKER: { sesgo, puntaje, ... } }.
     // Cada estrategia decide cómo usarlos con efectoEnEstrategia() (noticias) y efectoTecnicoEnEstrategia() (técnico)
-    return { universo, spots, barras, poder_compra: Number.isFinite(poderCompra) ? poderCompra : null, noticias, tecnico };
+    return {
+        universo, spots, barras,
+        broker: brokerPedido(),
+        poder_compra: Number.isFinite(poderCompra) ? poderCompra : null,
+        noticias, tecnico,
+    };
 };
 
 const fuenteDatos = (noticias) => {
     const b = etiquetaBroker();
     const esAlpaca = b === 'Alpaca';
+    const respaldos = obtenerContexto().datosRespaldo ?? [];
     return {
-    acciones: esAlpaca ? 'Alpaca, feed IEX (plan gratuito: una sola bolsa)' : `${b}, precios de sus datos de mercado`,
-    opciones: esAlpaca ? 'Alpaca, feed indicative (plan gratuito: precios estimados, no cotizaciones OPRA)' : `${b}, cadena de opciones de sus datos de mercado`,
+    acciones: esAlpaca ? 'Alpaca, feed IEX (plan gratuito: una sola bolsa)'
+        : respaldos.includes('precios') ? `${b}, con respaldo de Alpaca para cotizaciones faltantes`
+        : `${b}, precios de sus datos de mercado`,
+    opciones: esAlpaca ? 'Alpaca, feed indicative (plan gratuito: precios estimados, no cotizaciones OPRA)'
+        : respaldos.includes('opciones') ? `${b}, con respaldo de Alpaca para cadenas faltantes`
+        : `${b}, cadena de opciones de sus datos de mercado`,
     noticias: noticias
-        ? `${esAlpaca ? 'Alpaca (Benzinga)' : b}, últimas ${HORAS_NOTICIAS} h, clasificadas por palabras clave`
+        ? `Alpaca (fuente original indicada en cada titular), últimas ${HORAS_NOTICIAS} h, clasificadas por palabras clave`
         : 'No disponibles en esta actualización: se recomendó sin noticias',
-    tecnico: `RSI 14, MACD 12/26/9, EMA 20, ADX 14 y Bollinger 20/2 con las barras diarias de ${b}`,
+    tecnico: `RSI 14, MACD 12/26/9, EMA 20, ADX 14 y Bollinger 20/2 con hasta ${BARRAS_INDICADORES} barras diarias de ${respaldos.includes('velas') ? `${b} y Alpaca (respaldo para las faltantes)` : b}; el cierre de la última barra no es necesariamente el precio spot`,
+    // Contratos que llegaron sin bid/ask o sin griegas (mercado cerrado, plan sin datos de opciones): precio teórico
+    ...(obtenerContexto().datosRespaldo?.length ? {
+        respaldo_alpaca: `${b} no regresó ${obtenerContexto().datosRespaldo.join(', ')}: para analizar se usaron los datos de Alpaca. `
+            + `Las órdenes sí van a ${b}.`,
+    } : {}),
+    ...(obtenerContexto().preciosEstimados ? {
+        precios_teoricos: `${obtenerContexto().preciosEstimados} contratos sin cotización del broker se valuaron con Black-Scholes `
+            + '(IV de la cadena o volatilidad histórica). Revisa el precio en horario de mercado antes de mandar la orden.',
+    } : {}),
     };
 };
 
@@ -151,6 +170,8 @@ const calcular = async () => {
         mercado_abierto: mercadoAbierto(),
         proxima_actualizacion: new Date(ahora + vigencia()).toISOString(),
         segundos_de_calculo: Number(((ahora - inicio) / 1000).toFixed(1)),
+        broker: datos.broker,
+        fuente_noticias: datos.noticias ? 'alpaca' : null,
         fuente_datos: fuenteDatos(datos.noticias),
         // Empresas del universo con noticias fuertes ahora mismo
         noticias_relevantes: datos.noticias
@@ -231,6 +252,20 @@ const evaluarEmpresa = async (ticker, nombres) => {
 
     const resumenNoticias = datos.noticias?.[ticker] ?? null;
     const tecnico = datos.tecnico?.[ticker] ?? null;
+    // Cotización (spot) y último cierre de la serie tienen distintos instantes de referencia.
+    // Mantenerlos separados: mezclar el spot con la serie alteraría RSI, MACD, EMA, ADX y Bollinger.
+    const spot = Number(datos.spots[ticker]);
+    const cierre = Number(tecnico?.precio);
+    const comparacionPrecios = Number.isFinite(cierre) && cierre > 0
+        ? {
+            cotizacion_spot: spot,
+            cierre_ultima_barra: tecnico.precio,
+            fecha_ultima_barra: tecnico.fecha_ultima_barra,
+            diferencia_spot_vs_cierre_pct: Number(((spot / cierre - 1) * 100).toFixed(2)),
+            nota: 'El spot y el cierre de la última barra diaria pueden corresponder a horas distintas. '
+                + 'Los indicadores usan solo la serie de barras, no el spot.',
+        }
+        : null;
     // ratio y backspread no usan el técnico (dependen de la volatilidad, no de la dirección)
     const efectoTecnico = (nombre) => efectoTecnicoEnEstrategia(tecnico, nombre === 'ratio_backspread' ? 'ratio' : nombre);
     const aptas = [];
@@ -274,6 +309,8 @@ const evaluarEmpresa = async (ticker, nombres) => {
         mercado_abierto: mercadoAbierto(),
         proxima_actualizacion: new Date(ahora + vigencia()).toISOString(),
         segundos_de_calculo: Number(((ahora - inicio) / 1000).toFixed(1)),
+        broker: datos.broker,
+        fuente_noticias: datos.noticias ? 'alpaca' : null,
         fuente_datos: fuenteDatos(datos.noticias),
         precio: datos.spots[ticker],
         poder_compra: datos.poder_compra,
@@ -283,6 +320,8 @@ const evaluarEmpresa = async (ticker, nombres) => {
         tecnico: tecnico && {
             sesgo: tecnico.sesgo, puntaje: tecnico.puntaje, fuerza_tendencia: tecnico.fuerza_tendencia,
             indicadores: tecnico.indicadores, aportes: tecnico.aportes, degradado: tecnico.degradado, evidencia: tecnico.evidencia,
+            cierre_ultima_barra: tecnico.precio, fecha_ultima_barra: tecnico.fecha_ultima_barra,
+            barras_usadas: tecnico.barras_usadas, comparacion_precios: comparacionPrecios,
         },
         resumen: {
             aptas: aptas.map((a) => a.estrategia),

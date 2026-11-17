@@ -72,7 +72,7 @@ type Extras = Pick<DatosReales, 'calendario' | 'actividad' | 'financiero' | 'fin
 const descargar = async (ticker: string): Promise<{ datos: DatosReales; extras: Promise<Extras> }> => {
   await cargarEmpresas();
   const velas = await getBarras(ticker, DIAS_VELAS);
-  if (velas.length < MIN_VELAS) throw new Error(`Alpaca solo tiene ${velas.length} días de precios de ${ticker} (se necesitan ${MIN_VELAS}).`);
+  if (velas.length < MIN_VELAS) throw new Error(`Solo llegaron ${velas.length} velas para ${ticker} (se necesitan ${MIN_VELAS}).`);
   const hoy = velas[velas.length - 1].fecha;
   const venc = vencimientosBase(hoy);
   let financieroError: string | null = null;
@@ -81,8 +81,9 @@ const descargar = async (ticker: string): Promise<{ datos: DatosReales; extras: 
     getActividad(ticker).catch(() => null),
     getFinanciero(ticker).catch((e) => { financieroError = motivo(e); return null; }),
   ]).then(([calendario, actividad, financiero]) => ({ calendario, actividad, financiero, financieroError }));
+  let noticiasError: string | null = null;
   const [noticias, iv, ...cadenas] = await Promise.all([
-    getNoticias(ticker).catch(() => []),
+    getNoticias(ticker).catch((e: unknown) => { noticiasError = motivo(e); return []; }),
     getVolatilidad(ticker).catch(() => null),
     ...venc.map((v) => getCadena(ticker, v).catch(() => null)),
   ]);
@@ -90,7 +91,7 @@ const descargar = async (ticker: string): Promise<{ datos: DatosReales; extras: 
   venc.forEach((v, i) => { if (cadenas[i]) mapa[v] = cadenas[i]!; });
   venc.forEach((v) => cadenasPedidas.add(`${ticker}|${v}`));
   return {
-    datos: { perfil: perfilDe(ticker), velas, noticias, iv, calendario: null, actividad: null, financiero: null, financieroError: null, cargandoExtras: true, cadenas: mapa },
+    datos: { perfil: perfilDe(ticker), velas, noticias, noticiasError, iv, calendario: null, actividad: null, financiero: null, financieroError: null, cargandoExtras: true, cadenas: mapa },
     extras,
   };
 };
@@ -167,9 +168,9 @@ const useAlmacen = () => {
 };
 
 /** Datos reales de UNA empresa. */
-export default function useMercado(ticker: string): EstadoMercado {
+export default function useMercado(ticker: string, activo = true): EstadoMercado {
   useAlmacen();
-  useEffect(() => { pedir(ticker); }, [ticker]);
+  useEffect(() => { if (activo) pedir(ticker); }, [ticker, activo]);
   return estadoDe(ticker);
 }
 

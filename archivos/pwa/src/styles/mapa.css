@@ -1,0 +1,58 @@
+/* FIC: Mapa del mercado (estilo Finviz). Usa los colores de tokens.css. */
+.mapa { padding: 14px 16px 28px; max-width: 1600px; margin: 0 auto; }
+.mapa-cab { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.mapa-cab h1 { margin: 0; font: 600 20px var(--font-sans); color: var(--text-strong); letter-spacing: -0.01em; }
+.mapa-cab p { margin: 4px 0 0; font-size: 12.5px; }
+.mapa-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mapa-controles select, .mapa-controles input {
+  height: 30px; padding: 0 8px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel-2);
+  color: var(--text); font: 500 12px var(--font-mono);
+}
+.mapa-controles input { width: 140px; }
+
+.mapa-sectores { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.mapa-sectores .chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--text); font: 500 11.5px var(--font-sans); cursor: pointer;
+}
+.mapa-sectores .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.mapa-sectores .chip b { font: 600 11px var(--font-mono); }
+.mapa-sectores .chip.on { background: var(--panel-3); outline: 1px solid var(--text-strong); }
+
+.mapa-lienzo { position: relative; width: 100%; background: #0f1218; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.mapa-vacio { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.mapa-sector { position: absolute; box-sizing: border-box; border: 1px solid #0b0e13; }
+.mapa-sector-nombre {
+  height: 16px; line-height: 16px; padding: 0 5px; font: 700 10px var(--font-sans); letter-spacing: 0.06em;
+  color: #c9d1db; background: #1a1f29; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.mapa-cuadro {
+  position: absolute; box-sizing: border-box; border: 0; padding: 0; margin: 0; cursor: pointer; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45); transition: filter 0.12s, opacity 0.12s;
+}
+.mapa-cuadro:hover { filter: brightness(1.25); outline: 2px solid #f2f5f9; outline-offset: -2px; z-index: 2; }
+.mapa-cuadro:focus-visible { outline: 2px solid var(--accent, #4c9be8); outline-offset: -2px; z-index: 2; }
+.mapa-cuadro .t { font-family: var(--font-sans); font-weight: 700; line-height: 1; }
+.mapa-cuadro .p { font-family: var(--font-mono); font-weight: 500; line-height: 1; opacity: 0.95; }
+.mapa-cuadro.apagado { opacity: 0.28; }
+.mapa-cuadro.resaltado { outline: 2px solid #ffd54a; outline-offset: -2px; z-index: 3; }
+
+.mapa-tip {
+  position: absolute; z-index: 10; width: 210px; padding: 10px 12px; border-radius: 6px; pointer-events: none;
+  background: rgba(17, 21, 28, 0.97); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: 12px; color: var(--text);
+}
+.mapa-tip table { width: 100%; border-collapse: collapse; font: 500 12px var(--font-mono); }
+.mapa-tip td { padding: 2px 0; } .mapa-tip td:last-child { text-align: right; }
+
+.mapa-escala { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 2px 14px; font: 500 11px var(--font-mono); color: var(--muted); }
+.mapa-escala i { width: 26px; height: 10px; display: inline-block; border-radius: 2px; }
+
+.mapa-listas { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.mapa-listas .tbl tr:hover td { background: var(--panel-2); }
+@media (max-width: 760px) {
+  .mapa { padding: 10px 16px 24px; }
+  .mapa-listas { grid-template-columns: 1fr; }
+  .mapa-controles input { width: 110px; }
+}

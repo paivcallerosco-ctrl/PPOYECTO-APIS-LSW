@@ -22,6 +22,7 @@ import type { FilaRecomendada } from '../lib/recomendador';
 import { analizar } from '../lib/analisis';
 import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
+import MapaPage from './MapaPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
 
@@ -38,10 +39,11 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'etiquetas', nombre: 'Etiquetas', color: 'var(--text)' },
 ];
 
-// Navegación por hash (#/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html)
+// Navegación por hash (#/mapa, #/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html).
+// Sin hash se abre el mapa del mercado (pantalla de inicio).
 const vistaDeHash = (): Vista => {
   const h = window.location.hash.replace(/^#\/?/, '');
-  return h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'screener';
+  return h === 'screener' || h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'mapa';
 };
 
 type Extra = 'operacion' | 'volumen' | 'etiquetas';
@@ -69,14 +71,14 @@ export default function StrategyScreenerPage() {
   // Al abrir una empresa se elige su mejor estrategia en cuanto la tabla tiene sus calificaciones
   const [elegirMejor, setElegirMejor] = useState<string | null>('TSLA');
 
-  const mercado = useMercado(ticker);
+  const mercado = useMercado(ticker, vista === 'screener');
   const a = mercado.datos ? analizar(mercado.datos) : null;
 
   // La tabla única: filas del recomendador del backend (universo del backend + empresas de la base)
   const { empresas } = useEmpresas();
-  const rec = useRecomendaciones(modo, filtro, ticker, empresas.map((e) => e.ticker), recargar);
+  const rec = useRecomendaciones(modo, filtro, ticker, empresas.map((e) => e.ticker), recargar, vista === 'screener');
   const tickersFilas = [...new Set(rec.filas.map((f) => f.ticker))];
-  const varios = useMercadoVarios(tickersFilas, true);
+  const varios = useMercadoVarios(tickersFilas, vista === 'screener');
 
   // Cada fila se califica con los cores sobre EL MISMO contrato del recomendador
   const filasTabla: FilaTabla[] = rec.filas.map((fila) => {
@@ -93,7 +95,8 @@ export default function StrategyScreenerPage() {
     : [{ titulo: null, filas: ordenarFilas(filasTabla) }];
   const pendientes = filasTabla.filter((f) => !f.ev && !f.error).length;
   const avisoLista = [rec.error ? `No se pudo consultar el recomendador: ${rec.error}` : null, rec.progreso,
-    pendientes ? `Calificando ${pendientes} fila${pendientes > 1 ? 's' : ''} con los datos de cada empresa…` : null].filter(Boolean).join(' · ') || null;
+    pendientes ? `Calificando ${pendientes} fila${pendientes > 1 ? 's' : ''} con los datos de cada empresa…` : null,
+    rec.teoricos].filter(Boolean).join(' · ') || null;
 
   // Cadenas de opciones que falten para las filas (por ejemplo, un vencimiento semanal que eligió el recomendador)
   const faltanTabla = filasTabla.flatMap((f) => (f.ev ? f.ev.plan.faltanCadenas.map((v) => `${f.fila.ticker}|${v}`) : []));
@@ -163,6 +166,7 @@ export default function StrategyScreenerPage() {
   return (
     <>
       <TopBar vista={vista} onTicker={cambiarTicker} />
+      {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} /></main>}
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
       {vista === 'clase' && <main className="page"><Usuarios /></main>}
@@ -181,13 +185,25 @@ export default function StrategyScreenerPage() {
                 </>}
           </section>
         )}
+        {!a && !rec.cargando && (rec.filas.length > 0 || rec.descartadas.length > 0 || rec.error) && (
+          <section className="panel" style={{ padding: 12 }} aria-label="Recomendaciones sin gráfica">
+            <b>Recomendador de {nombreBroker()}</b>
+            <p className="muted" style={{ margin: '6px 0', fontSize: 12 }}>La gráfica no pudo cargarse, pero estas respuestas del recomendador sí están disponibles. También puedes ver ambos brokers desde Mercado.</p>
+            {rec.error ? <p className="down">{rec.error}</p> : null}
+            {[...rec.filas, ...rec.descartadas].filter((x) => x.ticker === ticker).map((x) => (
+              <p key={`${x.ticker}-${x.estrategia}`} style={{ fontSize: 12, margin: '6px 0' }}>
+                <b>{x.estrategia}</b>: {x.override ? 'Apta según el backend' : `No apta: ${x.motivo}`}
+              </p>
+            ))}
+          </section>
+        )}
         {a && <QuoteHeader a={a} errorFinanciero={mercado.datos?.financieroError} cargandoExtras={mercado.datos?.cargandoExtras} />}
 
         {a && <section className="panel" aria-label="Gráfica histórica de velas">
           <div className="chart-bar">
             <b className="num" style={{ color: 'var(--text-strong)' }}>{ticker}</b>
             <span className="muted" style={{ fontSize: 12 }}>Diario</span>
-            <span className="tag ok" title={`Precios, noticias y opciones de ${nombreBroker()}`}>Datos de {nombreBroker()}{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
+            <span className="tag ok" title={`Precios y opciones de ${nombreBroker()}; noticias de Alpaca`}>Mercado: {nombreBroker()} · Noticias: Alpaca{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
             <div className="seg">
               {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={rango === v ? 'on' : ''} onClick={() => setRango(v as number)}>{t}</button>)}
             </div>
@@ -236,9 +252,9 @@ export default function StrategyScreenerPage() {
                 </aside>
               )}
           </div>
-          <EventTables a={a} resaltado={resaltado} onResaltar={setResaltado} />
+          <EventTables a={a} noticiasOriginales={mercado.datos?.noticias} errorNoticias={mercado.datos?.noticiasError} resaltado={resaltado} onResaltar={setResaltado} />
         </>}
-        <p className="foot">Precios, noticias y opciones de {nombreBroker()} (cuenta paper); fundamentales de los reportes anuales a la SEC; juntas FOMC de la Reserva Federal. Información educativa, no es asesoría de inversión. El sistema sugiere; la persona decide y ejecuta.</p>
+        <p className="foot">Precios y opciones de {nombreBroker()} (cuenta paper); noticias vía Alpaca; fundamentales de los reportes anuales a la SEC; juntas FOMC de la Reserva Federal. Información educativa, no es asesoría de inversión. El sistema sugiere; la persona decide y ejecuta.</p>
       </main>}
     </>
   );

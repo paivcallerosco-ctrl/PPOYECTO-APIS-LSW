@@ -21,7 +21,7 @@ import {
     monteCarloGamma,
 } from '../quant/gammaScalping.js';
 import { volatilidadRealizada, volatilidadParkinson } from '../quant/volatilidad.js';
-import { getBroker } from './brokers/index.js';
+import { getBrokerDatos as getBroker } from './brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { leerOCC } from '../utils/occ.js';
 
 const TOP = 5;

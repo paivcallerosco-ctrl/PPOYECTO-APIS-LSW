@@ -1,0 +1,357 @@
+// GET /recomendaciones: las mejores empresas para cada estrategia. Tres modos de uso:
+//   1. LIBRE       (sin parámetros)         → las 5 mejores empresas de cada estrategia.
+//   2. ESTRATEGIA  (?estrategia=wheel)      → las 5 mejores empresas de UNA estrategia (mismo cálculo, filtrado).
+//   3. EMPRESA     (?ticker=NVDA)           → qué estrategias le quedan a UNA empresa y por qué las demás no.
+// Todas las estrategias comparten la misma materia prima (universo, precios, barras diarias, poder de compra y
+// noticias), que se descarga una sola vez por actualización. El resultado se guarda en memoria:
+//   - cada petición lee la memoria (respuesta instantánea, sin llamadas a Alpaca);
+//   - si los datos ya están viejos, se responde con lo guardado y se actualiza en segundo plano;
+//   - solo la primera petición después de arrancar el servidor espera el cálculo.
+// El modo EMPRESA usa los MISMOS recomendadores con un universo de una sola empresa (no se duplica lógica).
+import boom from '@hapi/boom';
+import Etiqueta from '../models/Etiqueta.js';
+import { SP500_FALLBACK } from '../utils/sp500.js';
+import { etiquetaBroker, getBrokerDatos as getBroker } from './brokers/index.js'; // datos completos + respaldo de Alpaca
+import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
+import { recomendarPMCC } from './pmccRecomendar.service.js';
+import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
+import { recomendarWheel } from './wheelRecomendar.service.js';
+import { recomendarRatio } from './ratioRecomendar.service.js';
+import { noticiasPorTicker, efectoEnEstrategia } from './noticias.service.js';
+import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
+
+const MINUTO = 60 * 1000;
+const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
+const VIGENCIA_MERCADO_CERRADO = 60 * MINUTO;
+const UNIVERSO_MAX = 60;
+const BARRAS_POR_ACCION = 70;   // ~3 meses de días hábiles (promedio de 50 días y HV de 60)
+const DIAS_CALENDARIO = 110;    // rango que se le pide a Alpaca para juntar esas barras
+const HORAS_NOTICIAS = 72;      // noticias de los últimos 3 días
+const EMPRESAS_EN_MEMORIA = 50; // resultados del modo EMPRESA que se guardan (los más viejos se borran)
+
+// Cada estrategia agrega aquí su función: recibe la materia prima y regresa sus empresas.
+const ESTRATEGIAS = {
+    pmcc: recomendarPMCC,
+    gamma_scalping: recomendarGammaScalping,
+    wheel: recomendarWheel,
+    ratio_backspread: recomendarRatio,
+};
+
+// Nombres alternativos que acepta ?estrategia=
+const ALIAS = {
+    gamma: 'gamma_scalping',
+    ratio: 'ratio_backspread',
+    backspread: 'ratio_backspread',
+    ratio_spread: 'ratio_backspread',
+    the_wheel: 'wheel',
+};
+
+const PENDIENTES = [];
+
+// La memoria va POR BROKER (cabecera x-broker): lo calculado con Alpaca no se le muestra a quien pidió Webull.
+const brokerPedido = () => String(obtenerContexto().broker ?? 'alpaca').trim().toLowerCase() || 'alpaca';
+const memorias = new Map(); // broker → { memoria, enCurso, ultimoError }
+const memoriaDe = (broker = brokerPedido()) => {
+    if (!memorias.has(broker)) memorias.set(broker, { memoria: null, enCurso: null, ultimoError: null });
+    return memorias.get(broker);
+};
+const memoriaEmpresas = new Map(); // ticker → { resultado, expira } del modo EMPRESA
+
+const presente = (v) => v !== undefined && v !== null && v !== '';
+
+// Horario regular de la bolsa de Nueva York: lunes a viernes de 9:30 a 16:00 (no considera días festivos)
+export const mercadoAbierto = (ahora = new Date()) => {
+    const partes = Object.fromEntries(
+        new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+        }).formatToParts(ahora).map((p) => [p.type, p.value])
+    );
+
+    if (['Sat', 'Sun'].includes(partes.weekday)) return false;
+    const minutos = Number(partes.hour) * 60 + Number(partes.minute);
+
+    return minutos >= 9 * 60 + 30 && minutos < 16 * 60;
+};
+
+const vigencia = () => (mercadoAbierto() ? VIGENCIA_MERCADO_ABIERTO : VIGENCIA_MERCADO_CERRADO);
+
+// Mismo universo que /analisis/preseleccion: la etiqueta "sp500_universo" o la lista de respaldo
+const cargarUniverso = async () => {
+    try {
+        const etiqueta = await Etiqueta.findOne({ clave: 'sp500_universo' }).lean();
+
+        if (etiqueta && Array.isArray(etiqueta.valor) && etiqueta.valor.length > 0) {
+            return etiqueta.valor.slice(0, UNIVERSO_MAX).map((t) => String(t).trim().toUpperCase());
+        }
+    } catch { /* sin Mongo: lista de respaldo */ }
+
+    return SP500_FALLBACK.slice(0, UNIVERSO_MAX);
+};
+
+// Materia prima común a todas las estrategias, para la lista de tickers que se pida (universo o una empresa)
+const descargarDatos = async (universo) => {
+    const broker = getBroker('alpaca');
+
+    const [spots, barras, cuenta, noticias] = await Promise.all([
+        broker.obtenerSpot(universo),
+        broker.obtenerBars({ symbols: universo, timeframe: '1Day', limit: BARRAS_POR_ACCION, dias: DIAS_CALENDARIO, feed: 'iex' }),
+        broker.obtenerCuenta().catch((error) => {
+            console.warn(`recomendaciones: no se pudo leer la cuenta, se omite el filtro de capital: ${error.message}`);
+            return null;
+        }),
+        // Si fallan las noticias se recomienda igual, sin ellas (noticiasPorTicker regresa null)
+        noticiasPorTicker(universo, HORAS_NOTICIAS),
+    ]);
+
+    const poderCompra = cuenta ? Number(cuenta.options_buying_power ?? cuenta.buying_power) : null;
+    // Indicadores técnicos de cada empresa con las mismas barras (sin llamar otra vez a Alpaca)
+    const tecnico = Object.fromEntries(universo.map((t) => [t, analizarTecnico(barras?.[t] ?? [])]));
+    // noticias: { TICKER: { nivel, eventos, tono, titulares } } o null; tecnico: { TICKER: { sesgo, puntaje, ... } }.
+    // Cada estrategia decide cómo usarlos con efectoEnEstrategia() (noticias) y efectoTecnicoEnEstrategia() (técnico)
+    return { universo, spots, barras, poder_compra: Number.isFinite(poderCompra) ? poderCompra : null, noticias, tecnico };
+};
+
+const fuenteDatos = (noticias) => {
+    const b = etiquetaBroker();
+    const esAlpaca = b === 'Alpaca';
+    return {
+    acciones: esAlpaca ? 'Alpaca, feed IEX (plan gratuito: una sola bolsa)' : `${b}, precios de sus datos de mercado`,
+    opciones: esAlpaca ? 'Alpaca, feed indicative (plan gratuito: precios estimados, no cotizaciones OPRA)' : `${b}, cadena de opciones de sus datos de mercado`,
+    noticias: noticias
+        ? `${esAlpaca ? 'Alpaca (Benzinga)' : b}, últimas ${HORAS_NOTICIAS} h, clasificadas por palabras clave`
+        : 'No disponibles en esta actualización: se recomendó sin noticias',
+    tecnico: `RSI 14, MACD 12/26/9, EMA 20, ADX 14 y Bollinger 20/2 con las barras diarias de ${b}`,
+    // Contratos que llegaron sin bid/ask o sin griegas (mercado cerrado, plan sin datos de opciones): precio teórico
+    ...(obtenerContexto().datosRespaldo?.length ? {
+        respaldo_alpaca: `${b} no regresó ${obtenerContexto().datosRespaldo.join(', ')}: para analizar se usaron los datos de Alpaca. `
+            + `Las órdenes sí van a ${b}.`,
+    } : {}),
+    ...(obtenerContexto().preciosEstimados ? {
+        precios_teoricos: `${obtenerContexto().preciosEstimados} contratos sin cotización del broker se valuaron con Black-Scholes `
+            + '(IV de la cadena o volatilidad histórica). Revisa el precio en horario de mercado antes de mandar la orden.',
+    } : {}),
+    };
+};
+
+// Corre un recomendador sin que el error de una estrategia tumbe a las demás
+const correr = async (nombre, datos) => {
+    try {
+        return await ESTRATEGIAS[nombre](datos);
+    } catch (error) {
+        console.error(`recomendaciones: falló ${nombre}`, error);
+        return { empresas: [], descartadas: [], error: 'No se pudo calcular esta estrategia; revisa la consola del servidor.' };
+    }
+};
+
+// ---------- Modo LIBRE (y ESTRATEGIA, que lo filtra) ----------
+
+const calcular = async () => {
+    const inicio = Date.now();
+    const universo = await cargarUniverso();
+    const datos = await descargarDatos(universo);
+
+    const resultado = {};
+    for (const nombre of Object.keys(ESTRATEGIAS)) resultado[nombre] = await correr(nombre, datos);
+
+    const ahora = Date.now();
+
+    return {
+        actualizado_en: new Date(ahora).toISOString(),
+        mercado_abierto: mercadoAbierto(),
+        proxima_actualizacion: new Date(ahora + vigencia()).toISOString(),
+        segundos_de_calculo: Number(((ahora - inicio) / 1000).toFixed(1)),
+        fuente_datos: fuenteDatos(datos.noticias),
+        // Empresas del universo con noticias fuertes ahora mismo
+        noticias_relevantes: datos.noticias
+            ? Object.entries(datos.noticias)
+                .filter(([, r]) => r.nivel === 'ALTO')
+                .map(([ticker, r]) => ({ ticker, eventos: r.eventos, tono: r.tono, titular: r.titulares[0]?.titular ?? null }))
+            : [],
+        universo: universo.length,
+        poder_compra: datos.poder_compra,
+        ...resultado,
+        pendientes: PENDIENTES,
+    };
+};
+
+const actualizar = () => {
+    const m = memoriaDe();
+    if (!m.enCurso) {
+        m.enCurso = calcular()
+            .then((r) => {
+                m.memoria = r;
+                m.ultimoError = null;
+                return r;
+            })
+            .catch((error) => { m.ultimoError = error; throw error; })
+            .finally(() => { m.enCurso = null; });
+    }
+
+    return m.enCurso;
+};
+
+const obtenerLibre = async (refrescar) => {
+    // Primera vez (o refresco pedido): hay que esperar el cálculo
+    const m = memoriaDe();
+    if (!m.memoria || refrescar) return { ...(await actualizar()), desde_memoria: false };
+    const { memoria } = m;
+
+    const vencida = Date.now() >= new Date(memoria.proxima_actualizacion).getTime();
+
+    if (vencida) {
+        actualizar().catch((error) => console.warn(`recomendaciones: falló la actualización en segundo plano: ${error.message}`));
+    }
+
+    return {
+        ...memoria,
+        desde_memoria: true,
+        actualizando: Boolean(m.enCurso),
+        ...(m.ultimoError && { aviso: `La última actualización falló; se muestran los datos de ${memoria.actualizado_en}.` }),
+    };
+};
+
+// ---------- Modo EMPRESA ----------
+
+// En modo EMPRESA solo hay una empresa: el puntaje y el lugar (que comparan contra otras) no aplican
+const sinRanking = ({ puntaje, lugar, ...resto }) => resto;
+
+// Variante de ratio/backspread de la empresa: la del detalle si quedó apta; si no, la que dice el motivo del
+// descarte ("BACKSPREAD: ..." o "RATIO: ..."). Sin pista, RATIO.
+const varianteRatio = (detalle, motivos) => {
+    const deDetalle = detalle?.[0]?.variante;
+    if (deDetalle) return String(deDetalle).toUpperCase();
+    return motivos.some((m) => /^BACKSPREAD\b/i.test(m)) ? 'BACKSPREAD' : 'RATIO';
+};
+
+// Efecto de las noticias para la estrategia; en ratio/backspread depende de la variante
+const efectoNoticias = (nombre, resumen, detalle, motivos = []) => {
+    if (!resumen) return null;
+    if (nombre !== 'ratio_backspread') return efectoEnEstrategia(resumen, nombre);
+    return efectoEnEstrategia(resumen, varianteRatio(detalle, motivos) === 'BACKSPREAD' ? 'backspread' : 'ratio');
+};
+
+const evaluarEmpresa = async (ticker, nombres) => {
+    const inicio = Date.now();
+    const datos = await descargarDatos([ticker]);
+
+    if (!(Number(datos.spots?.[ticker]) > 0)) {
+        throw boom.notFound(`${etiquetaBroker()} no tiene precio para ${ticker}: revisa que el ticker exista y cotice en EE.UU.`);
+    }
+
+    const resumenNoticias = datos.noticias?.[ticker] ?? null;
+    const tecnico = datos.tecnico?.[ticker] ?? null;
+    // ratio y backspread no usan el técnico (dependen de la volatilidad, no de la dirección)
+    const efectoTecnico = (nombre) => efectoTecnicoEnEstrategia(tecnico, nombre === 'ratio_backspread' ? 'ratio' : nombre);
+    const aptas = [];
+    const noAptas = [];
+
+    for (const nombre of nombres) {
+        const r = await correr(nombre, datos);
+        const detalle = (r.empresas ?? []).filter((e) => e.ticker === ticker).map(sinRanking);
+
+        if (detalle.length) {
+            aptas.push({
+                estrategia: nombre, detalle,
+                noticias: efectoNoticias(nombre, resumenNoticias, detalle),
+                tecnico: efectoTecnico(nombre),
+            });
+            continue;
+        }
+
+        const motivos = (r.descartadas ?? [])
+            .filter((d) => d.ticker === ticker)
+            .map((d) => d.motivo ?? d.razon)
+            .filter(Boolean);
+        noAptas.push({
+            estrategia: nombre,
+            motivos: motivos.length ? motivos : [r.error ?? 'No cumplió los criterios de esta estrategia.'],
+            noticias: efectoNoticias(nombre, resumenNoticias, detalle, motivos),
+            tecnico: efectoTecnico(nombre),
+        });
+    }
+
+    // Primero las estrategias que noticias y técnico favorecen (producto de factores), luego el orden del catálogo
+    const factor = (x) => (x.noticias?.factor ?? 1) * (x.tecnico?.factor ?? 1);
+    aptas.sort((a, b) => factor(b) - factor(a));
+
+    const ahora = Date.now();
+
+    return {
+        modo: 'EMPRESA',
+        ticker,
+        actualizado_en: new Date(ahora).toISOString(),
+        mercado_abierto: mercadoAbierto(),
+        proxima_actualizacion: new Date(ahora + vigencia()).toISOString(),
+        segundos_de_calculo: Number(((ahora - inicio) / 1000).toFixed(1)),
+        fuente_datos: fuenteDatos(datos.noticias),
+        precio: datos.spots[ticker],
+        poder_compra: datos.poder_compra,
+        noticias: resumenNoticias
+            ? { nivel: resumenNoticias.nivel, eventos: resumenNoticias.eventos, tono: resumenNoticias.tono, titulares: resumenNoticias.titulares }
+            : null,
+        tecnico: tecnico && {
+            sesgo: tecnico.sesgo, puntaje: tecnico.puntaje, fuerza_tendencia: tecnico.fuerza_tendencia,
+            indicadores: tecnico.indicadores, aportes: tecnico.aportes, degradado: tecnico.degradado, evidencia: tecnico.evidencia,
+        },
+        resumen: {
+            aptas: aptas.map((a) => a.estrategia),
+            no_aptas: noAptas.map((n) => n.estrategia),
+        },
+        estrategias_aptas: aptas,
+        estrategias_no_aptas: noAptas,
+        nota: 'Se usan los mismos criterios que el modo LIBRE, pero solo con esta empresa. El puntaje no aplica '
+            + '(no hay otras empresas contra las cuales comparar). Información educativa, no es recomendación de inversión.',
+    };
+};
+
+const obtenerEmpresa = async (ticker, nombres, refrescar) => {
+    const clave = `${brokerPedido()}|${ticker}|${nombres.join(',')}`;
+    const guardado = memoriaEmpresas.get(clave);
+
+    if (!refrescar && guardado && Date.now() < guardado.expira) {
+        return { ...guardado.resultado, desde_memoria: true };
+    }
+
+    const resultado = await evaluarEmpresa(ticker, nombres);
+    memoriaEmpresas.delete(clave);
+    memoriaEmpresas.set(clave, { resultado, expira: new Date(resultado.proxima_actualizacion).getTime() });
+    // Se conservan solo las más recientes (un Map recuerda el orden de inserción)
+    while (memoriaEmpresas.size > EMPRESAS_EN_MEMORIA) memoriaEmpresas.delete(memoriaEmpresas.keys().next().value);
+
+    return { ...resultado, desde_memoria: false };
+};
+
+// ---------- Entrada única de los 3 modos ----------
+
+const normalizarEstrategia = (valor) => {
+    const texto = String(valor).trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const nombre = ALIAS[texto] ?? texto;
+    if (!ESTRATEGIAS[nombre]) {
+        throw boom.badRequest(`estrategia debe ser una de: ${Object.keys(ESTRATEGIAS).join(', ')}.`);
+    }
+    return nombre;
+};
+
+const normalizarTicker = (valor) => {
+    const ticker = String(valor).trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(ticker)) throw boom.badRequest('ticker inválido (ej. AAPL, NVDA, BRK.B).');
+    return ticker;
+};
+
+export const obtenerRecomendaciones = async ({ refrescar = false, estrategia, ticker } = {}) => {
+    const nombre = presente(estrategia) ? normalizarEstrategia(estrategia) : null;
+
+    // Modo 3: EMPRESA (opcionalmente solo una estrategia)
+    if (presente(ticker)) {
+        return obtenerEmpresa(normalizarTicker(ticker), nombre ? [nombre] : Object.keys(ESTRATEGIAS), refrescar);
+    }
+
+    const libre = await obtenerLibre(refrescar);
+
+    // Modo 1: LIBRE
+    if (!nombre) return { modo: 'LIBRE', ...libre };
+
+    // Modo 2: ESTRATEGIA → el mismo resultado del modo LIBRE, solo con esa estrategia
+    const comun = Object.fromEntries(Object.entries(libre).filter(([clave]) => !ESTRATEGIAS[clave]));
+    return { modo: 'ESTRATEGIA', estrategia: nombre, ...comun, [nombre]: libre[nombre] };
+};

@@ -4,7 +4,10 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import Etiqueta from '../src/api/v1/models/Etiqueta.js';
 import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as webull from '../src/api/v1/services/brokers/webull.adapter.js';
+import { conContexto } from '../src/middlewares/contexto.middleware.js';
 import { obtenerRecomendaciones } from '../src/api/v1/services/recomendaciones.service.js';
+import { recomendarRatio } from '../src/api/v1/services/ratioRecomendar.service.js';
 
 const PRECIOS = { AAA: 100, BBB: 100 };
 const barras = (s) => Array.from({ length: 70 }, (_, i) => {
@@ -109,4 +112,138 @@ test('EMPRESA: la segunda consulta sale de memoria; un ticker sin precio → 404
     assert.equal(segunda.desde_memoria, true);
 
     await assert.rejects(obtenerRecomendaciones({ ticker: 'ZZZZ', refrescar: true }), (e) => e.output.statusCode === 404);
+});
+// Webull es el broker de operaciones, pero los recomendadores consultan noticias exclusivamente en Alpaca.
+// Se sustituyen los dos adaptadores para probar el flujo sin llaves ni conexión a los brokers.
+test('Webull + Alpaca: las noticias de Alpaca afectan al Wheel y se declara la fuente real', async () => {
+    let llamadasNoticiasAlpaca = 0;
+    let llamadasNoticiasWebull = 0;
+    let llamadasCuentaWebull = 0;
+    alpaca.obtenerNoticias = async () => {
+        llamadasNoticiasAlpaca++;
+        return [{ titular: 'AAA CEO steps down', resumen: '', fuente: 'Benzinga', fecha: new Date().toISOString(), tickers: ['AAA'] }];
+    };
+    webull.obtenerNoticias = async () => { llamadasNoticiasWebull++; throw new Error('No se debe pedir noticias a Webull'); };
+    webull.obtenerSpot = async () => ({ AAA: 100 });
+    webull.obtenerBars = async () => ({ AAA: barras(100) });
+    webull.obtenerCuenta = async () => { llamadasCuentaWebull++; return { options_buying_power: '20000' }; };
+    webull.obtenerCadena = async (t) => ({
+        snapshots: { [`${t}${venc}P00095000`]: { latestQuote: { bp: 1.2, ap: 1.3 }, greeks: { delta: -0.3 } } },
+    });
+
+    const r = await conContexto({ broker: 'webull' }, () => obtenerRecomendaciones({ ticker: 'AAA', estrategia: 'wheel', refrescar: true }));
+    assert.equal(r.broker, 'webull');
+    assert.equal(r.fuente_noticias, 'alpaca');
+    assert.match(r.fuente_datos.noticias, /Alpaca.*fuente original/);
+    assert.equal(llamadasNoticiasAlpaca, 1);
+    assert.equal(llamadasNoticiasWebull, 0);
+    assert.equal(llamadasCuentaWebull, 1);
+    assert.equal(r.noticias.nivel, 'ALTO');
+    assert.ok(r.estrategias_no_aptas.some((n) => n.estrategia === 'wheel' && n.noticias.accion === 'DESCARTAR'));
+});
+
+test('Webull: LIBRE y ESTRATEGIA identifican también la procedencia de noticias', async () => {
+    alpaca.obtenerNoticias = async () => [];
+    webull.obtenerNoticias = async () => { throw new Error('No se debe pedir noticias a Webull'); };
+    webull.obtenerSpot = async (lista) => Object.fromEntries(lista.map((t) => [t, 100]));
+    webull.obtenerBars = async ({ symbols }) => Object.fromEntries(symbols.map((t) => [t, barras(100)]));
+    webull.obtenerCuenta = async () => ({ options_buying_power: '20000' });
+    webull.obtenerCadena = async (t) => ({
+        snapshots: { [`${t}${venc}P00095000`]: { latestQuote: { bp: 1.2, ap: 1.3 }, greeks: { delta: -0.3 } } },
+    });
+    const libre = await conContexto({ broker: 'webull' }, () => obtenerRecomendaciones({ refrescar: true }));
+    assert.equal(libre.modo, 'LIBRE');
+    assert.equal(libre.broker, 'webull');
+    assert.equal(libre.fuente_noticias, 'alpaca');
+    assert.match(libre.fuente_datos.noticias, /Alpaca/);
+
+    const estrategia = await conContexto({ broker: 'webull' }, () => obtenerRecomendaciones({ estrategia: 'wheel' }));
+    assert.equal(estrategia.modo, 'ESTRATEGIA');
+    assert.equal(estrategia.broker, 'webull');
+    assert.equal(estrategia.fuente_noticias, 'alpaca');
+});
+
+test('Webull: si fallan las noticias de Alpaca, no se atribuyen noticias a Webull', async () => {
+    alpaca.obtenerNoticias = async () => { throw new Error('Proveedor de noticias no disponible'); };
+    webull.obtenerNoticias = async () => { throw new Error('Webull no debe usarse como respaldo de noticias'); };
+    webull.obtenerSpot = async () => ({ AAA: 100 });
+    webull.obtenerBars = async () => ({ AAA: barras(100) });
+    webull.obtenerCuenta = async () => ({ options_buying_power: '20000' });
+    webull.obtenerCadena = async (t) => ({
+        snapshots: { [`${t}${venc}P00095000`]: { latestQuote: { bp: 1.2, ap: 1.3 }, greeks: { delta: -0.3 } } },
+    });
+    const r = await conContexto({ broker: 'webull' }, () => obtenerRecomendaciones({ ticker: 'AAA', estrategia: 'wheel', refrescar: true }));
+    assert.equal(r.broker, 'webull');
+    assert.equal(r.fuente_noticias, null);
+    assert.equal(r.noticias, null);
+    assert.match(r.fuente_datos.noticias, /No disponibles/);
+});
+
+
+test('RATIO: noticias fuertes lo descartan de LIBRE/EMPRESA; sin noticias sí puede ser apto', async () => {
+    const bar = Array.from({ length: 70 }, (_, i) => {
+        // HV5 cae frente a HV20: candidata RATIO (vende volatilidad)
+        const salto = i >= 64 ? 0.005 : 0.02;
+        const c = 100 * (1 + (i % 2 ? salto : -salto));
+        return { c, h: c * 1.01, l: c * 0.99, o: c, v: 1_000_000 };
+    });
+    alpaca.obtenerBars = async () => ({ AAA: bar });
+    alpaca.obtenerSpot = async () => ({ AAA: 100 });
+    alpaca.obtenerCadena = async () => ({
+        snapshots: { [`AAA${venc}C00100000`]: {
+            impliedVolatility: 0.90,
+            latestQuote: { bp: 8, ap: 8.5 },
+            greeks: { delta: 0.5 },
+        } },
+    });
+    const datos = { universo: ['AAA'], spots: { AAA: 100 }, barras: { AAA: bar }, broker: 'alpaca' };
+    const sin = await recomendarRatio(datos);
+    assert.equal(sin.empresas[0]?.variante, 'RATIO', JSON.stringify(sin.descartadas));
+
+    const fuerte = { nivel: 'ALTO', eventos: ['DIRECTIVOS'], tono: 'NEUTRO' };
+    const conNoticias = await recomendarRatio({ ...datos, noticias: { AAA: fuerte } });
+    assert.equal(conNoticias.empresas.length, 0);
+    assert.match(conNoticias.descartadas[0].razon, /^RATIO: Noticias fuertes/);
+
+    noticias = [{ titular: 'AAA CEO steps down', resumen: '', fecha: new Date().toISOString(), tickers: ['AAA'] }];
+    const empresa = await obtenerRecomendaciones({ ticker: 'AAA', estrategia: 'ratio', refrescar: true });
+    assert.deepEqual(empresa.resumen.aptas, []);
+    assert.deepEqual(empresa.resumen.no_aptas, ['ratio_backspread']);
+    assert.equal(empresa.estrategias_no_aptas[0].noticias.accion, 'DESCARTAR');
+    assert.match(empresa.estrategias_no_aptas[0].motivos[0], /^RATIO: Noticias fuertes/);
+});
+
+// Regresión del caso observado: el spot intradía NO coincide con el cierre de la vela diaria.
+// Ambos endpoints deben usar 200 barras iguales y describir claramente de dónde sale cada precio.
+test('Webull: spot 153.265 y cierre 156.14 se identifican sin mezclarlos; /indicadores usa las mismas 200 barras', async () => {
+    const { obtenerIndicadores } = await import('../src/api/v1/services/indicadores.service.js');
+    const ultima = '2026-11-17T00:00:00.000Z';
+    const historial = Array.from({ length: 200 }, (_, i) => {
+        const c = i === 199 ? 156.14 : 165 - i * 0.035 + (i % 2 ? 0.7 : -0.7);
+        return { t: new Date(Date.parse(ultima) - (199 - i) * 86400000).toISOString(), o: c, h: c + 1, l: c - 1, c, v: 1_000_000 };
+    });
+    const limites = [];
+    webull.obtenerSpot = async () => ({ AAA: 153.265 });
+    webull.obtenerBars = async ({ symbols, limit }) => { limites.push(limit); return { [symbols[0]]: historial.slice(-limit) }; };
+    webull.obtenerCuenta = async () => ({ options_buying_power: '20000' });
+    webull.obtenerCadena = async () => ({ snapshots: {} });
+    alpaca.obtenerNoticias = async () => [];
+    const empresa = await conContexto({ broker: 'webull' }, () => obtenerRecomendaciones({ ticker: 'AAA', estrategia: 'wheel', refrescar: true }));
+    const separado = await conContexto({ broker: 'webull' }, () => obtenerIndicadores({ ticker: 'AAA' }));
+    assert.deepEqual(limites.slice(0, 2), [200, 200]);
+    assert.equal(empresa.precio, 153.265);
+    assert.equal(empresa.tecnico.cierre_ultima_barra, 156.14);
+    assert.equal(empresa.tecnico.fecha_ultima_barra, ultima);
+    assert.equal(empresa.tecnico.barras_usadas, 200);
+    assert.equal(empresa.tecnico.comparacion_precios.cotizacion_spot, 153.265);
+    assert.equal(empresa.tecnico.comparacion_precios.diferencia_spot_vs_cierre_pct, -1.84);
+    assert.match(empresa.tecnico.evidencia[0], /^Cierre de la última barra diaria 156\.14 /);
+    assert.match(empresa.tecnico.comparacion_precios.nota, /no el spot/);
+    assert.equal(empresa.tecnico.indicadores.ema20, separado.indicadores.ema20);
+    assert.equal(empresa.tecnico.indicadores.rsi14.valor, separado.indicadores.rsi14.valor);
+    assert.equal(empresa.tecnico.indicadores.macd.histograma, separado.indicadores.macd.histograma);
+    assert.equal(empresa.tecnico.indicadores.adx14.adx, separado.indicadores.adx14.adx);
+    assert.equal(empresa.tecnico.indicadores.bollinger.media, separado.indicadores.bollinger.media);
+    assert.equal(empresa.broker, 'webull');
+    assert.equal(empresa.fuente_noticias, 'alpaca');
 });

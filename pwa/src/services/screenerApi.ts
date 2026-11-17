@@ -1,7 +1,6 @@
 // FIC: Servicios HTTP hacia el backend del equipo (Express, puerto 3020). Solo fetch nativo, AbortSignal opcional,
 // 2 reintentos en 5xx/429 (backoff 1 s / 2 s). Las rutas que guardan o mandan órdenes llevan el token de POST /auth.
 // FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
-import { nombreBroker } from '../broker/broker';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
@@ -113,12 +112,12 @@ export const getSalud = (signal?: AbortSignal) =>
   fetchConReintento<{ status: string; servicios: Record<string, string> }>('/health', { signal }, 0);
 
 /** GET /recomendaciones: modos LIBRE (sin params), ESTRATEGIA (?estrategia=) y EMPRESA (?ticker=). */
-export const getRecomendaciones = (params: { estrategia?: StrategyId; ticker?: string; refrescar?: boolean }, signal?: AbortSignal) => {
+export const getRecomendaciones = (params: { estrategia?: StrategyId; ticker?: string; refrescar?: boolean }, signal?: AbortSignal, broker?: 'alpaca' | 'webull' | 'ibkr') => {
   const q = new URLSearchParams();
   if (params.estrategia) q.set('estrategia', params.estrategia);
   if (params.ticker) q.set('ticker', params.ticker);
   if (params.refrescar) q.set('refrescar', 'true');
-  return fetchConReintento<RespuestaRecomendaciones>(`/recomendaciones${q.toString() ? `?${q}` : ''}`, { signal });
+  return fetchConReintento<RespuestaRecomendaciones>(`/recomendaciones${q.toString() ? `?${q}` : ''}`, { signal, ...(broker ? { headers: { 'x-broker': broker } } : {}) });
 };
 
 /** GET /mercado/barras: velas diarias reales (Alpaca, feed IEX) → formato de la gráfica. */
@@ -201,18 +200,34 @@ export const getEmpresas = async (signal?: AbortSignal): Promise<(PerfilEmpresa 
 interface NoticiaApi { titular: string; fecha: string; fuente: string | null; url: string | null; eventos: string[]; peso: number; tono: number }
 const TIPOS: Noticia['tipo'][] = ['RESULTADOS', 'CALIFICACION', 'LEGAL', 'PRODUCTO', 'DIRECTIVOS', 'FUSIONES', 'MACRO'];
 
-/** GET /noticias: noticias reales de los últimos 7 días, clasificadas por el backend → formato de la gráfica. */
+/** GET /noticias: noticias vía Alpaca, incluso cuando el broker operativo sea Webull. Nunca se presentan como noticias de Webull. */
 export const getNoticias = async (ticker: string, signal?: AbortSignal): Promise<Omit<Noticia, 'idx'>[]> => {
-  const r = await fetchConReintento<{ noticias: NoticiaApi[] }>(`/noticias?ticker=${encodeURIComponent(ticker)}&horas=168`, { signal });
+  const r = await fetchConReintento<{ noticias: NoticiaApi[] }>(`/noticias?ticker=${encodeURIComponent(ticker)}&horas=168`, { signal, headers: { 'x-broker': 'alpaca' } });
   return (r.noticias ?? []).filter((n) => n.fecha).map((n) => ({
     fecha: n.fecha.slice(0, 10),
     titular: n.titular,
     tipo: (TIPOS.find((t) => n.eventos?.includes(t)) ?? 'MACRO') as Noticia['tipo'],
     tono: n.tono > 0 ? 'POSITIVO' : n.tono < 0 ? 'NEGATIVO' : 'NEUTRO',
     impacto: n.peso >= 3 ? 'ALTO' : n.peso >= 1 ? 'MEDIO' : 'BAJO',
-    fuente: n.fuente ?? nombreBroker(),
+    fuente: n.fuente ?? 'Alpaca',
+    url: n.url && /^https?:\/\//i.test(n.url) ? n.url : undefined,
   }));
 };
+
+// ---- Mapa del mercado (pantalla de inicio, estilo Finviz) ----
+export interface EmpresaMapa {
+  ticker: string; nombre: string; sector: string; precio: number;
+  cambio_1d: number | null; cambio_1s: number | null; cambio_1m: number | null; volumen_usd: number; fecha: string;
+}
+export interface SectorMapa { sector: string; empresas: number; suben: number; bajan: number; cambio_1d: number | null }
+export interface RespuestaMapa {
+  actualizado_en: string; broker: string; fuente?: string; total: number; suben: number; bajan: number;
+  sectores: SectorMapa[]; empresas: EmpresaMapa[]; nota?: string; respaldo_alpaca?: string;
+}
+
+/** GET /mercado/mapa: ~110 empresas grandes por sector con su cambio de 1 día, 1 semana y 1 mes (5 min de caché). */
+export const getMapa = (refrescar = false, signal?: AbortSignal) =>
+  fetchConReintento<RespuestaMapa>(`/mercado/mapa${refrescar ? '?refrescar=true' : ''}`, { signal });
 
 // ---- Posiciones y órdenes (lecturas libres) ----
 
@@ -351,8 +366,14 @@ export interface RespuestaRecomendaciones {
   mercado_abierto: boolean;
   precio?: number;
   poder_compra?: number | null;
+  broker?: 'alpaca' | 'webull' | 'ibkr';
+  fuente_noticias?: 'alpaca' | null;
   fuente_datos?: Record<string, string>;
-  tecnico?: { sesgo: string; puntaje: number; evidencia: string[] } | null;
+  tecnico?: {
+    sesgo: string; puntaje: number; evidencia: string[];
+    cierre_ultima_barra?: number | null; fecha_ultima_barra?: string | null; barras_usadas?: number;
+    comparacion_precios?: { cotizacion_spot: number; cierre_ultima_barra: number; fecha_ultima_barra?: string | null; diferencia_spot_vs_cierre_pct: number; nota: string } | null;
+  } | null;
   noticias?: { nivel: string; tono: string; eventos: string[]; titulares: { titular: string; fecha: string; fuente: string; url: string; tono: string }[] } | null;
   estrategias_aptas?: { estrategia: StrategyId; detalle: EmpresaRecomendada[]; noticias: EfectoApi | null; tecnico: EfectoApi | null }[];
   estrategias_no_aptas?: { estrategia: StrategyId; motivos: string[]; noticias: EfectoApi | null; tecnico: EfectoApi | null }[];

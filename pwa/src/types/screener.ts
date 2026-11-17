@@ -38,6 +38,7 @@ export interface Noticia {
   tono: Tono;
   impacto: 'ALTO' | 'MEDIO' | 'BAJO';
   fuente: string;
+  url?: string; // enlace original, disponible solo si la API lo entrega con http(s)
 }
 
 export interface EventoCalendario {

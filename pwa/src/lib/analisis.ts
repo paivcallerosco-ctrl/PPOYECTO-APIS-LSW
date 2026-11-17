@@ -17,6 +17,7 @@ export interface DatosReales {
   perfil: PerfilEmpresa;
   velas: Vela[];
   noticias: Omit<Noticia, 'idx'>[];
+  noticiasError?: string | null;
   iv: IvReal | null;
   calendario: CalendarioEmpresa | null;
   actividad: ActividadOpciones | null;

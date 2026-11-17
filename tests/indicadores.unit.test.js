@@ -143,3 +143,10 @@ test('modo EMPRESA de /recomendaciones trae el bloque técnico y el efecto técn
     assert.equal(wheel.tecnico.accion, 'DESCARTAR');
     assert.ok(wheel.motivos.some((m) => m.includes('bajista')));
 });
+test('core técnico: evidencia identifica cierre de la barra y su fecha, no el spot', () => {
+    const serie = tendencia(70, 0.003).map((b, i) => ({ ...b, t: new Date(Date.UTC(2026, 9, 1) + i * 86400000).toISOString() }));
+    const t = analizarTecnico(serie);
+    assert.equal(t.precio, Number(serie.at(-1).c.toFixed(2)));
+    assert.equal(t.fecha_ultima_barra, serie.at(-1).t);
+    assert.match(t.evidencia[0], /^Cierre de la última barra diaria/);
+});
