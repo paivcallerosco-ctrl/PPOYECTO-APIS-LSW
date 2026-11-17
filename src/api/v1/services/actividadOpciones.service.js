@@ -3,7 +3,7 @@
 // sin ese dato no se puede comparar (se informan aparte como sin_open_interest). Sustituye al "flujo institucional" (sweeps), que necesita el feed
 // OPRA de pago. Datos: volumen de los snapshots (Alpaca Data API) + open interest (Alpaca Trading API).
 import boom from '@hapi/boom';
-import { getBroker } from './brokers/index.js';
+import { etiquetaBroker, getBroker } from './brokers/index.js';
 import * as datos from './brokers/alpaca.datos.js';
 import { leerOCC } from '../utils/occ.js';
 
@@ -53,10 +53,15 @@ export const obtenerActividad = async (query = {}, ahora = new Date()) => {
     const desde = iso(ahora);
     const hasta = iso(new Date(ahora.getTime() + dias * DIA));
 
+    // Alpaca da el open interest aparte (Trading API); Webull lo trae en el propio snapshot de cada contrato.
+    const esAlpaca = etiquetaBroker() === 'Alpaca';
     const [cadena, contratosOi] = await Promise.all([
         getBroker('alpaca').obtenerCadena(ticker, { vencimiento_desde: desde, vencimiento_hasta: hasta }),
-        datos.obtenerContratos(ticker, { desde, hasta }),
+        esAlpaca ? datos.obtenerContratos(ticker, { desde, hasta }) : Promise.resolve([]),
     ]);
+    if (!esAlpaca && !Object.values(cadena?.snapshots ?? {}).some((s) => s?.openInterest != null)) {
+        throw boom.notImplemented(`${etiquetaBroker()} no entrega open interest: sin datos de actividad de opciones con ${etiquetaBroker()}.`);
+    }
     const oiPorOcc = new Map(contratosOi.map((c) => [c.symbol, Number(c.open_interest) || 0]));
     const contratos = [];
     for (const [occ, snap] of Object.entries(cadena?.snapshots ?? {})) {
@@ -67,7 +72,7 @@ export const obtenerActividad = async (query = {}, ahora = new Date()) => {
         contratos.push({
             occ, tipo: meta.tipo, strike: meta.strike, fecha_vencimiento: meta.fecha_vencimiento,
             volumen: snap?.dailyBar?.v ?? 0,
-            open_interest: oiPorOcc.get(occ) ?? 0,
+            open_interest: esAlpaca ? (oiPorOcc.get(occ) ?? 0) : (snap?.openInterest ?? 0),
             prima: bid != null && ask != null ? (Number(bid) + Number(ask)) / 2 : (snap?.latestTrade?.p ?? null),
         });
     }

@@ -154,7 +154,15 @@ export const obtenerNoticias = async (query = {}) => {
     }
 
     const ahora = Date.now();
-    const noticias = await getBroker('alpaca').obtenerNoticias({ symbols: [ticker], horas, maxPaginas: 2 });
+    let noticias;
+    let aviso = null;
+    try {
+        noticias = await getBroker('alpaca').obtenerNoticias({ symbols: [ticker], horas, maxPaginas: 2 });
+    } catch (error) {
+        if (error.output?.statusCode !== 501) throw error;
+        noticias = []; // el broker no ofrece noticias: se dice, sin respaldo de otro broker
+        aviso = error.message;
+    }
     const propias = noticias.filter((n) => n.tickers.includes(ticker));
     const resumen = resumirEmpresa(propias, ahora);
 
@@ -168,5 +176,6 @@ export const obtenerNoticias = async (query = {}) => {
         ),
         noticias: propias.map((n) => ({ ...n, ...clasificarNoticia(n) })),
         nota: 'Clasificación por palabras clave del titular y el resumen (en inglés). Es una guía, no una recomendación de inversión.',
+        ...(aviso ? { aviso } : {}),
     };
 };
