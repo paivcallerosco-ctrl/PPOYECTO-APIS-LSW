@@ -3,7 +3,7 @@
 // FIC: Saved positions per strategy: follow-up, execute a draft (confirmed) or delete it.
 import { useCallback, useEffect, useState } from 'react';
 import type { StrategyId } from '../types/screener';
-import { SesionBox, useSesion } from '../components/ApiRecomendaciones';
+import { useSesion } from '../components/ApiRecomendaciones';
 import { ajustarGamma, cerrarGamma, ejecutarDesdeLista, eliminarDesdeLista, listarPosiciones, ordenGamma, seguimientoPosicion } from '../services/screenerApi';
 
 type Pestana = StrategyId | 'coberturas';
@@ -98,7 +98,6 @@ export default function PosicionesPage() {
         </div>
         <span className="sp" />
         <button type="button" className="ghost" onClick={() => cargar()} disabled={cargando}>{cargando ? 'Cargando…' : 'Actualizar'}</button>
-        <SesionBox />
       </div>
 
       {error && <p className="api-msg err" role="alert">{error}</p>}
