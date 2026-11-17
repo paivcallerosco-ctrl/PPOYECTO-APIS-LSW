@@ -23,3 +23,6 @@ export const leerBroker = (): BrokerId => {
 export const guardarBroker = (id: BrokerId): boolean => {
   try { localStorage.setItem(CLAVE, id); return true; } catch { return false; }
 };
+
+// FIC: Nombre del broker activo para los textos de la interfaz (ej. "Alpaca", "Webull").
+export const nombreBroker = (): string => BROKERS.find((b) => b.id === leerBroker())?.nombre ?? 'Alpaca';

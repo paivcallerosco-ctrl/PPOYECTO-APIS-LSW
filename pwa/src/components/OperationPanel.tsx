@@ -10,6 +10,7 @@ import { diasEntre, fechaCorta, fechaLarga, vencimientos } from '../lib/dates';
 import { pasoStrike } from '../lib/quant';
 import { n0, n2, pct, usd } from '../lib/format';
 import { cuerpoParaGuardar } from '../lib/cuerpos';
+import { nombreBroker } from '../broker/broker';
 import { cancelarOrden, ejecutarPosicion, eliminarPosicion, ErrorApi, guardarPosicion } from '../services/screenerApi';
 import { useSesion } from './ApiRecomendaciones';
 import { strikesTxt } from './StrategyList';
@@ -180,15 +181,15 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
           <div className="api-botones">
             <button type="button" className="buy" disabled={ocupado !== null}
               onClick={() => {
-                if (!window.confirm(`¿Mandar la orden de ${nombreEstrategia(ev.estrategia)} ${p.ticker} (${strikesTxt(ev)}) a Alpaca PAPER?`)) return;
+                if (!window.confirm(`¿Mandar la orden de ${nombreEstrategia(ev.estrategia)} ${p.ticker} (${strikesTxt(ev)}) a ${nombreBroker()} PAPER?`)) return;
                 correr('ejecutar', async () => {
                   const r = await ejecutarPosicion(ev.estrategia, guardada);
                   const id = idDeOrden(r);
                   setOrden({ id, estado: typeof (r as Record<string, unknown>)?.estado === 'string' ? (r as Record<string, string>).estado : null });
-                  setMsg({ tipo: 'ok', texto: `Orden enviada a Alpaca paper${id ? ` (orden ${id.slice(0, 8)}…)` : ''}. Solo se llena de 9:30 a 16:00, hora de Nueva York.` });
+                  setMsg({ tipo: 'ok', texto: `Orden enviada a ${nombreBroker()} paper${id ? ` (orden ${id.slice(0, 8)}…)` : ''}. Solo se llena de 9:30 a 16:00, hora de Nueva York.` });
                 });
               }}>
-              {ocupado === 'ejecutar' ? 'Enviando…' : '2. Enviar a Alpaca paper'}
+              {ocupado === 'ejecutar' ? 'Enviando…' : `2. Enviar a ${nombreBroker()} paper`}
             </button>
             <button type="button" className="ghost" disabled={ocupado !== null}
               onClick={() => correr('eliminar', async () => {
@@ -207,10 +208,10 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
             {orden.id && (
               <button type="button" className="ghost" disabled={ocupado !== null}
                 onClick={() => {
-                  if (!window.confirm('¿Cancelar la orden en Alpaca paper? (solo si todavía no se llena)')) return;
+                  if (!window.confirm(`¿Cancelar la orden en ${nombreBroker()} paper? (solo si todavía no se llena)`)) return;
                   correr('cancelar', async () => {
                     await cancelarOrden(orden.id!);
-                    setMsg({ tipo: 'ok', texto: 'Orden cancelada en Alpaca paper.' });
+                    setMsg({ tipo: 'ok', texto: `Orden cancelada en ${nombreBroker()} paper.` });
                     setOrden({ ...orden, id: null });
                   });
                 }}>

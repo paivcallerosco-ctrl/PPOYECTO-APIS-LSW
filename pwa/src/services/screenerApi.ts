@@ -1,6 +1,7 @@
 // FIC: Servicios HTTP hacia el backend del equipo (Express, puerto 3020). Solo fetch nativo, AbortSignal opcional,
 // 2 reintentos en 5xx/429 (backoff 1 s / 2 s). Las rutas que guardan o mandan órdenes llevan el token de POST /auth.
 // FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
+import { nombreBroker } from '../broker/broker';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
@@ -209,7 +210,7 @@ export const getNoticias = async (ticker: string, signal?: AbortSignal): Promise
     tipo: (TIPOS.find((t) => n.eventos?.includes(t)) ?? 'MACRO') as Noticia['tipo'],
     tono: n.tono > 0 ? 'POSITIVO' : n.tono < 0 ? 'NEGATIVO' : 'NEUTRO',
     impacto: n.peso >= 3 ? 'ALTO' : n.peso >= 1 ? 'MEDIO' : 'BAJO',
-    fuente: n.fuente ?? 'Alpaca',
+    fuente: n.fuente ?? nombreBroker(),
   }));
 };
 

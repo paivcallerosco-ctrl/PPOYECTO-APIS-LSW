@@ -3,6 +3,7 @@
 // FIC: Real backend recommendations (3 modes), login, and the save → confirm → execute flow.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StrategyId } from '../types/screener';
+import { nombreBroker } from '../broker/broker';
 import { ESTRATEGIAS, colorEstrategia, nombreEstrategia } from '../lib/strategies';
 import { n0, n2 } from '../lib/format';
 import {
@@ -119,7 +120,7 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
     <section className="panel api" aria-label="Recomendaciones del servidor">
       <div className="panel-h" style={{ flexWrap: 'wrap' }}>
         <h2>Recomendaciones</h2>
-        <span className="tag ok">Datos de Alpaca</span>
+        <span className="tag ok">Datos de {nombreBroker()}</span>
         <div className="seg" role="radiogroup" aria-label="Modo de las recomendaciones">
           {(['LIBRE', 'ESTRATEGIA', 'EMPRESA'] as ModoApi[]).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={modo === m} className={modo === m ? 'on' : ''} onClick={() => setModo(m)}>
@@ -300,14 +301,14 @@ function Operar({ fila, onCerrar, onVerEnGrafica }: { fila: Fila; onCerrar: () =
         {guardada && puedeEjecutar(estrategia) && !ejecutada && (
           <button type="button" className="buy" disabled={ocupado !== null}
             onClick={() => {
-              if (!window.confirm(`¿Mandar la orden de ${nombreEstrategia(estrategia)} ${e.ticker} a Alpaca PAPER?`)) return;
+              if (!window.confirm(`¿Mandar la orden de ${nombreEstrategia(estrategia)} ${e.ticker} a ${nombreBroker()} PAPER?`)) return;
               correr('ejecutar', async () => {
                 const r = await ejecutarPosicion(estrategia, guardada);
                 setEjecutada(r);
-                setMsg({ tipo: 'ok', texto: 'Orden enviada a Alpaca paper. Revisa cómo va en la pestaña Posiciones.' });
+                setMsg({ tipo: 'ok', texto: `Orden enviada a ${nombreBroker()} paper. Revisa cómo va en la pestaña Posiciones.` });
               });
             }}>
-            {ocupado === 'ejecutar' ? 'Enviando…' : '2. Iniciar operación (Alpaca paper)'}
+            {ocupado === 'ejecutar' ? 'Enviando…' : `2. Iniciar operación (${nombreBroker()} paper)`}
           </button>
         )}
         {guardada && !puedeEjecutar(estrategia) && (
