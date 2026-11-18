@@ -170,6 +170,29 @@ export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal
   return r.barras.map((b) => ({ fecha: b.t.slice(0, 10), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
 };
 
+/** Contrato exacto de una señal pasada (Alpaca, historia de opciones desde feb 2024). exacto=false → la bitácora deja el strike "≈". */
+export interface ContratoSenal {
+  fecha: string;
+  tipo: 'compra' | 'venta';
+  precio: number;
+  exacto: boolean;
+  motivo?: string;
+  simbolo?: string;
+  tipo_opcion?: 'call' | 'put';
+  strike?: number;
+  vencimiento?: string;
+  /** Cierre del contrato ese día; null si no operó */
+  prima?: number | null;
+  fecha_prima?: string | null;
+}
+
+export const getContratosHistoricos = async (ticker: string, senales: { fecha: string; tipo: 'compra' | 'venta'; precio: number }[], signal?: AbortSignal): Promise<ContratoSenal[]> => {
+  const s = senales.map((x) => `${x.fecha}|${x.tipo}|${x.precio.toFixed(2)}`).join(',');
+  const r = await fetchConReintento<{ contratos: ContratoSenal[] }>(
+    `/contratos-historicos?ticker=${encodeURIComponent(ticker)}&senales=${encodeURIComponent(s)}`, { signal }, 0, 90_000);
+  return r.contratos;
+};
+
 interface ContratoVivo {
   occ: string;
   tipo: 'CALL' | 'PUT';

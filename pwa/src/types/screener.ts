@@ -27,6 +27,8 @@ export interface SenalIndicador {
   tipo: 'RSI_SOBRECOMPRA' | 'RSI_SOBREVENTA' | 'MACD_ALCISTA' | 'MACD_BAJISTA';
   /** Cierre de esa vela */
   precio: number;
+  /** Valor del indicador en esa vela: el RSI, o el histograma del MACD */
+  valor: number;
   motivo: string;
 }
 

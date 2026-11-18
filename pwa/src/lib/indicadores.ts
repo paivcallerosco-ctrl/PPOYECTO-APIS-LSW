@@ -72,20 +72,20 @@ export const senalesIndicadores = (velas: Vela[]): SenalIndicador[] => {
 
   const out: SenalIndicador[] = [];
   const ultima: Record<string, number> = {};
-  const poner = (idx: number, tipo: SenalIndicador['tipo'], motivo: string) => {
+  const poner = (idx: number, tipo: SenalIndicador['tipo'], motivo: string, valor: number) => {
     if (ultima[tipo] != null && idx - ultima[tipo] < 5) return;
     ultima[tipo] = idx;
-    out.push({ idx, tipo, precio: c[idx], motivo });
+    out.push({ idx, tipo, precio: c[idx], valor, motivo });
   };
   for (let i = Math.max(n + 1, lenta + senal); i < c.length; i++) {
     const r0 = serieRsi[i - 1];
     const r1 = serieRsi[i];
     if (r0 != null && r1 != null) {
-      if (r0 < 70 && r1 >= 70) poner(i, 'RSI_SOBRECOMPRA', `RSI ${n} entra a sobrecompra (${r1.toFixed(0)})`);
-      if (r0 > 30 && r1 <= 30) poner(i, 'RSI_SOBREVENTA', `RSI ${n} entra a sobreventa (${r1.toFixed(0)})`);
+      if (r0 < 70 && r1 >= 70) poner(i, 'RSI_SOBRECOMPRA', `RSI ${n} entra a sobrecompra (${r1.toFixed(0)})`, r1);
+      if (r0 > 30 && r1 <= 30) poner(i, 'RSI_SOBREVENTA', `RSI ${n} entra a sobreventa (${r1.toFixed(0)})`, r1);
     }
-    if (hist[i - 1] <= 0 && hist[i] > 0) poner(i, 'MACD_ALCISTA', 'El histograma del MACD pasa a positivo');
-    if (hist[i - 1] >= 0 && hist[i] < 0) poner(i, 'MACD_BAJISTA', 'El histograma del MACD pasa a negativo');
+    if (hist[i - 1] <= 0 && hist[i] > 0) poner(i, 'MACD_ALCISTA', 'El histograma del MACD pasa a positivo', hist[i]);
+    if (hist[i - 1] >= 0 && hist[i] < 0) poner(i, 'MACD_BAJISTA', 'El histograma del MACD pasa a negativo', hist[i]);
   }
   return out.sort((x, y) => x.idx - y.idx);
 };

@@ -30,6 +30,7 @@ import recomendacionesRoutes from './recomendaciones.routes.js';
 import noticiasRoutes from './noticias.routes.js';
 import mercadoRoutes from './mercado.routes.js';
 import indicadoresRoutes from './indicadores.routes.js';
+import contratosHistoricosRoutes from './contratosHistoricos.routes.js';
 import authRoutes from './auth.routes.js';
 import { calendarioRouter, opcionesRouter, financieroRouter, volatilidadRouter } from './datosEmpresa.routes.js';
 import { contexto } from '../../../middlewares/contexto.middleware.js';
@@ -98,6 +99,7 @@ const routerAPIv2 = (app) => {
   router.use('/brokers', brokersEstadoRoutes); // combo de broker de la PWA
   router.use('/noticias', noticiasRoutes);
   router.use('/indicadores', indicadoresRoutes);
+  router.use('/contratos-historicos', contratosHistoricosRoutes);
   router.use('/mercado', mercadoRoutes);
 
   // Datos de empresa del screener (calendario, actividad de opciones, financiero SEC, volatilidad e IV Rank)

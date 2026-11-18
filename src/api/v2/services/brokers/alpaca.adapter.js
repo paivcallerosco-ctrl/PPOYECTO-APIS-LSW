@@ -152,6 +152,30 @@ export const obtenerCadena = async (ticker, { vencimiento, vencimiento_desde, ve
     return { snapshots };
 };
 
+// Contratos de opciones de un subyacente, vigentes (status=active) o ya vencidos (status=inactive).
+// Alpaca guarda los vencidos desde ~feb 2024. Los filtros de vencimiento y strike mantienen la respuesta chica.
+export const obtenerContratosOpcion = async (ticker, { estado = 'active', tipo, vencimiento_desde, vencimiento_hasta, strike_gte, strike_lte } = {}) => {
+    llaves();
+    const t = String(ticker).toUpperCase().trim();
+    if (!t) throw boom.badRequest('ticker es obligatorio.');
+    const params = new URLSearchParams({ underlying_symbols: t, status: estado, limit: '1000' });
+    if (tipo) params.set('type', String(tipo).toLowerCase());
+    if (vencimiento_desde) params.set('expiration_date_gte', vencimiento_desde);
+    if (vencimiento_hasta) params.set('expiration_date_lte', vencimiento_hasta);
+    if (strike_gte != null) params.set('strike_price_gte', String(strike_gte));
+    if (strike_lte != null) params.set('strike_price_lte', String(strike_lte));
+    const data = await fetchJson(`${config.ALPACA_TRADING_URL}/v2/options/contracts?${params}`);
+    return data?.option_contracts ?? [];
+};
+
+// Velas diarias de UN contrato de opción (símbolo OCC), entre dos fechas yyyy-mm-dd.
+export const obtenerBarrasOpcion = async (simbolo, { desde, hasta }) => {
+    llaves();
+    const params = new URLSearchParams({ symbols: simbolo, timeframe: '1Day', start: desde, end: hasta, limit: '50' });
+    const data = await fetchJson(`${config.ALPACA_DATA_URL}/v1beta1/options/bars?${params}`);
+    return data?.bars?.[simbolo] ?? [];
+};
+
 // Precio spot de uno o varios tickers (batch).
 export const obtenerSpot = async (tickers) => {
     llaves();

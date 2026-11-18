@@ -409,7 +409,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
               const yt = compra ? y(a.velas[c.idx].l) + 14 : y(a.velas[c.idx].h) - 14;
               const resalta = resaltado?.tipo === 'cruce' && resaltado.idx === c.idx; // desde la bitácora
               return (
-                <g key={`c${c.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>SEÑAL DE {c.tipo} · {fechaLarga(a.velas[c.idx].fecha)}</h4><p>{c.motivo}</p><p className="muted">Cierre {n2(a.velas[c.idx].c)}</p></>)} onMouseLeave={() => setTip(null)}>
+                <g key={`c${c.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>SEÑAL DE {c.tipo} · {fechaLarga(a.velas[c.idx].fecha)}</h4><p>{c.motivo}</p><p className="muted">Cierre {n2(a.velas[c.idx].c)} · SMA20 {a.sma20[c.idx] != null ? n2(a.sma20[c.idx]!) : '—'} · SMA50 {a.sma50[c.idx] != null ? n2(a.sma50[c.idx]!) : '—'}</p></>)} onMouseLeave={() => setTip(null)}>
                   <circle cx={cx} cy={yi} r={resalta ? 11 : 7} fill="none" stroke={compra ? 'var(--up)' : 'var(--down)'} strokeWidth={resalta ? 3 : 1.5} />
                   <path d={compra ? `M${cx},${yt - 6} l6,9 h-12z` : `M${cx},${yt + 6} l6,-9 h-12z`} fill={compra ? 'var(--up)' : 'var(--down)'} />
                   {capas.etiquetas && <text x={cx} y={compra ? yt + 15 : yt - 9} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={compra ? 'var(--up)' : 'var(--down)'}>{compra ? 'COMPRA' : 'VENTA'}</text>}
@@ -442,7 +442,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           const r = resalta ? 9 : 6;
           const color = alcista ? 'var(--up)' : 'var(--down)';
           return (
-            <g key={`i${s.idx}${s.tipo}`} onMouseEnter={(e) => mostrarTip(e, <><h4>{rsiS ? 'RSI' : 'MACD'} · {fechaLarga(a.velas[s.idx].fecha)}</h4><p>{s.motivo}</p><p className="muted">Cierre {n2(s.precio)}</p></>)} onMouseLeave={() => setTip(null)}>
+            <g key={`i${s.idx}${s.tipo}`} onMouseEnter={(e) => mostrarTip(e, <><h4>{rsiS ? 'RSI' : 'MACD'} · {fechaLarga(a.velas[s.idx].fecha)}</h4><p>{s.motivo}</p><p className="muted">Cierre {n2(s.precio)}{s.tipo.startsWith('MACD') ? ` · Histograma ${s.valor.toFixed(2)}` : ''}</p></>)} onMouseLeave={() => setTip(null)}>
               <path d={`M${cx},${cy - r} l${r},${r} l${-r},${r} l${-r},${-r}z`} fill="var(--bg)" stroke={color} strokeWidth={resalta ? 2.5 : 1.5} />
               <text x={cx} y={cy + 3} textAnchor="middle" fontSize={8} fontWeight={700} fill={color}>{rsiS ? 'R' : 'M'}</text>
               {capas.etiquetas && <text x={cx} y={alcista ? cy + r + 11 : cy - r - 4} textAnchor="middle" fontSize={9} fontWeight={600} fill={color}>{rsiS ? (alcista ? 'RSI bajo' : 'RSI alto') : (alcista ? 'MACD ↑' : 'MACD ↓')}</text>}
