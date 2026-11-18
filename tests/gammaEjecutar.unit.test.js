@@ -266,7 +266,8 @@ const abiertaEnAlpaca = async () => {
     GammaScalping.findOneAndUpdate = async (_filtro, cambio) => {
         Object.assign(doc, cambio.$set);
         doc.ajustes.push(cambio.$push.ajustes);
-        if (cambio.$push.ordenes_acciones) doc.ordenes_acciones.push(cambio.$push.ordenes_acciones);
+        const nuevas = cambio.$push.ordenes_acciones;
+        if (nuevas) doc.ordenes_acciones.push(...(nuevas.$each ?? [nuevas]));
         return doc;
     };
     enviadas.length = 0;
@@ -324,6 +325,72 @@ test('ajustar dentro de la banda no manda ninguna orden', async () => {
 
     assert.equal(r.rebalanceado, false);
     assert.equal(enviadas.length, 0);
+});
+
+// ---------- Ajuste que cruza el cero (de corto a largo): Alpaca no deja voltear en UNA orden ----------
+// Con la cobertura inicial la posición queda en CORTO (~−13 acciones). Si la acción cae a 90, la delta del straddle
+// se vuelve muy negativa y hay que COMPRAR más de 13: eso cruza el cero y se manda en dos órdenes.
+
+test('ajustar que cruza el cero manda DOS órdenes: primero deja las acciones en 0 y, ya llena, abre el otro lado', async () => {
+    const doc = await abiertaEnAlpaca();
+    const antes = doc.posicion_acciones;
+    assert.ok(antes < 0, 'la cobertura inicial deja la posición en corto');
+    alpaca.consultarOrden = async (id) => (id === 'orden-1'
+        ? { status: 'filled', filled_qty: String(-antes), filled_avg_price: '90.10' }
+        : { status: 'accepted', filled_qty: '0' });
+
+    const r = await ajustar(ID, { precio_subyacente: 90 });
+
+    assert.equal(r.rebalanceado, true);
+    assert.equal(enviadas.length, 2);
+    assert.equal(enviadas[0].side, 'buy');
+    assert.equal(Number(enviadas[0].qty), -antes, 'la primera orden recompra exactamente el corto');
+    assert.equal(enviadas[0].client_order_id, `gamma-${ID}-aj-1`);
+    assert.equal(enviadas[1].side, 'buy');
+    assert.equal(enviadas[1].client_order_id, `gamma-${ID}-aj-1-b`);
+    assert.equal(Number(enviadas[0].qty) + Number(enviadas[1].qty), r.ajuste.cantidad_acciones);
+
+    // UN solo ajuste en el historial, DOS órdenes en el libro; la primera ya quedó conciliada con su precio real
+    assert.equal(doc.ajustes.length, 1);
+    assert.equal(doc.ordenes_acciones.slice(-2).length, 2);
+    const [primera, segunda] = doc.ordenes_acciones.slice(-2);
+    assert.equal(primera.conciliada, true);
+    assert.equal(primera.precio_ejecucion, 90.1);
+    assert.equal(segunda.client_order_id, `gamma-${ID}-aj-1-b`);
+    assert.ok(doc.posicion_acciones > 0, 'quedó en largo');
+    assert.equal(r.ordenes_partidas.length, 2);
+    assert.ok(Math.abs(r.seguimiento.delta.total) <= 1, 'después del ajuste queda delta neutral');
+});
+
+test('ajustar que cruza el cero: si la primera orden no se llena, NO manda la segunda y avisa', async () => {
+    const doc = await abiertaEnAlpaca();
+    const antes = doc.posicion_acciones;
+    alpaca.consultarOrden = async (id) => (id === 'orden-1' ? { status: 'canceled', filled_qty: '0' } : { status: 'accepted', filled_qty: '0' });
+
+    const r = await ajustar(ID, { precio_subyacente: 90 });
+
+    assert.equal(enviadas.length, 1);
+    assert.equal(Number(enviadas[0].qty), -antes);
+    assert.equal(doc.posicion_acciones, 0, 'el libro solo anota la orden que sí se mandó');
+    assert.equal(r.ordenes_partidas.length, 1);
+    assert.match(r.aviso, /forzar/);
+});
+
+test('ajustar que cruza el cero: si el broker rechaza la segunda orden, queda anotada solo la primera y avisa', async () => {
+    const doc = await abiertaEnAlpaca();
+    alpaca.consultarOrden = async (id) => (id === 'orden-1' ? { status: 'filled', filled_qty: '13', filled_avg_price: '90' } : { status: 'accepted' });
+    const enviar = alpaca.enviarOrden;
+    alpaca.enviarOrden = async (o) => {
+        if (o.client_order_id.endsWith('-b')) throw new Error('insufficient buying power');
+        return enviar(o);
+    };
+
+    const r = await ajustar(ID, { precio_subyacente: 90 });
+
+    assert.equal(enviadas.length, 1);
+    assert.equal(doc.posicion_acciones, 0);
+    assert.equal(doc.ajustes.length, 1);
+    assert.match(r.aviso, /rechazó la segunda orden/);
 });
 
 // ---------- Conciliación del libro con el broker ----------

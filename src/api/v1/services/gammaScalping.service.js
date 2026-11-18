@@ -507,6 +507,45 @@ const avisoOrdenAcciones = (envio) => (envio.llena
     : `La orden de acciones quedó ${envio.registro.estado_orden || 'PENDIENTE'}: el libro usa el precio de ahora y se corrige solo `
       + 'con el precio real cuando se llene (GET /:id/seguimiento). Si la bolsa está cerrada, se llena en la siguiente apertura.');
 
+// Alpaca no deja voltear una posición de acciones en UNA orden (de corto a largo o de largo a corto):
+// responde "insufficient qty available". Por eso, cuando un ajuste cruza el cero, se manda primero la orden
+// que deja las acciones en 0 y, ya llena, la que abre el lado contrario.
+const ESPERA_LLENADO_MS = 1000;   // cada cuánto se pregunta al broker si ya se llenó
+const INTENTOS_LLENADO = 10;      // máximo ~10 segundos de espera
+
+const cruzaCero = (acciones, firmado) => acciones !== 0 && Math.sign(acciones + firmado) === -Math.sign(acciones);
+
+// Pregunta al broker hasta que la orden se llene. Regresa la respuesta del broker si se llenó, o null si se
+// canceló/rechazó o si no se llenó a tiempo (por ejemplo, con la bolsa cerrada).
+const esperarLlenado = async (broker, ordenId) => {
+    if (!ordenId) return null;
+    for (let i = 0; i < INTENTOS_LLENADO; i += 1) {
+        await new Promise((resolver) => setTimeout(resolver, ESPERA_LLENADO_MS));
+        // Si el broker no responde, se sigue intentando (la primera orden ya se mandó: no se puede abortar aquí)
+        const r = await broker.consultarOrden(ordenId).catch(() => null);
+        const estado = String(r?.status ?? '').toLowerCase();
+
+        if (estado === 'filled') return r;
+        if (ESTADOS_SIN_LLENAR.includes(estado)) return null;
+    }
+    return null;
+};
+
+// Anota en el registro de la orden el llenado que se vio al esperar (así ya no queda pendiente de conciliar).
+const marcarLlena = (envio, r) => {
+    const precio = Number(r?.filled_avg_price);
+
+    if (!(Number.isFinite(precio) && precio > 0)) return;
+    envio.llena = true;
+    Object.assign(envio.registro, {
+        precio_estimado: precio,
+        precio_ejecucion: precio,
+        cantidad_ejecutada: envio.registro.cantidad,
+        estado_orden: 'FILLED',
+        conciliada: true,
+    });
+};
+
 // Compara el libro con el broker: para cada orden de acciones que no se había confirmado, pregunta cómo quedó.
 //   - Llena: corrige la caja con el precio real (el libro la había anotado con el precio estimado).
 //   - Cancelada / rechazada / expirada: deshace lo que no se llenó (acciones, caja y costos).
@@ -980,26 +1019,69 @@ export const ajustar = async (id, body = {}) => {
 
     let firmado = accion === 'COMPRA' ? cantidad : -cantidad;
     let precioOperado = S;
-    let envio = null;
+    let envio = null;          // la última orden mandada (la que se reporta en orden_acciones)
+    let envios = [];           // todas las órdenes de este ajuste: 1, o 2 si cruzó el cero
+    let avisoPartido = null;
+    let partido = false;       // true si el ajuste cruzó el cero y se mandó en dos órdenes
 
     // Orden de acciones al broker donde vive la posición. client_order_id por número de ajuste: dos peticiones al
     // mismo tiempo (doble clic) producen UNA sola orden, y abajo solo una de las dos logra anotarla (la otra → 409).
     if (enBroker(doc) && body?.solo_registro !== true) {
         const broker = getBrokerDeOrden(doc.broker?.nombre); // otra cabecera x-broker → 409
+        const clientOrderId = `gamma-${doc._id}-aj-${ajustesLeidos + 1}`;
 
-        envio = await enviarAcciones(broker, doc, {
-            motivo: 'AJUSTE', firmado, precio: S, clientOrderId: `gamma-${doc._id}-aj-${ajustesLeidos + 1}`,
-        });
-        firmado = envio.firmado;
+        if (!cruzaCero(accionesLeidas, firmado)) {
+            envios = [await enviarAcciones(broker, doc, { motivo: 'AJUSTE', firmado, precio: S, clientOrderId })];
+        } else {
+            // Ej.: −6 acciones y hay que comprar 13 → primero compra 6 (queda en 0) y, ya llena, compra 7.
+            // Si la primera la rechaza el broker, el error sale igual que antes y el libro no cambia.
+            partido = true;
+            const cierre = await enviarAcciones(broker, doc, {
+                motivo: 'AJUSTE', firmado: -accionesLeidas, precio: S, clientOrderId,
+            });
+            envios = [cierre];
+
+            const llenado = cierre.llena ? cierre.resp : await esperarLlenado(broker, cierre.resp?.id);
+            const resto = firmado - cierre.firmado;
+
+            if (llenado) {
+                if (!cierre.llena) marcarLlena(cierre, llenado);
+                try {
+                    envios.push(await enviarAcciones(broker, doc, {
+                        motivo: 'AJUSTE', firmado: resto, precio: S, clientOrderId: `${clientOrderId}-b`,
+                    }));
+                } catch (error) {
+                    if (!error.isBoom) throw error;
+                    avisoPartido = `Se cerraron las ${Math.abs(cierre.firmado)} acciones en ${resto > 0 ? 'corto' : 'largo'}, pero el broker `
+                        + `rechazó la segunda orden (${resto > 0 ? 'comprar' : 'vender'} ${Math.abs(resto)}): ${error.message}. `
+                        + 'Revisa el seguimiento y vuelve a ajustar con "forzar": true.';
+                }
+            } else {
+                avisoPartido = `El broker no deja pasar de ${accionesLeidas < 0 ? 'corto a largo' : 'largo a corto'} en una sola orden: `
+                    + `se mandó primero ${cierre.firmado > 0 ? 'comprar' : 'vender'} ${Math.abs(cierre.firmado)} para quedar en 0, `
+                    + `pero todavía no se llena. Cuando se llene, ajusta de nuevo con "forzar": true para ${resto > 0 ? 'comprar' : 'vender'} `
+                    + `las ${Math.abs(resto)} restantes.`;
+            }
+        }
+
+        envio = envios.at(-1);
+        firmado = envios.reduce((s, e) => s + e.firmado, 0);
         cantidad = Math.abs(firmado);
         accion = firmado > 0 ? 'COMPRA' : 'VENTA';
-        precioOperado = envio.registro.precio_estimado;
+        // Precio promedio ponderado de las órdenes (con una sola orden es su precio)
+        const operadas = envios.reduce((s, e) => s + Math.abs(e.firmado), 0);
+        precioOperado = envios.reduce((s, e) => s + Math.abs(e.firmado) * e.registro.precio_estimado, 0) / operadas;
     }
 
-    // Libro de acciones: compras restan efectivo, ventas lo suman
+    // Libro de acciones: compras restan efectivo, ventas lo suman (cada orden con su precio)
+    const efectivo = envios.length
+        ? envios.reduce((s, e) => s + e.firmado * e.registro.precio_estimado, 0)
+        : firmado * precioOperado;
+    const operadasTotal = envios.length ? envios.reduce((s, e) => s + Math.abs(e.firmado), 0) : cantidad;
+
     doc.posicion_acciones += firmado;
-    doc.caja_acciones -= firmado * precioOperado;
-    doc.costos_acumulados += cantidad * doc.costo_por_accion;
+    doc.caja_acciones -= efectivo;
+    doc.costos_acumulados += operadasTotal * doc.costo_por_accion;
 
     const despues = estadoActual(doc, S, ahora, vol);
 
@@ -1027,7 +1109,12 @@ export const ajustar = async (id, body = {}) => {
                 caja_acciones: doc.caja_acciones,
                 costos_acumulados: doc.costos_acumulados,
             },
-            $push: { ajustes: nuevoAjuste, ...(envio && { ordenes_acciones: envio.registro }) },
+            $push: {
+                ajustes: nuevoAjuste,
+                // Una orden: se agrega tal cual (como siempre). Dos (cruzó el cero): las dos con $each.
+                ...(envios.length === 1 && { ordenes_acciones: envio.registro }),
+                ...(envios.length > 1 && { ordenes_acciones: { $each: envios.map((e) => e.registro) } }),
+            },
         },
         { new: true }
     );
@@ -1053,7 +1140,11 @@ export const ajustar = async (id, body = {}) => {
         },
         ...(envio && {
             orden_acciones: { broker: doc.broker?.nombre ?? null, id: envio.resp?.id, estado: envio.resp?.status, orden_enviada: envio.orden },
-            ...(avisoOrdenAcciones(envio) && { aviso: avisoOrdenAcciones(envio) }),
+            // Cuando cruzó el cero: las dos órdenes (cerrar el lado anterior y abrir el nuevo), o solo la primera
+            ...(partido && {
+                ordenes_partidas: envios.map((e) => ({ id: e.resp?.id, estado: e.registro.estado_orden, orden_enviada: e.orden })),
+            }),
+            ...((avisoPartido ?? avisoOrdenAcciones(envio)) && { aviso: avisoPartido ?? avisoOrdenAcciones(envio) }),
         }),
         seguimiento: redondearObj(despues),
         posicion: actualizado,
