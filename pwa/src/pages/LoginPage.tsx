@@ -1,8 +1,11 @@
 // Pantalla de inicio de sesión. Usa el mismo POST /auth que SesionBox.
 import { useEffect, useState, type FormEvent } from 'react';
-import { iniciarSesion } from '../services/screenerApi';
+import { API_URL, iniciarSesion, registrarse } from '../services/screenerApi';
+import { BASES, EVENTO_BASE, baseActual, guardarBase, type BaseId } from '../broker/baseDatos';
+import { BROKERS, guardarBroker, leerBroker, type BrokerId } from '../broker/broker';
 
-interface Props { onInvitado: () => void }
+// Estado de cada broker según el backend (GET /brokers): sirve para avisar "sin llaves"
+interface EstadoBroker { id: BrokerId; configurado: boolean; modo: string; falta: string | null }
 
 // Velas decorativas del fondo: [apertura, máximo, mínimo, cierre]
 const VELAS: [number, number, number, number][] = [
@@ -125,15 +128,87 @@ const ESQUEMAS: Esquema[] = [
   },
 ];
 
+// Campo de contraseña con el ojo para mostrarla u ocultarla (lo usan el login y el registro)
+function CampoPw({ id, etiqueta, valor, onCambio, placeholder, autoComplete, invalido, minLength }: {
+  id: string; etiqueta: string; valor: string; onCambio: (v: string) => void; placeholder: string;
+  autoComplete: string; invalido: boolean; minLength?: number;
+}) {
+  const [ver, setVer] = useState(false);
+  return (
+    <>
+      <label htmlFor={id}>{etiqueta}</label>
+      <div className="login-pw">
+        <input id={id} type={ver ? 'text' : 'password'} autoComplete={autoComplete} placeholder={placeholder} minLength={minLength}
+          value={valor} onChange={(ev) => onCambio(ev.target.value)} required aria-invalid={invalido ? true : undefined} />
+        <button type="button" onClick={() => setVer((x) => !x)} aria-label={ver ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {ver ? (
+              <>
+                <path d="M3 3l18 18" />
+                <path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4 9.5 6a12.6 12.6 0 0 1-2.6 3.4" />
+                <path d="M6.6 6.7C4.4 8.1 2.9 10.3 2.5 12c1 2 4.5 6 9.5 6 1.5 0 2.8-.4 4-.9" />
+                <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+              </>
+            ) : (
+              <>
+                <path d="M2.5 12C3.5 10 7 6 12 6s8.5 4 9.5 6c-1 2-4.5 6-9.5 6s-8.5-4-9.5-6z" />
+                <circle cx="12" cy="12" r="3" />
+              </>
+            )}
+          </svg>
+        </button>
+      </div>
+    </>
+  );
+}
+
+// Broker con el que cargó la página. Algunas pantallas lo leen una sola vez al cargar, así que si la persona lo cambia en el
+// login, la página se recarga justo después de entrar (y no antes, para no borrarle el correo y la contraseña que escribió).
+const BROKER_AL_CARGAR = leerBroker();
+
+// En el login solo se ofrecen Alpaca y Webull (IBKR no se usa). Si el navegador tenía guardado IBKR, se pasa a Alpaca.
+const BROKERS_LOGIN = BROKERS.filter((b) => b.id !== 'ibkr');
+const brokerInicial = (): BrokerId => {
+  const b = leerBroker();
+  if (BROKERS_LOGIN.some((x) => x.id === b)) return b;
+  guardarBroker('alpaca');
+  return 'alpaca';
+};
+
 const TOTAL = ESQUEMAS.length;
 const MS_POR_DIAPOSITIVA = 7000;
 
-export default function LoginPage({ onInvitado }: Props) {
+export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [verPw, setVerPw] = useState(false);
+  const [modo, setModo] = useState<'login' | 'registro'>('login');
+  const [nombre, setNombre] = useState('');
+  const [confirmar, setConfirmar] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [bd, setBd] = useState<BaseId>(baseActual); // base de datos para TODA la sesión (viaja en x-database)
+
+  // Si el panel flotante cambia la base, este selector se actualiza
+  useEffect(() => {
+    const leer = () => setBd(baseActual());
+    window.addEventListener(EVENTO_BASE, leer);
+    return () => window.removeEventListener(EVENTO_BASE, leer);
+  }, []);
+
+  // Broker elegido: cambiarlo NO recarga la página en el login (se conservan los campos); la recarga ocurre al entrar
+  const [broker, setBroker] = useState<BrokerId>(brokerInicial);
+  const [estadoBrokers, setEstadoBrokers] = useState<EstadoBroker[] | null>(null);
+  useEffect(() => {
+    const ac = new AbortController();
+    fetch(`${API_URL}/brokers`, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setEstadoBrokers(j?.data?.brokers ?? null))
+      .catch(() => setEstadoBrokers(null)); // si el backend no responde, los selectores funcionan igual
+    return () => ac.abort();
+  }, []);
+  const infoBroker = (id: BrokerId) => estadoBrokers?.find((b) => b.id === id);
+  const elegido = infoBroker(broker);
+  const cambiarBroker = (id: BrokerId) => { if (id !== broker && guardarBroker(id)) setBroker(id); };
 
   // Carrusel
   const [idx, setIdx] = useState(0); // 0 = PMCC; pon 2 para empezar en Ratio Spread
@@ -148,12 +223,19 @@ export default function LoginPage({ onInvitado }: Props) {
     return () => clearTimeout(t);
   }, [pausa, idx]);
 
+  const cambiarModo = (m: 'login' | 'registro') => { setModo(m); setError(null); setPassword(''); setConfirmar(''); };
+
   const enviar = async (ev: FormEvent) => {
     ev.preventDefault();
-    setEnviando(true);
     setError(null);
+    if (modo === 'registro' && password !== confirmar) { setError('Las contraseñas no coinciden.'); return; }
+    setEnviando(true);
     try {
-      await iniciarSesion(email, password); // al guardarse la sesión, main.tsx cambia a la pantalla principal
+      // En los dos casos se guarda la sesión: main.tsx cambia solo a la pantalla principal
+      if (modo === 'registro') await registrarse(nombre.trim(), email, password);
+      else await iniciarSesion(email, password);
+      // Si cambió el broker, se recarga para que toda la app lo use (la sesión ya quedó guardada y no se pierde)
+      if (leerBroker() !== BROKER_AL_CARGAR) window.location.reload();
     } catch (err) {
       setError((err as Error).message);
       setEnviando(false);
@@ -251,30 +333,67 @@ export default function LoginPage({ onInvitado }: Props) {
 
       <main className="login-form-lado">
         <div className="login-caja">
-          <h2>Iniciar sesión</h2>
-          <p className="login-sub">Entra para guardar y ejecutar posiciones. Para ver las recomendaciones no hace falta.</p>
+          <h2>{modo === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}</h2>
+          <p className="login-sub">{modo === 'login' ? 'Entra para guardar y ejecutar posiciones.' : 'Tu cuenta se guarda en la base de datos que elijas.'}</p>
 
           {error && <p className="login-error" role="alert">{error}</p>}
 
           <form onSubmit={enviar}>
+            {modo === 'registro' && (
+              <>
+                <label htmlFor="login-nombre">Nombre</label>
+                <input id="login-nombre" type="text" autoComplete="name" placeholder="Tu nombre" minLength={2}
+                  value={nombre} onChange={(ev) => setNombre(ev.target.value)} required />
+              </>
+            )}
+
             <label htmlFor="login-email">Correo electrónico</label>
-            <input id="login-email" type="email" autoComplete="username" placeholder="tu@correo.com"
+            <input id="login-email" type="email" autoComplete={modo === 'login' ? 'username' : 'email'} placeholder="tu@correo.com"
               value={email} onChange={(ev) => setEmail(ev.target.value)} required aria-invalid={error ? true : undefined} />
 
-            <label htmlFor="login-pw">Contraseña</label>
-            <div className="login-pw">
-              <input id="login-pw" type={verPw ? 'text' : 'password'} autoComplete="current-password" placeholder="Tu contraseña"
-                value={password} onChange={(ev) => setPassword(ev.target.value)} required aria-invalid={error ? true : undefined} />
-              <button type="button" onClick={() => setVerPw((x) => !x)} aria-label={verPw ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
-                {verPw ? 'Ocultar' : 'Ver'}
-              </button>
-            </div>
+            <CampoPw id="login-pw" etiqueta="Contraseña" valor={password} onCambio={setPassword} invalido={Boolean(error)}
+              placeholder={modo === 'login' ? 'Tu contraseña' : 'Mínimo 6 caracteres'}
+              autoComplete={modo === 'login' ? 'current-password' : 'new-password'} minLength={modo === 'registro' ? 6 : undefined} />
 
-            <button type="submit" className="login-entrar" disabled={enviando}>{enviando ? 'Entrando…' : 'Entrar'}</button>
+            {modo === 'registro' && (
+              <CampoPw id="login-pw2" etiqueta="Repite la contraseña" valor={confirmar} onCambio={setConfirmar} invalido={Boolean(error)}
+                placeholder="Repite la contraseña" autoComplete="new-password" minLength={6} />
+            )}
+
+            <div className="login-fila">
+              {modo === 'login' && (
+                <div>
+                  <label htmlFor="login-broker">Broker</label>
+                  <select id="login-broker" value={broker} onChange={(ev) => cambiarBroker(ev.target.value as BrokerId)}>
+                    {BROKERS_LOGIN.map((b) => {
+                      const i = infoBroker(b.id);
+                      return <option key={b.id} value={b.id}>{!i ? b.nombre : `${b.nombre} · ${i.configurado ? i.modo : 'sin llaves'}`}</option>;
+                    })}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label htmlFor="login-bd">Base de datos</label>
+                <select id="login-bd" value={bd} onChange={(ev) => guardarBase(ev.target.value as BaseId)}>
+                  {BASES.map((b) => <option key={b.id} value={b.id}>{b.nombre}</option>)}
+                </select>
+              </div>
+            </div>
+            {modo === 'login' && elegido && !elegido.configurado && (
+              <p className="login-aviso">Este broker no tiene llaves en el servidor{elegido.falta ? `: falta ${elegido.falta}` : ''}.</p>
+            )}
+
+            <button type="submit" className="login-entrar" disabled={enviando}>
+              {modo === 'login' ? (enviando ? 'Entrando…' : 'Entrar') : (enviando ? 'Creando…' : 'Crear cuenta')}
+            </button>
           </form>
 
-          <button type="button" className="login-invitado" onClick={onInvitado}>Seguir sin iniciar sesión</button>
-          <p className="login-nota">La sesión vive solo en esta pestaña.</p>
+          <p className="login-cambio">
+            {modo === 'login' ? '¿No tienes cuenta? ' : '¿Ya tienes cuenta? '}
+            <button type="button" className="login-enlace" onClick={() => cambiarModo(modo === 'login' ? 'registro' : 'login')}>
+              {modo === 'login' ? 'Crear cuenta' : 'Iniciar sesión'}
+            </button>
+          </p>
         </div>
       </main>
     </div>

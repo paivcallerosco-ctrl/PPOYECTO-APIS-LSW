@@ -39,22 +39,28 @@
 .login-caja form { display: flex; flex-direction: column; gap: 6px; }
 .login-caja label { font-size: 13px; font-weight: 500; color: var(--text); margin-top: 12px; }
 .login-caja input { width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text-strong); font: inherit; font-size: 16px; }
+.login-caja select { width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text-strong); font: inherit; font-size: 16px; cursor: pointer; }
+.login-caja select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .login-caja input::placeholder { color: var(--muted); opacity: 1; }
 .login-caja input[aria-invalid="true"] { border-color: var(--down); }
 .login-caja input:focus-visible, .login-caja button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .login-pw { position: relative; }
-.login-pw input { padding-right: 76px; }
-.login-pw button { position: absolute; right: 2px; top: 2px; height: 44px; padding: 0 12px; background: transparent; border: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.login-pw input { padding-right: 52px; }
+.login-pw button { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.login-pw button:hover { color: var(--text-strong); }
+
+.login-fila { display: flex; gap: 12px; }
+.login-fila > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.login-aviso { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--amber); }
+.login-cambio { margin: 0; text-align: center; font-size: 14px; color: var(--muted); }
+.login-enlace { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
+.login-enlace:hover { text-decoration: underline; }
 
 .login-entrar { width: 100%; height: 48px; margin-top: 18px; background: var(--accent); color: var(--bg); border: 0; border-radius: 8px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .login-entrar:disabled { opacity: 0.6; cursor: wait; }
-.login-invitado { width: 100%; height: 48px; background: transparent; border: 1px solid #2f3846; border-radius: 8px; color: var(--text); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
-.login-invitado:hover { border-color: var(--muted); }
 
 .login-error { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--down-soft); border: 1px solid rgba(239, 83, 80, 0.45); color: #ff9d9b; font-size: 14px; line-height: 1.4; }
-.login-nota { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.login-caja .login-nota { text-align: center; }
 
 /* ---------- Carrusel de estrategias ---------- */
 .login-carrusel { display: flex; flex-direction: column; gap: 14px; }
@@ -95,3 +101,23 @@
   .login-hero { display: none; }
   .login-form-lado { padding: 48px 24px 32px; align-items: flex-start; }
 }
+
+/* Sin scroll en el login: en pantallas de escritorio con altura suficiente, el login ocupa justo la ventana. La ilustración
+   se achica según la altura para que todo quepa. En ventanas muy bajas se vuelve a permitir el scroll para no cortar nada. */
+@media (min-width: 801px) and (min-height: 840px) {
+  .login { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .login-hero { padding: 32px 64px; gap: 20px; }
+  .login-centro { gap: 18px; }
+  .login-hero h1 { font-size: 34px; margin-bottom: 8px; }
+  .login-slide svg { max-height: clamp(130px, calc(100vh - 720px), 270px); }
+  .login-form-lado { align-items: flex-start; overflow-y: auto; padding-top: 24px; padding-bottom: 24px; }
+  .login-form-lado .login-caja { margin: auto; }
+}
+
+/* Sin barra de scroll visible en el login (en ningún tamaño de ventana). Si la ventana es muy baja, se puede bajar con la
+   rueda del mouse o con el dedo; solo se oculta la barra. */
+.login { min-height: 100dvh; }
+html:has(.login) { scrollbar-width: none; }
+html:has(.login)::-webkit-scrollbar { display: none; }
+.login-form-lado { scrollbar-width: none; }
+.login-form-lado::-webkit-scrollbar { display: none; }

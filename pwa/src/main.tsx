@@ -1,28 +1,18 @@
-import './broker/instalar'; // combo de broker (Alpaca / Webull / IBKR)
-import { StrictMode, useEffect, useState } from 'react';
+import './broker/instalar'; // cabeceras x-broker y x-database en cada petición a la API
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/login.css';
 import StrategyScreenerPage from './pages/StrategyScreenerPage';
 import LoginPage from './pages/LoginPage';
-import { EVENTO_IR_LOGIN, useSesion } from './components/ApiRecomendaciones';
-
-const CLAVE_INVITADO = 'balines.invitado';
+import { useSesion } from './components/ApiRecomendaciones';
 
 function App() {
   const sesion = useSesion();
-  const [invitado, setInvitado] = useState(() => sessionStorage.getItem(CLAVE_INVITADO) === '1');
-
-  // El botón "Iniciar sesión" de la barra superior regresa al login completo
-  useEffect(() => {
-    const irLogin = () => { sessionStorage.removeItem(CLAVE_INVITADO); setInvitado(false); };
-    window.addEventListener(EVENTO_IR_LOGIN, irLogin);
-    return () => window.removeEventListener(EVENTO_IR_LOGIN, irLogin);
-  }, []);
-
-  if (sesion || invitado) return <StrategyScreenerPage />;
-  return <LoginPage onInvitado={() => { sessionStorage.setItem(CLAVE_INVITADO, '1'); setInvitado(true); }} />;
+  // Sin modo invitado: solo se ve la app con la sesión iniciada
+  if (sesion) return <StrategyScreenerPage />;
+  return <LoginPage />;
 }
 
 createRoot(document.getElementById('root')!).render(
