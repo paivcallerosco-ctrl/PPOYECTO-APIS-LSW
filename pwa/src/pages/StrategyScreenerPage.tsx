@@ -11,7 +11,7 @@ import OrdenesPage from './OrdenesPage';
 import useMercado, { datosDe, pedir, pedirCadena, useEmpresas, useMercadoVarios } from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
 import CandleChart, { type Capas, type Resaltado } from '../components/CandleChart';
-import CoresPanel from '../components/CoresPanel';
+import CoresPanel, { CORES_CON_OJO, tieneOjo, type CoreConOjo } from '../components/CoresPanel';
 import StrategyList, { type FilaTabla, type Grupo } from '../components/StrategyList';
 import ScoreBreakdown from '../components/ScoreBreakdown';
 import OperationPanel from '../components/OperationPanel';
@@ -25,8 +25,12 @@ import MapaPage from './MapaPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
 
-// Capas de la gráfica que dependen de un core (si el core se apaga, la capa se oculta)
-const CAPA_CORE: Partial<Record<keyof Capas, string>> = { sr: 'sr', tendencia: 'tendencia', noticias: 'noticias', actividad: 'actividad', calendario: 'calendario' };
+// Capas de la gráfica que pertenecen a un core: las controla su ojito, no su checkbox (el checkbox es solo de la calificación)
+// Al cargar, cada ojito arranca igual que el checkbox de su core, para que la gráfica se vea como siempre.
+const ojosIniciales = (): Record<CoreConOjo, boolean> => {
+  const c = configInicial();
+  return Object.fromEntries(CORES_CON_OJO.map((id) => [id, c[id].activo])) as Record<CoreConOjo, boolean>;
+};
 const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'tendencia', nombre: 'Medias y cruces', color: 'var(--sma20)' },
   { id: 'sr', nombre: 'Soportes / resistencias', color: 'var(--up)' },
@@ -66,6 +70,7 @@ export default function StrategyScreenerPage() {
   const [modo, setModo] = useState<Modo>('EMPRESA');
   const [filtro, setFiltro] = useState<StrategyId>('pmcc');
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
+  const [ojos, setOjos] = useState<Record<CoreConOjo, boolean>>(ojosIniciales);
   const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true });
   const [rango, setRango] = useState(126);
   // Cambios que la persona hace en el panel sobre el contrato del recomendador
@@ -136,8 +141,8 @@ export default function StrategyScreenerPage() {
   }, [faltan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const capas: Capas = {
-    sr: config.sr.activo, tendencia: config.tendencia.activo, noticias: config.noticias.activo, actividad: config.actividad.activo,
-    calendario: config.calendario.activo, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
+    sr: ojos.sr, tendencia: ojos.tendencia, noticias: ojos.noticias, actividad: ojos.actividad,
+    calendario: ojos.calendario, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
   };
 
   const elegir = (f: FilaTabla) => {
@@ -176,8 +181,7 @@ export default function StrategyScreenerPage() {
   };
 
   const toggleCapa = (id: keyof Capas) => {
-    const core = CAPA_CORE[id];
-    if (core) setConfig((c) => ({ ...c, [core]: { ...c[core], activo: !c[core].activo } }));
+    if (tieneOjo(id)) setOjos((o) => ({ ...o, [id]: !o[id] }));
     else setExtra((x) => ({ ...x, [id]: !x[id as Extra] }));
   };
 
@@ -254,7 +258,8 @@ export default function StrategyScreenerPage() {
         {a && <>
           <h2 className="seccion-t">Análisis de {ticker}</h2>
           <div className="main">
-            <CoresPanel config={config} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))} onRestablecer={() => setConfig(configInicial())} />
+            <CoresPanel config={config} ojos={ojos} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))}
+              onOjo={(id) => setOjos((o) => ({ ...o, [id]: !o[id] }))} onRestablecer={() => { setConfig(configInicial()); setOjos(ojosIniciales()); }} />
             <div className="center">
               <StrategyList modo={modo} onModo={cambiarModo} estrategia={filtro} onEstrategia={setFiltro} ticker={ticker} grupos={grupos} descartadas={rec.descartadas}
                 seleccion={seleccion} onElegir={elegir} aviso={avisoLista} cargando={rec.cargando} onActualizar={() => { limpiarRecomendaciones(); setRecargar((k) => k + 1); }} />
