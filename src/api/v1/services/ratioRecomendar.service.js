@@ -15,8 +15,9 @@
 //            (~45 días) confirma o no la variante candidata.
 // Todo lo que no pasa va a `descartadas` con su razón.
 import { volatilidadRealizada } from '../quant/volatilidad.js';
-import { getBroker } from './brokers/index.js';
+import { getBrokerDatos as getBroker } from './brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { leerOCC } from '../utils/occ.js';
+import { efectoEnEstrategia } from './noticias.service.js';
 
 const HV_MIN = 0.10;              // HV20 mínima (decimal) para considerar la acción
 const FINALISTAS = 30;            // acciones que pasan a la etapa 2 (1 petición de cadena por cada una)
@@ -268,7 +269,7 @@ const armarEmpresa = (a) => {
 };
 
 export const recomendarRatio = async (datos) => {
-    const { universo = [], spots = {}, barras = {} } = datos ?? {};
+    const { universo = [], spots = {}, barras = {}, noticias } = datos ?? {};
     const broker = datos?.broker ?? 'alpaca';
     const descartadas = [];
 
@@ -276,8 +277,20 @@ export const recomendarRatio = async (datos) => {
     const pasan = [];
     for (const ticker of universo) {
         const r = evaluarVolatilidad(ticker, spots[ticker], barras[ticker]);
-        if (r.razon) descartadas.push(r);
-        else pasan.push(r);
+        if (r.razon) {
+            descartadas.push(r);
+            continue;
+        }
+        // RATIO vende volatilidad: si hay noticias fuertes, el mismo filtro que usa
+        // Wheel lo descarta ANTES de pedir la cadena. BACKSPREAD compra volatilidad.
+        if (r.candidata === 'RATIO' && noticias?.[ticker]) {
+            const efecto = efectoEnEstrategia(noticias[ticker], 'ratio');
+            if (efecto.accion === 'DESCARTAR') {
+                descartadas.push({ ticker, razon: `RATIO: ${efecto.motivo}` });
+                continue;
+            }
+        }
+        pasan.push(r);
     }
     const { finalistas, fuera } = elegirFinalistas(pasan);
     for (const a of fuera) {

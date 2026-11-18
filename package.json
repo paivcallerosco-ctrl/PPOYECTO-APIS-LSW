@@ -5,10 +5,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "npm run test:unit && npm run test:integracion",
-    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js tests/recomendaciones.unit.test.js tests/indicadores.unit.test.js tests/volatilidad.unit.test.js tests/limpiezaWheel.unit.test.js tests/pmccRol.unit.test.js tests/gammaAjustar.unit.test.js tests/cadenaVivo.unit.test.js tests/wheelOperaciones.unit.test.js tests/rutas.unit.test.js tests/alpacaAdapter.unit.test.js tests/coberturas.unit.test.js tests/ordenDoble.unit.test.js tests/auth.unit.test.js tests/motorServicios.unit.test.js tests/ibkrAdapter.unit.test.js tests/webullAdapter.unit.test.js",
+    "test:unit": "node --require ./tests/setup.cjs --test tests/motor.test.js tests/quant.test.js tests/wheel.unit.test.js tests/noticias.unit.test.js tests/recomendaciones.unit.test.js tests/indicadores.unit.test.js tests/volatilidad.unit.test.js tests/limpiezaWheel.unit.test.js tests/pmccRol.unit.test.js tests/pmccCorrecciones.unit.test.js tests/gammaAjustar.unit.test.js tests/gammaEjecutar.unit.test.js tests/cadenaVivo.unit.test.js tests/wheelOperaciones.unit.test.js tests/rutas.unit.test.js tests/alpacaAdapter.unit.test.js tests/coberturas.unit.test.js tests/ordenDoble.unit.test.js tests/auth.unit.test.js tests/motorServicios.unit.test.js tests/ibkrAdapter.unit.test.js tests/webullAdapter.unit.test.js tests/datosEmpresa.unit.test.js tests/datosEmpresaRutas.unit.test.js tests/apiV2.unit.test.js tests/mapaV6.unit.test.js",
     "test:integracion": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/integracion/wheel.integration.test.js tests/integracion/estrategias.integration.test.js tests/integracion/pmcc.integration.test.js",
     "babel-node": "babel-node",
+    "test": "npm run test:unit && npm run test:integracion",
     "dev": "nodemon --exec npm run babel-node -- src/index.js",
     "build": "babel src --out-dir dist",
     "start": "node dist/index.js",
@@ -18,11 +18,14 @@
     "pact:consumer": "node --require ./tests/setup.cjs --test tests/contrato/pmcc.consumer.pact.test.js tests/contrato/wheel.consumer.pact.test.js tests/contrato/estrategias.consumer.pact.test.js",
     "pact:provider": "node --require ./tests/setup.cjs --test --test-concurrency=1 tests/contrato/pmcc.provider.pact.test.js tests/contrato/wheel.provider.pact.test.js tests/contrato/estrategias.provider.pact.test.js",
     "test:contrato": "npm run pact:consumer && npm run pact:provider",
+    "crear:usuario": "babel-node --config-file ./src/.babelrc scripts/crear-usuario.js",
     "limpiar:wheel": "babel-node --config-file ./src/.babelrc scripts/limpiar-pruebas-wheel.js",
     "pwa:instalar": "npm --prefix pwa install",
     "pwa": "npm --prefix pwa run dev",
     "pwa:build": "npm --prefix pwa run build",
-    "pwa:typecheck": "npm --prefix pwa run typecheck"
+    "pwa:typecheck": "npm --prefix pwa run typecheck",
+    "pwa:test": "npm --prefix pwa test",
+    "sembrar:empresas": "babel-node --config-file ./src/.babelrc scripts/sembrar-empresas.js"
   },
   "keywords": [],
   "author": "",

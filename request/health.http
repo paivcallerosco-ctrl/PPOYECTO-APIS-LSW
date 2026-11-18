@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1/health
+@api = http://localhost:3020/api/v2/health
 
 ### GET - Salud del servicio (200 "ok" con MongoDB conectado; 503 "degradado" sin MongoDB)
 GET {{api}}

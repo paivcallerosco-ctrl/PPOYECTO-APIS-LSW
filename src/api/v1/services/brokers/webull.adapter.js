@@ -75,9 +75,9 @@ export const firmar = ({ host, ruta, query = {}, cuerpo = null, appKey, appSecre
 
 let tokenAcceso = null; // { token, status } del 2FA de Webull (solo si la cuenta lo pide)
 let tokenRevisado = null; // true/false: si Webull pide token (GET /openapi/config)
-export const reiniciar = () => { tokenAcceso = null; tokenRevisado = null; cacheCuenta = null; };
+export const reiniciar = () => { tokenAcceso = null; tokenRevisado = null; cacheCuenta = null; cacheDatos.clear(); };
 
-const pedirCrudo = async (metodo, base, ruta, { query, body, version = 'v3', extra = {}, conToken = true } = {}) => {
+const pedirCrudoUnico = async (metodo, base, ruta, { query, body, version = 'v3', extra = {}, conToken = true } = {}) => {
     const url = new URL(`${base}${ruta}`);
     const q = Object.fromEntries(Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]));
     for (const [k, v] of Object.entries(q)) url.searchParams.set(k, v);
@@ -106,17 +106,73 @@ const pedirCrudo = async (metodo, base, ruta, { query, body, version = 'v3', ext
     const texto = await res.text().catch(() => '');
     let datos = {};
     try { datos = texto ? JSON.parse(texto) : {}; } catch { datos = { raw: texto }; }
-    if (res.status === 401 || res.status === 403) {
-        tokenAcceso = null;
-        throw boom.serverUnavailable(`Webull rechazó la autenticación (HTTP ${res.status}): revisa WEBULL_APP_KEY / WEBULL_APP_SECRET o aprueba el acceso en la app de Webull.`);
+    // 403 con error de permiso/suscripción = la cuenta no tiene ese dato contratado (opciones, noticias…): NO son las llaves
+    const textoError = `${campo(datos, 'error_code', 'code') ?? ''} ${campo(datos, 'message', 'msg', 'error_msg', 'error') ?? ''}`;
+    if (res.status === 403 && /permission|subscri|entitle|not.?allowed|no.?access|market.?data/i.test(textoError)) {
+        throw boom.badGateway(`Webull: tu cuenta no tiene acceso a este dato (${textoError.trim() || 'HTTP 403'}). Revisa la suscripción de datos de mercado en Webull.`, { status: 403 });
     }
-    if (res.status === 429) throw boom.badGateway('Webull: demasiadas peticiones. Espera unos segundos.');
+   if (res.status === 401 || res.status === 403) {
+    tokenAcceso = null;
+
+    const codigo = campo(datos, 'error_code', 'code');
+    const motivo = campo(
+        datos,
+        'message',
+        'msg',
+        'error_msg',
+        'error'
+    );
+
+    console.error('[WEBULL] Solicitud rechazada:', {
+        metodo,
+        host: url.host,
+        ruta,
+        httpStatus: res.status,
+        codigo: codigo ?? 'SIN_CODIGO',
+        motivo: motivo ?? 'SIN_MENSAJE',
+    });
+
+    throw boom.serverUnavailable(
+        `Webull rechazó la solicitud (HTTP ${res.status}). ` +
+        `Revisa la terminal del backend para identificar la causa.`
+    );
+}
+    if (res.status === 429) throw boom.badGateway('Webull: demasiadas peticiones. Espera unos segundos.', { status: 429 });
     if (!res.ok) {
         const motivo = campo(datos, 'message', 'msg', 'error_msg', 'error') ?? `HTTP ${res.status}`;
         const codigo = campo(datos, 'error_code', 'code');
-        throw boom.badGateway(`Webull: ${motivo}${codigo ? ` (${codigo})` : ''}`);
+        throw boom.badGateway(`Webull: ${motivo}${codigo ? ` (${codigo})` : ''}`, { status: res.status });
     }
     return datos;
+};
+
+// Límite de peticiones simultáneas a Webull (la PWA lanza muchas a la vez) y reintento con espera ante 429.
+// Cada reintento se vuelve a firmar (nuevo timestamp/nonce). Solo se reintentan lecturas (GET).
+let enCurso = 0;
+const cola = [];
+const tomarCupo = async () => {
+    const max = Number(config.WEBULL_CONCURRENCIA) > 0 ? Number(config.WEBULL_CONCURRENCIA) : 3;
+    if (enCurso >= max) await new Promise((r) => cola.push(r));
+    else enCurso += 1;
+};
+const soltarCupo = () => {
+    const siguiente = cola.shift();
+    if (siguiente) siguiente(); // el cupo pasa directo al siguiente en espera
+    else enCurso -= 1;
+};
+const pedirCrudo = async (metodo, base, ruta, opciones = {}) => {
+    const reintentos = metodo === 'GET' ? 5 : 0;
+    for (let intento = 0; ; intento += 1) {
+        await tomarCupo();
+        try {
+            return await pedirCrudoUnico(metodo, base, ruta, opciones);
+        } catch (error) {
+            if (error.data?.status !== 429 || intento >= reintentos) throw error;
+        } finally {
+            soltarCupo();
+        }
+        await espera(Math.min(1500 * 2 ** intento, 8000)); // 1,5 s, 3 s, 6 s, 8 s, 8 s
+    }
 };
 
 // Token 2FA: si Webull lo pide, se crea y el usuario lo aprueba en su app; mientras tanto se responde 503
@@ -135,9 +191,28 @@ const asegurarToken = async () => {
     throw boom.serverUnavailable('Webull pide aprobar el acceso de la API: abre la app de Webull, aprueba la solicitud y repite la petición.');
 };
 
+// Caché corta de datos de mercado (GET): cadenas, volatilidad y actividad piden lo mismo de un ticker a la vez.
+// Las peticiones idénticas en vuelo se comparten y el resultado vive WEBULL_CACHE_MS (30 s por defecto; 0 = sin caché).
+// Los datos de Webull ya llegan con 15 min de retraso, así que 30 s no cambian nada. Cuentas/órdenes nunca se cachean.
+const cacheDatos = new Map();
+export const limpiarCacheWebull = () => cacheDatos.clear();
+const pedirDatosConCache = (ruta, opciones) => {
+    const ttl = config.WEBULL_CACHE_MS !== undefined && config.WEBULL_CACHE_MS !== '' ? Number(config.WEBULL_CACHE_MS) : 30000;
+    const ejecutar = () => pedirCrudo('GET', urlDatos(), ruta, opciones);
+    if (!(ttl > 0)) return ejecutar();
+    const clave = `${ruta}?${JSON.stringify(opciones.query ?? {})}`;
+    const previo = cacheDatos.get(clave);
+    if (previo && Date.now() - previo.t < ttl) return previo.promesa;
+    const promesa = ejecutar();
+    cacheDatos.set(clave, { t: Date.now(), promesa });
+    promesa.catch(() => { if (cacheDatos.get(clave)?.promesa === promesa) cacheDatos.delete(clave); });
+    return promesa;
+};
+
 const pedir = async (metodo, ruta, opciones = {}) => {
     llaves();
     await asegurarToken();
+    if (metodo === 'GET' && opciones.datos) return pedirDatosConCache(ruta, opciones);
     return pedirCrudo(metodo, opciones.datos ? urlDatos() : urlApi(), ruta, opciones);
 };
 
@@ -206,14 +281,29 @@ const pataOpcion = (simbolo, side, cantidad) => {
 };
 const esOCC = (s) => /^[A-Z0-9.\-]+\d{6}[CP]\d{8}$/.test(String(s ?? '').toUpperCase());
 
-// Estrategia de un mleg de 2 patas. SIN VERIFICAR qué nombres acepta Webull para cada combinación.
+// Estrategia de un mleg. Valores de option_strategy según la documentación de Webull:
+// SINGLE, VERTICAL, STRADDLE, STRANGLE, CALENDAR, DIAGONAL, BUTTERFLY, CONDOR, IRON_BUTTERFLY, IRON_CONDOR.
+// Si la combinación no es ninguna de esas, se rechaza aquí con un mensaje claro (Webull no acepta CUSTOM).
 const estrategia = (legs) => {
-    if (legs.length !== 2) return 'CUSTOM';
-    const [a, b] = legs.map((l) => leerOCC(l.symbol));
-    if (a.tipo !== b.tipo) return 'CUSTOM';
-    if (a.fecha_vencimiento === b.fecha_vencimiento) return 'VERTICAL';
-    if (a.strike === b.strike) return 'CALENDAR';
-    return 'DIAGONAL';
+    const p = legs.map((l) => leerOCC(l.symbol));
+    const unicos = (k) => new Set(p.map((x) => x[k])).size;
+    const venc = unicos('fecha_vencimiento');
+    const strikes = [...new Set(p.map((x) => Number(x.strike)))].sort((a, b) => a - b);
+    const calls = p.filter((x) => x.tipo === 'CALL').length;
+    const puts = p.length - calls;
+    if (p.length === 2) {
+        if (calls === 1 && puts === 1) {
+            if (venc !== 1) return null;
+            return strikes.length === 1 ? 'STRADDLE' : 'STRANGLE';
+        }
+        if (venc === 1) return strikes.length === 2 ? 'VERTICAL' : null;
+        return strikes.length === 1 ? 'CALENDAR' : 'DIAGONAL';
+    }
+    if (venc !== 1) return null;
+    if (p.length === 3 && (calls === 3 || puts === 3) && strikes.length === 3) return 'BUTTERFLY';
+    if (p.length === 4 && (calls === 4 || puts === 4) && strikes.length === 4) return 'CONDOR';
+    if (p.length === 4 && calls === 2 && puts === 2) return strikes.length === 3 ? 'IRON_BUTTERFLY' : strikes.length === 4 ? 'IRON_CONDOR' : null;
+    return null;
 };
 
 // Orden de Alpaca → orden de Webull (formato de /trading/orders/place v3 del SDK oficial)
@@ -235,11 +325,13 @@ export const traducirOrden = (orden) => {
         if (legs.length < 2) throw boom.badRequest('Webull: una orden mleg necesita al menos dos patas.');
         // SIN VERIFICAR: en combos, Webull podría querer el precio siempre positivo con side BUY (débito) / SELL (crédito)
         const precio = Number(orden.limit_price);
+        const opcionEstrategia = estrategia(legs);
+        if (!opcionEstrategia) throw boom.badRequest('Webull: esta combinación de patas no es una estrategia que Webull acepte (vertical, straddle, strangle, calendar, diagonal, butterfly, condor, iron butterfly o iron condor).');
         return {
             ...comun,
             ...(tipo === 'LIMIT' ? { limit_price: Math.abs(precio).toFixed(2) } : {}),
             side: precio < 0 ? 'SELL' : 'BUY',
-            option_strategy: estrategia(legs),
+            option_strategy: opcionEstrategia,
             legs: legs.map((l) => pataOpcion(l.symbol, String(l.side).toUpperCase() === 'SELL' ? 'SELL' : 'BUY', l.ratio_qty ?? 1)),
         };
     }
@@ -386,7 +478,7 @@ const snapshotsOpciones = async (simbolos) => {
     return salida;
 };
 
-// SIN VERIFICAR: nombres de bid/ask, greeks e IV en el snapshot de opciones (no vienen en el SDK)
+// Verificado con datos reales (sandbox): bid, ask, price, delta, gamma, theta, vega, volume e imp_vol (IV en decimal, ej. 0.4959).
 const aSnapshotAlpaca = (s = {}) => {
     const bp = num(campo(s, 'bid', 'bid_price'));
     const ap = num(campo(s, 'ask', 'ask_price'));
@@ -394,7 +486,7 @@ const aSnapshotAlpaca = (s = {}) => {
     const greeks = {
         delta: num(campo(s, 'delta')), gamma: num(campo(s, 'gamma')), theta: num(campo(s, 'theta')), vega: num(campo(s, 'vega')),
     };
-    let iv = num(campo(s, 'implied_volatility', 'iv'));
+    let iv = num(campo(s, 'imp_vol', 'implied_volatility', 'iv'));
     if (iv !== null && iv > 3) iv /= 100; // si viniera en porcentaje
     const snap = { latestQuote: { bp: bp ?? 0, ap: ap ?? 0 } };
     if (p !== null) snap.latestTrade = { p };
@@ -402,6 +494,8 @@ const aSnapshotAlpaca = (s = {}) => {
     if (iv !== null) snap.impliedVolatility = iv;
     const volumen = num(campo(s, 'volume'));
     if (volumen !== null) snap.dailyBar = { v: volumen };
+    const oi = num(campo(s, 'open_interest'));
+    if (oi !== null) snap.openInterest = oi; // Webull lo trae en el snapshot (Alpaca lo da aparte)
     return snap;
 };
 
@@ -409,20 +503,43 @@ export const obtenerCadena = async (ticker, { vencimiento, vencimiento_desde, ve
     llaves();
     const t = String(ticker ?? '').toUpperCase().trim();
     if (!t) throw boom.badRequest('ticker es obligatorio.');
+    // Doc oficial: start_date es la fecha EXACTA de vencimiento. Con un rango (desde/hasta) no se manda fecha: se piden
+    // los contratos del subyacente y aquí se quedan los que vencen dentro del rango.
     const query = {
         category: 'US_OPTION',
         underlying_symbols: t,
-        start_date: vencimiento ?? vencimiento_desde,
-        end_date: vencimiento ?? vencimiento_hasta,
+        start_date: vencimiento ?? undefined,
+        end_date: vencimiento ?? undefined,
         option_type: tipo ? String(tipo).toUpperCase() : undefined,
         strike_price_gte: strike_gte,
         strike_price_lte: strike_lte,
     };
+    const desdeF = vencimiento ? null : (vencimiento_desde ? String(vencimiento_desde).slice(0, 10) : null);
+    const hastaF = vencimiento ? null : (vencimiento_hasta ? String(vencimiento_hasta).slice(0, 10) : null);
+    const enRango = (c) => {
+        const f = String(campo(c, 'expiration_date', 'expire_date', 'option_expire_date') ?? '').slice(0, 10);
+        if (!f) return true;
+        if (desdeF && f < desdeF) return false;
+        if (hastaF && f > hastaF) return false;
+        return true;
+    };
     const maximo = Number(config.WEBULL_MAX_CONTRATOS) > 0 ? Number(config.WEBULL_MAX_CONTRATOS) : 200;
+    // Webull lista los contratos de menor a mayor strike y aquí se corta en `maximo`: sin filtro de strike, una cadena
+    // grande (ej. TSLA) dejaría fuera los strikes cercanos al precio. Se acota a ±35 % del precio actual.
+    if (strike_gte === undefined && strike_lte === undefined) {
+        try {
+            const spot = (await obtenerSpot([t]))[t];
+            if (Number.isFinite(spot) && spot > 0) {
+                query.strike_price_gte = Math.floor(spot * 0.65);
+                query.strike_price_lte = Math.ceil(spot * 1.35);
+            }
+        } catch { /* sin spot: se pide la cadena completa */ }
+    }
     const simbolos = [];
-    for (let pagina = 0; pagina < 10 && simbolos.length < maximo; pagina++) {
+    const paginas = vencimiento ? 10 : 40; // sin fecha exacta llegan todos los vencimientos: hay que recorrer más páginas
+    for (let pagina = 0; pagina < paginas && simbolos.length < maximo; pagina++) {
         const r = await pedir('GET', '/trading/instruments/options/contracts/list', { query });
-        for (const c of lista(r, 'contracts', 'instruments')) {
+        for (const c of lista(r, 'contracts', 'instruments').filter(enRango)) {
             let sym = String(campo(c, 'symbol', 'option_symbol') ?? '').toUpperCase();
             if (!esOCC(sym)) {
                 try {
@@ -464,16 +581,22 @@ export const obtenerSpot = async (tickers) => {
     return out;
 };
 
-// Barras diarias → { AAPL: [{ t, o, h, l, c, v }] }. SIN VERIFICAR: forma de la respuesta de /market-data/stocks/bars/list
+// Barras diarias → { AAPL: [{ t, o, h, l, c, v }] }.
+// Doc oficial (POST /market-data/stocks/bars/list): máximo 20 símbolos por petición, count entero hasta 1200,
+// respuesta { result: [{ symbol, result: [{ time, open, high, low, close, volume }] }] } con números en texto.
+const MAX_SIMBOLOS_BARRAS = 20;
 export const obtenerBars = async ({ symbols, limit = 25 } = {}) => {
     llaves();
-    const listaT = (Array.isArray(symbols) ? symbols : [symbols]).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+    const listaT = [...new Set((Array.isArray(symbols) ? symbols : [symbols]).map((x) => String(x).trim().toUpperCase()).filter(Boolean))];
     const salida = {};
     if (!listaT.length) return salida;
-    const cuantas = Math.max(Number(limit) || 25, 1);
-    try {
+    const cuantas = Math.min(Math.max(Number(limit) || 25, 1), 1200);
+    const errores = [];
+    for (let i = 0; i < listaT.length; i += MAX_SIMBOLOS_BARRAS) {
+      const lote = listaT.slice(i, i + MAX_SIMBOLOS_BARRAS);
+      try {
         const r = await pedir('POST', '/market-data/stocks/bars/list', {
-            body: { symbols: listaT, category: 'US_STOCK', timespan: 'D', count: String(cuantas) }, datos: true,
+            body: { symbols: lote, category: 'US_STOCK', timespan: 'D', count: cuantas }, datos: true,
         });
         for (const grupo of lista(r, 'bars')) {
             const sym = String(campo(grupo, 'symbol') ?? '').toUpperCase();
@@ -482,36 +605,228 @@ export const obtenerBars = async ({ symbols, limit = 25 } = {}) => {
                 t: new Date(isNaN(Number(campo(b, 'time', 't', 'timestamp'))) ? campo(b, 'time', 't', 'timestamp') : Number(campo(b, 'time', 't', 'timestamp'))).toISOString(),
                 o: num(campo(b, 'open', 'o')), h: num(campo(b, 'high', 'h')), l: num(campo(b, 'low', 'l')),
                 c: num(campo(b, 'close', 'c')), v: num(campo(b, 'volume', 'v')),
-            })).sort((a, b) => a.t.localeCompare(b.t)).slice(-cuantas);
+            })).filter((b) => b.c > 0).sort((a, b) => a.t.localeCompare(b.t)).slice(-cuantas);
         }
-    } catch (error) {
-        console.warn(`Webull obtenerBars: ${error.message}`);
+      } catch (error) {
+        errores.push(error);
+        console.warn(`Webull obtenerBars (${lote.length} símbolos): ${error.message}`);
+      }
     }
+    // Si TODOS los lotes fallaron se avisa (así el respaldo de Alpaca entra y el diagnóstico ve el motivo real)
+    if (errores.length && !Object.keys(salida).length) throw errores[0];
     return salida;
 };
 
-// Noticias → [{ id, titular, resumen, fuente, url, fecha, tickers }]. SIN VERIFICAR: campos de la respuesta
-export const obtenerNoticias = async ({ symbols, horas = 72 } = {}) => {
+
+// =====================================================
+// NOTICIAS DE WEBULL
+// Endpoint: GET /market-data/news/stock-news/list
+// Incluye sentimiento y paginación mediante pagination_key.
+// =====================================================
+
+export const obtenerNoticias = async ({
+    symbols,
+    horas = 72,
+    sentiment,
+} = {}) => {
     llaves();
-    const listaT = (Array.isArray(symbols) ? symbols : [symbols]).map((x) => String(x ?? '').trim().toUpperCase()).filter(Boolean);
-    const desde = Date.now() - horas * 3600 * 1000;
+
+    const listaT = [
+        ...new Set(
+            (Array.isArray(symbols) ? symbols : [symbols])
+                .map((x) => String(x ?? '').trim().toUpperCase())
+                .filter(Boolean)
+        )
+    ];
+
+    if (!listaT.length) return [];
+
+    // Validar sentimiento
+    const sentimiento = sentiment
+        ? String(sentiment).toUpperCase()
+        : undefined;
+
+    if (
+        sentimiento &&
+        !['POSITIVE', 'NEGATIVE', 'NEUTRAL'].includes(sentimiento)
+    ) {
+        throw boom.badRequest(
+            'Sentiment debe ser POSITIVE, NEGATIVE o NEUTRAL.'
+        );
+    }
+
+    // Fecha mínima de consulta
+    const desde = Number(horas) > 0
+        ? Date.now() - Number(horas) * 60 * 60 * 1000
+        : null;
+
     const salida = [];
-    for (const t of listaT) {
-        const r = await pedir('GET', '/market-data/news/stock-news/list', { query: { symbol: t, category: 'US_STOCK' }, datos: true });
-        for (const n of lista(r, 'news')) {
-            const fecha = campo(n, 'publish_time', 'news_time', 'created_at', 'time');
-            const ms = num(fecha) ?? Date.parse(fecha);
-            if (Number.isFinite(ms) && ms < desde) continue;
-            salida.push({
-                id: campo(n, 'id', 'news_id'),
-                titular: campo(n, 'title', 'headline') ?? '',
-                resumen: campo(n, 'summary', 'content') ?? '',
-                fuente: campo(n, 'source', 'source_name'),
-                url: campo(n, 'url', 'news_url'),
-                fecha: Number.isFinite(ms) ? new Date(ms).toISOString() : null,
-                tickers: [t],
-            });
+    const noticiasRegistradas = new Set();
+
+    // Evita recorrer páginas indefinidamente
+    const MAX_PAGINAS = Number(config.WEBULL_MAX_PAGINAS_NOTICIAS) > 0
+        ? Number(config.WEBULL_MAX_PAGINAS_NOTICIAS)
+        : 20;
+
+    for (const ticker of listaT) {
+
+        let paginationKey = undefined;
+        const cursoresUsados = new Set();
+
+        for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+
+            const query = {
+                symbol: ticker,
+                category: 'US_STOCK',
+                sentiment: sentimiento,
+                pagination_key: paginationKey,
+            };
+
+            let respuesta;
+
+            try {
+                respuesta = await pedir(
+                    'GET',
+                    '/market-data/news/stock-news/list',
+                    {
+                        query,
+                        datos: true,
+                    }
+                );
+
+            } catch (error) {
+
+                const status =
+                    error.data?.status ??
+                    error.output?.statusCode;
+
+                if (status === 404) {
+                    throw boom.notImplemented(
+                        'Webull no ofrece noticias en este entorno. Comprueba que el endpoint de noticias esté habilitado para tu aplicación y entorno.'
+                    );
+                }
+
+                throw error;
+            }
+
+            // La documentación especifica que las noticias
+            // llegan dentro de data.
+            const noticias = lista(respuesta, 'data', 'news');
+
+            for (const noticia of noticias) {
+
+                const id = String(
+                    campo(noticia, 'news_id', 'id') ??
+                    campo(noticia, 'url') ??
+                    `${ticker}-${campo(noticia, 'title')}-${campo(noticia, 'publish_time')}`
+                );
+
+                // Evitar duplicados
+                if (noticiasRegistradas.has(id)) continue;
+
+                noticiasRegistradas.add(id);
+
+                const fechaOriginal = campo(
+                    noticia,
+                    'publish_time',
+                    'news_time',
+                    'created_at',
+                    'time'
+                );
+
+                let timestamp = null;
+
+                if (fechaOriginal !== null) {
+                    const numerico = Number(fechaOriginal);
+
+                    if (Number.isFinite(numerico)) {
+                        // Convertir segundos Unix a milisegundos
+                        timestamp = Math.abs(numerico) < 1e12
+                            ? numerico * 1000
+                            : numerico;
+                    } else {
+                        timestamp = Date.parse(fechaOriginal);
+                    }
+                }
+
+                // Filtrar por antigüedad cuando se especifica
+                if (
+                    desde !== null &&
+                    Number.isFinite(timestamp) &&
+                    timestamp < desde
+                ) {
+                    continue;
+                }
+
+                const relacionados = Array.isArray(
+                    noticia.related_symbols
+                )
+                    ? noticia.related_symbols.map(
+                        (s) => String(s).toUpperCase()
+                    )
+                    : [];
+
+                salida.push({
+                    id: campo(noticia, 'news_id', 'id'),
+                    titular: campo(noticia, 'title', 'headline') ?? '',
+                    resumen: campo(noticia, 'summary', 'content') ?? '',
+                    fuente: campo(noticia, 'source', 'source_name'),
+                    url: campo(noticia, 'url', 'news_url'),
+                    fecha: Number.isFinite(timestamp)
+                        ? new Date(timestamp).toISOString()
+                        : null,
+
+                    // Datos adicionales de Webull
+                    sentiment: campo(noticia, 'sentiment'),
+                    related_symbols: relacionados,
+
+                    // Mantener compatibilidad con Alpaca
+                    tickers: [
+                        ...new Set([ticker, ...relacionados])
+                    ],
+                });
+            }
+
+            // Obtener el cursor para la siguiente página
+            const siguienteCursor = campo(
+                respuesta,
+                'pagination_key'
+            );
+
+            // Ya no existen más páginas
+            if (!siguienteCursor) break;
+
+            // Evitar ciclos de paginación
+            if (cursoresUsados.has(siguienteCursor)) break;
+
+            cursoresUsados.add(siguienteCursor);
+            paginationKey = siguienteCursor;
         }
     }
-    return salida.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+
+    // Ordenar de la noticia más reciente a la más antigua
+    return salida.sort(
+        (a, b) =>
+            (Date.parse(b.fecha) || 0) -
+            (Date.parse(a.fecha) || 0)
+    );
+};
+
+// Dividendos en efectivo, con la misma forma que los de Alpaca ({ ex_date, payable_date, record_date, rate }).
+// GET /market-data/fundamentals/dividend-calendars/list (verificado con AAPL en el sandbox).
+export const obtenerDividendos = async (ticker, { desde, hasta } = {}) => {
+    llaves();
+    const t = String(ticker ?? '').trim().toUpperCase();
+    if (!t) throw boom.badRequest('ticker es obligatorio.');
+    const r = await pedir('GET', '/market-data/fundamentals/dividend-calendars/list', { query: { symbol: t, category: 'US_STOCK' }, datos: true });
+    return lista(r)
+        .filter((d) => (campo(d, 'div_type') ?? 'CASH_DIVIDEND') === 'CASH_DIVIDEND' && campo(d, 'ex_div_date'))
+        .map((d) => ({
+            symbol: t,
+            ex_date: String(campo(d, 'ex_div_date')).slice(0, 10),
+            payable_date: campo(d, 'pay_date'),
+            record_date: campo(d, 'record_date'),
+            rate: num(campo(d, 'amount')),
+        }))
+        .filter((d) => (!desde || d.ex_date >= desde) && (!hasta || d.ex_date <= hasta));
 };

@@ -1,7 +1,7 @@
 //Este servicio maneja la lógica de enviar la orden multi-leg a Alpaca y consultar su estado.
 import boom from '@hapi/boom';
 import RatioSpread from '../models/ratioSpread.js';
-import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
+import { etiquetaBroker, getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.js';
 import { construirOCC } from '../utils/occ.js';
 import { validarObjectId } from './referencias.service.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
@@ -73,7 +73,7 @@ export const ejecutar = async (id) => {
         await doc.save();
 
         return {
-            message: 'Orden enviada a Alpaca exitosamente.',
+            message: `Orden enviada a ${etiquetaBroker()} exitosamente.`,
             estado: doc.estado,
             orden_id: respuestaAlpaca.id,
             client_order_id: clientOrderId,
@@ -87,7 +87,7 @@ export const ejecutar = async (id) => {
             doc.broker.orden_id = null;
             doc.broker.intentos = intento;
             await doc.save();
-            throw boom.badRequest('Alpaca rechazó la orden: La cuenta no tiene permisos para patas vendidas descubiertas (naked options). Debes operar variantes cubiertas o Backspreads que resulten en posición neta larga.');
+            throw boom.badRequest(`${etiquetaBroker()} rechazó la orden: La cuenta no tiene permisos para patas vendidas descubiertas (naked options). Debes operar variantes cubiertas o Backspreads que resulten en posición neta larga.`);
         }
         throw error;
     } finally {
@@ -100,7 +100,7 @@ export const seguimiento = async (id) => {
     const doc = await cargar(id);
     
     if (!doc.broker?.orden_id) {
-        throw boom.badRequest('Esta posición no tiene una orden enviada a Alpaca.');
+        throw boom.badRequest(`Esta posición no tiene una orden enviada a ${etiquetaBroker(doc.broker?.nombre)}.`);
     }
 
     const broker = getBrokerDeOrden(doc.broker?.nombre);

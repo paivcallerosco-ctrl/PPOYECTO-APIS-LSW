@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 # Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
 @token = PEGA_AQUI_TU_TOKEN
@@ -141,7 +141,7 @@ GET {{api}}/cadenas-opciones/AAPL/vivo?vencimiento={{vencimiento}}&tipo=CALL
 
 
 ### CREAR CADENA CON DELTAS PARA PROBAR
-POST http://localhost:3020/api/v1/cadenas-opciones
+POST http://localhost:3020/api/v2/cadenas-opciones
 Authorization: Bearer {{token}}
 Content-Type: application/json
 

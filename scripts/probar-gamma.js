@@ -1,6 +1,6 @@
 // Pruebas del motor de Gamma Scalping. Se ejecuta con: npm run test:gamma
 // Imprime ✔/✘ por prueba y termina con código 1 si alguna falla (para no hacer commit en rojo).
-import { valuarPiernas } from '../src/api/v1/quant/multipierna.js';
+import { valuarPiernas } from '../src/api/v2/quant/multipierna.js';
 import {
     volatilidadRealizada,
     volatilidadParkinson,
@@ -11,7 +11,7 @@ import {
     monteCarloGamma,
     plEsperadoDiario,
     griegasNetasPosicion,
-} from '../src/api/v1/quant/gammaScalping.js';
+} from '../src/api/v2/quant/gammaScalping.js';
 
 // ---------- Mini marco de pruebas (igual que probar-multipierna.js) ----------
 let aprobadas = 0;

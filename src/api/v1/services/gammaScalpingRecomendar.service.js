@@ -21,7 +21,7 @@ import {
     monteCarloGamma,
 } from '../quant/gammaScalping.js';
 import { volatilidadRealizada, volatilidadParkinson } from '../quant/volatilidad.js';
-import { getBroker } from './brokers/index.js';
+import { getBrokerDatos as getBroker } from './brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { leerOCC } from '../utils/occ.js';
 
 const TOP = 5;
@@ -287,7 +287,8 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
 
                 return null;
             }
-
+//a: los datos de la acción (HV, Parkinson…).
+//e: los datos del straddle (IV, prima, backtest…).
             return { a, e };
         } catch (error) {
             descartadas.push({ ticker: a.ticker, motivo: error.output?.payload?.message ?? error.message });

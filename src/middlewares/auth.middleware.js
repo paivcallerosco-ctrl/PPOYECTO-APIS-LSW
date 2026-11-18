@@ -6,11 +6,11 @@
 //   - POST /auth (es la que da el token)
 // Sin JWT_SECRET en el .env las rutas protegidas responden 503: nunca quedan abiertas por un olvido.
 import { FAIL } from './resp.handler.js';
-import { verificar } from '../api/v1/services/auth.service.js';
+import { verificar } from '../api/v2/services/auth.service.js';
 
 const METODOS_QUE_CAMBIAN = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
-// Rutas de cálculo (POST) que no guardan posiciones ni mandan órdenes. Se comparan contra la ruta SIN el prefijo /api/v1.
+// Rutas de cálculo (POST) que no guardan posiciones ni mandan órdenes. Se comparan contra la ruta SIN el prefijo (/api/v2 o /api/v1).
 const LIBRES = [
     /^\/auth\/?$/,
     /\/analizar\/?$/,

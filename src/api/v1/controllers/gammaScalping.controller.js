@@ -15,10 +15,33 @@ export const crear = async (req, res, next) => {
     } catch (error) { next(error); }
 };
 
+export const ejecutar = async (req, res, next) => {
+    try {
+        const resultado = await GammaService.ejecutar(req.params.id, req.body);
+        res.status(200).json(OK(`Orden de Gamma Scalping enviada a ${resultado.broker}.`, resultado));
+    } catch (error) { next(error); }
+};
+
+export const ordenEstado = async (req, res, next) => {
+    try {
+        const resultado = await GammaService.ordenEstado(req.params.id, req.query);
+        res.status(200).json(OK(resultado.llenada ? 'Orden llena: la posición quedó ABIERTA.' : `Estado de la orden: ${resultado.estado}.`, resultado));
+    } catch (error) { next(error); }
+};
+
+export const cerrar = async (req, res, next) => {
+    try {
+        const resultado = await GammaService.cerrar(req.params.id, req.body);
+        res.status(200).json(OK('Posición de Gamma Scalping cerrada.', resultado));
+    } catch (error) { next(error); }
+};
+
 export const ajustar = async (req, res, next) => {
     try {
         const resultado = await GammaService.ajustar(req.params.id, req.body);
-        res.status(200).json(OK(resultado.rebalanceado ? 'Posición ajustada (Gamma Scalped).' : resultado.mensaje, resultado));
+        res.status(200).json(OK(resultado.rebalanceado
+            ? (resultado.orden_acciones ? `Posición ajustada: orden de acciones enviada a ${resultado.orden_acciones.broker}.` : 'Posición ajustada (Gamma Scalped).')
+            : resultado.mensaje, resultado));
     } catch (error) { next(error); }
 };
 

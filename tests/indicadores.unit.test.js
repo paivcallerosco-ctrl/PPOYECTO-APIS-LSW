@@ -4,13 +4,13 @@
 // No llaman a Alpaca. Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
 import {
     rsi, macd, adx, bollinger, serieEMA, analizarTecnico, efectoTecnicoEnEstrategia, fuerzaADX,
-} from '../src/api/v1/quant/indicadores.js';
-import { obtenerIndicadores } from '../src/api/v1/services/indicadores.service.js';
-import { recomendarWheel } from '../src/api/v1/services/wheelRecomendar.service.js';
-import { obtenerRecomendaciones } from '../src/api/v1/services/recomendaciones.service.js';
+} from '../src/api/v2/quant/indicadores.js';
+import { obtenerIndicadores } from '../src/api/v2/services/indicadores.service.js';
+import { recomendarWheel } from '../src/api/v2/services/wheelRecomendar.service.js';
+import { obtenerRecomendaciones } from '../src/api/v2/services/recomendaciones.service.js';
 
 // Serie determinística de 300 barras (generador LCG con semilla fija: siempre la misma)
 const barrasPrueba = (n = 300) => {
@@ -142,4 +142,11 @@ test('modo EMPRESA de /recomendaciones trae el bloque técnico y el efecto técn
     const wheel = r.estrategias_no_aptas.find((n) => n.estrategia === 'wheel');
     assert.equal(wheel.tecnico.accion, 'DESCARTAR');
     assert.ok(wheel.motivos.some((m) => m.includes('bajista')));
+});
+test('core técnico: evidencia identifica cierre de la barra y su fecha, no el spot', () => {
+    const serie = tendencia(70, 0.003).map((b, i) => ({ ...b, t: new Date(Date.UTC(2026, 9, 1) + i * 86400000).toISOString() }));
+    const t = analizarTecnico(serie);
+    assert.equal(t.precio, Number(serie.at(-1).c.toFixed(2)));
+    assert.equal(t.fecha_ultima_barra, serie.at(-1).t);
+    assert.match(t.evidencia[0], /^Cierre de la última barra diaria/);
 });

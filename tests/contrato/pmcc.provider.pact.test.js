@@ -25,7 +25,7 @@ const esperarServidor = async (url, maxMs = 90_000) => {
     const limite = Date.now() + maxMs;
     while (Date.now() < limite) {
         try {
-            await fetch(`${url}/api/v1/health`); // cualquier respuesta (200 o 503) significa que ya está arriba
+            await fetch(`${url}/api/v2/health`); // cualquier respuesta (200 o 503) significa que ya está arriba
             return;
         } catch {
             await dormir(1000);

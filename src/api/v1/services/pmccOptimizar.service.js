@@ -1,7 +1,7 @@
 // Optimizador PMCC: prueba combinaciones LEAPS (Δ ~0.80) × call corto (Δ ~0.30) con la cadena real,
 // analiza cada una con el mismo motor de /pmcc/analizar y regresa las mejores ordenadas por puntaje.
 import boom from '@hapi/boom';
-import { getBroker } from '../services/brokers/index.js';
+import { getBrokerDatos as getBroker } from '../services/brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { construirOCC } from '../utils/occ.js';
 import { analizar } from './pmcc.service.js';
 import {
@@ -241,7 +241,9 @@ export const optimizar = async (body = {}) => {
             occ: v.occ,
             primas: { leaps: v.entrada.prima_leaps, corto: v.entrada.prima_short },
             debito_por_contrato: v.analisis.por_contrato.debito_neto,
-            max_ganancia_por_contrato: v.analisis.por_contrato.max_ganancia,
+            max_ganancia_por_contrato: v.analisis.por_contrato.max_ganancia, // alias para compatibilidad
+            ganancia_pico_teorica_por_contrato: v.analisis.por_contrato.ganancia_pico_teorica,
+            aviso_modelo: v.analisis.advertencia_resultado,
             breakeven: v.analisis.breakevens,
             metricas: v.metricas,
             delta_alpaca: v.delta_alpaca,

@@ -8,8 +8,8 @@
 //   npm run limpiar:wheel -- --ticker=AAPL        → solo pruebas de ese ticker
 import mongoose from 'mongoose';
 import config from '../src/config/config.js';
-import Posicion from '../src/api/v1/models/Posicion.js';
-import { elegirPruebasParaBorrar } from '../src/api/v1/utils/limpiezaWheel.js';
+import Posicion from '../src/api/v2/models/Posicion.js';
+import { elegirPruebasParaBorrar } from '../src/api/v2/utils/limpiezaWheel.js';
 
 const argumento = (nombre) => {
     const a = process.argv.find((x) => x.startsWith(`--${nombre}=`));

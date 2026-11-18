@@ -8,7 +8,7 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import config from '../src/config/config.js';
-import * as webull from '../src/api/v1/services/brokers/webull.adapter.js';
+import * as webull from '../src/api/v2/services/brokers/webull.adapter.js';
 
 // ---------- 1. Firma contra el SDK oficial ----------
 
@@ -96,7 +96,7 @@ const manejar = (req, res, crudo) => {
             && (!query.strike_price_lte || Number(c.strike_price) <= Number(query.strike_price_lte))));
     }
     if (ruta === '/market-data/options/snapshots/list') {
-        return responder(res, 200, query.symbols.split(',').map((s) => ({ symbol: s, price: '5.00', bid: '4.90', ask: '5.10', volume: '321', delta: '-0.22', implied_volatility: '0.285' })));
+        return responder(res, 200, query.symbols.split(',').map((s) => ({ symbol: s, price: '5.00', bid: '4.90', ask: '5.10', volume: '321', open_interest: '1500', delta: '-0.22', imp_vol: '0.285' })));
     }
     if (ruta === '/market-data/stocks/snapshots/list') {
         return responder(res, 200, query.symbols.split(',').map((s) => ({ symbol: s, price: '172.45', bid: '172.40', ask: '172.50' })));
@@ -108,9 +108,17 @@ const manejar = (req, res, crudo) => {
         ] })));
     }
     if (ruta === '/market-data/news/stock-news/list') {
+        if (query.symbol === 'SINNOTICIAS') return responder(res, 404, { status: 404, error: 'Not Found', message: 'No message available' });
+        return responder(res, 200, { symbol: query.symbol, data: [
+            { news_id: 'n1', title: 'Apple sube', summary: 'Resumen', source: 'Benzinga', url: 'https://ejemplo.com/n1', publish_time: new Date(Date.now() - 3600e3).toISOString(), sentiment: 'POSITIVE' },
+            { news_id: 'n0', title: 'Vieja', publish_time: new Date(Date.now() - 30 * 24 * 3600e3).toISOString() },
+        ] });
+    }
+    if (ruta === '/market-data/fundamentals/dividend-calendars/list') {
         return responder(res, 200, [
-            { id: 'n1', title: 'Apple sube', summary: 'Resumen', source: 'Benzinga', url: 'https://ejemplo.com/n1', publish_time: Date.now() - 3600e3 },
-            { id: 'n0', title: 'Vieja', publish_time: Date.now() - 30 * 24 * 3600e3 },
+            { symbol: query.symbol, amount: '0.27', div_type: 'CASH_DIVIDEND', declare_date: '2026-07-31', ex_div_date: '2026-08-10', record_date: '2026-08-10', pay_date: '2026-08-13' },
+            { symbol: query.symbol, amount: '0.27', div_type: 'CASH_DIVIDEND', ex_div_date: '2026-11-12', record_date: '2026-11-12', pay_date: '2026-11-16' },
+            { symbol: query.symbol, amount: '1.00', div_type: 'STOCK_DIVIDEND', ex_div_date: '2026-11-20' },
         ]);
     }
     return responder(res, 404, { message: `ruta simulada no existe: ${req.method} ${ruta}` });
@@ -261,6 +269,7 @@ test('obtenerCadena: contratos filtrados → OCC con bid/ask, delta, IV y volume
     assert.equal(s.greeks.delta, -0.22);
     assert.equal(s.impliedVolatility, 0.285);
     assert.equal(s.dailyBar.v, 321);
+    assert.equal(s.openInterest, 1500); // Webull trae el open interest en el snapshot
     const q = wb.peticiones.find((p) => p.ruta === '/trading/instruments/options/contracts/list').query;
     assert.deepEqual([q.underlying_symbols, q.start_date, q.end_date, q.option_type], ['AAPL', '2026-12-18', '2026-12-18', 'PUT']);
 });
@@ -274,6 +283,35 @@ test('obtenerSpot, obtenerBars (orden cronológico) y obtenerNoticias (solo las 
     assert.equal(n[0].fuente, 'Benzinga');
 });
 
+test('obtenerNoticias: sin noticias en Webull (404 del sandbox) → 501 que lo dice, no una lista vacía inventada', async () => {
+    await assert.rejects(webull.obtenerNoticias({ symbols: ['SINNOTICIAS'] }), (e) => e.output.statusCode === 501 && /Webull no ofrece noticias/.test(e.message));
+});
+
+test('obtenerDividendos: solo en efectivo, dentro del rango y con la forma de Alpaca', async () => {
+    const d = await webull.obtenerDividendos('aapl', { desde: '2026-08-01', hasta: '2026-12-31' });
+    assert.deepEqual(d.map((x) => [x.ex_date, x.payable_date, x.rate]), [['2026-08-10', '2026-08-13', 0.27], ['2026-11-12', '2026-11-16', 0.27]]);
+    const recortado = await webull.obtenerDividendos('AAPL', { desde: '2026-11-01', hasta: '2026-12-31' });
+    assert.equal(recortado.length, 1);
+});
+
 test('asignaciones/expiraciones → 501', async () => {
     await assert.rejects(webull.obtenerActividades({}), (e) => e.output.statusCode === 501);
+});
+
+test('obtenerCadena con rango de fechas: NO manda start_date/end_date (la doc dice que start_date es exacta) y filtra aquí', async () => {
+    wb.peticiones.length = 0;
+    await webull.obtenerCadena('aapl', { vencimiento_desde: '2026-12-01', vencimiento_hasta: '2026-12-31', tipo: 'put', strike_gte: 160, strike_lte: 160 });
+    const q = wb.peticiones.find((p) => p.ruta === '/trading/instruments/options/contracts/list').query;
+    assert.equal(q.start_date, undefined);
+    assert.equal(q.end_date, undefined);
+});
+
+test('obtenerBars: más de 20 empresas → varios lotes de máximo 20 (límite de Webull) y count numérico', async () => {
+    wb.peticiones.length = 0;
+    const simbolos = Array.from({ length: 45 }, (_, i) => `T${i}`);
+    await webull.obtenerBars({ symbols: simbolos, limit: 504 }).catch(() => ({}));
+    const lotes = wb.peticiones.filter((p) => p.ruta === '/market-data/stocks/bars/list');
+    assert.equal(lotes.length, 3);
+    assert.ok(lotes.every((p) => p.body.symbols.length <= 20));
+    assert.equal(typeof lotes[0].body.count, 'number');
 });

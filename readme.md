@@ -44,7 +44,7 @@ API RESTful desarrollada en Node.js y Express para la valuación de opciones fin
    | Variable | Para qué sirve | Si no la pones |
    | :--- | :--- | :--- |
    | `PORT` | Puerto del servidor | `3020` |
-   | `API_URL` | Prefijo de las rutas | `/api/v1` |
+   | `API_URL` | Prefijo de la versión anterior (v1). La v2 siempre es `/api/v2` | `/api/v1` |
    | `NODE_ENV` | `development` o `production` | `development` |
    | `CONNECTION_STRING` | Cadena de conexión de MongoDB Atlas | MongoDB local |
    | `DATABASE` | Nombre de la base en MongoDB | `db_default` |
@@ -76,9 +76,11 @@ npm run build    # compila src/ a dist/
 npm start        # producción: corre dist/index.js
 ```
 
-- API: `http://localhost:3020/api/v1`
-- Swagger (todas las rutas, con ejemplos): `http://localhost:3020/api/v1/api-docs`
-- Contrato OpenAPI en JSON: `GET /api/v1/sp/json` · Salud: `GET /api/v1/health`
+- **API v2 (la actual, todas las rutas):** `http://localhost:3020/api/v2`
+- Swagger v2 (todas las rutas, con ejemplos): `http://localhost:3020/api/v2/api-docs`
+- Contrato OpenAPI en JSON: `GET /api/v2/sp/json` · Salud: `GET /api/v2/health`
+- **API v1 (versión anterior):** `http://localhost:3020/api/v1` solo conserva `/health` y `/auth`; cualquier otra ruta
+  responde 404 diciendo que ahora está en `/api/v2`. Swagger v1: `http://localhost:3020/api/v1/api-docs`.
 - Peticiones listas para probar: carpeta `request/` (extensión **REST Client** de VS Code).
 
 ### 🖥️ Interfaz (PWA del screener, carpeta `pwa/`)
@@ -97,7 +99,7 @@ Ver `pwa/README.md`.
 ### 🔑 Sesión (token)
 Las rutas que **guardan o mandan órdenes** (POST, PUT, DELETE) piden `Authorization: Bearer <token>`. Las de cálculo
 (`/analizar`, `/optimizar`, `/sugerir`, `/quant/*`, `/metrics`, `/payoff-matrix`) y todas las GET son libres.
-1. `POST /api/v1/auth` con `{ "email", "password" }` de un usuario de Supabase (o `x-database: mongo`). Ver `request/auth.http`.
+1. `POST /api/v2/auth` (o `/api/v1/auth`, el token sirve en las dos) con `{ "email", "password" }` de un usuario de Supabase (o `x-database: mongo`). Ver `request/auth.http`.
 2. En Swagger: botón **Authorize** y pega el token. En los `.http`: pégalo en la línea `@token` del archivo.
 
 Cabeceras opcionales: `x-broker` (`alpaca` | `webull` | `ibkr`), `x-mode` (`online` | `offline`: solo base local) y `x-database` (`supabase` | `mongo`).

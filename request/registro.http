@@ -1,0 +1,34 @@
+@api = http://localhost:3020/api/v2
+
+### 1. Registrarse en Supabase (por defecto). 201 con { usuario, base_datos, token }
+POST {{api}}/registro
+Content-Type: application/json
+
+{ "nombre": "Luis", "email": "luis.prueba@correo.com", "password": "MiClave123" }
+
+### 2. Registrarse en MongoDB
+POST {{api}}/registro
+Content-Type: application/json
+x-database: mongo
+
+{ "nombre": "Luis", "email": "luis.prueba@correo.com", "password": "MiClave123" }
+
+### 3. Iniciar sesión en MongoDB con esa cuenta
+POST {{api}}/auth
+Content-Type: application/json
+x-database: mongo
+
+{ "email": "luis.prueba@correo.com", "password": "MiClave123" }
+
+### 4. Correo repetido → 409
+POST {{api}}/registro
+Content-Type: application/json
+x-database: mongo
+
+{ "nombre": "Luis", "email": "luis.prueba@correo.com", "password": "MiClave123" }
+
+### 5. Contraseña corta → 400
+POST {{api}}/registro
+Content-Type: application/json
+
+{ "nombre": "Luis", "email": "otro@correo.com", "password": "123" }

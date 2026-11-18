@@ -1,0 +1,100 @@
+// Rutas de datos de empresa para el screener (todas de lectura salvo POST /volatilidad/registrar, que pide token).
+// Se montan en routes/index.js: /calendario, /opciones, /financiero y /volatilidad.
+import { Router } from 'express';
+import * as C from '../controllers/datosEmpresa.controller.js';
+
+export const calendarioRouter = Router();
+export const opcionesRouter = Router();
+export const financieroRouter = Router();
+export const volatilidadRouter = Router();
+
+/**
+ * @openapi
+ * /calendario:
+ *   get:
+ *     tags: [Datos de empresa]
+ *     summary: Calendario de eventos (ex-dividendo, vencimientos mensuales, FOMC y, si hay llave de Finnhub, resultados)
+ *     parameters:
+ *       - { in: query, name: ticker, required: true, schema: { type: string }, example: WMT }
+ *     responses:
+ *       200: { description: "{ ticker, hoy, dividendos: { proximo, ultimo }, opex[], fomc[], resultados|null, fuentes }" }
+ *       400: { description: Falta el ticker o es inválido }
+ *       502: { description: Alpaca no respondió }
+ *       503: { description: Faltan las llaves de Alpaca }
+ */
+calendarioRouter.get('/', C.getCalendario);
+
+/**
+ * @openapi
+ * /opciones/actividad-inusual:
+ *   get:
+ *     tags: [Datos de empresa]
+ *     summary: Contratos con volumen alto comparado con su open interest (volumen ≥ 100 y volumen/OI ≥ 1)
+ *     parameters:
+ *       - { in: query, name: ticker, required: true, schema: { type: string }, example: WMT }
+ *       - { in: query, name: dias, schema: { type: integer, default: 60, minimum: 1, maximum: 180 }, description: Vencimientos de hoy a N días }
+ *     responses:
+ *       200: { description: "{ ticker, contratos, volumen_calls, volumen_puts, open_interest_calls, open_interest_puts, put_call_volumen, inusuales[], total_inusuales }" }
+ *       400: { description: ticker o dias inválidos }
+ *       502: { description: Alpaca no respondió }
+ */
+opcionesRouter.get('/actividad-inusual', C.getActividadInusual);
+
+/**
+ * @openapi
+ * /financiero:
+ *   get:
+ *     tags: [Datos de empresa]
+ *     summary: Fundamentales con los reportes 10-K de la SEC (EDGAR) y el precio de Alpaca
+ *     description: Capitalización, P/E, deuda/EBITDA, Altman Z, Piotroski (9 criterios), crecimiento de ingresos y margen operativo. Necesita SEC_USER_AGENT en el .env.
+ *     parameters:
+ *       - { in: query, name: ticker, required: true, schema: { type: string }, example: WMT }
+ *     responses:
+ *       200: { description: "{ ticker, empresa, precio, cap_mercado, pe, deuda_ebitda, altman_z, altman_zona, piotroski, piotroski_criterios, crec_ingresos, margen_operativo, fecha_reporte, fuente }" }
+ *       400: { description: Falta el ticker o es inválido }
+ *       404: { description: La SEC no tiene la empresa o no hay 10-K }
+ *       502: { description: La SEC no respondió }
+ *       503: { description: Falta SEC_USER_AGENT en el .env }
+ */
+financieroRouter.get('/', C.getFinanciero);
+
+/**
+ * @openapi
+ * /volatilidad:
+ *   get:
+ *     tags: [Datos de empresa]
+ *     summary: IV real en el dinero (Alpaca, vencimiento mensual más cercano a 30 días); guarda la del día y da IV Rank con 20+ días de historia
+ *     parameters:
+ *       - { in: query, name: ticker, required: true, schema: { type: string }, example: WMT }
+ *     responses:
+ *       200: { description: "{ ticker, fecha, precio, iv, vencimiento, contratos, strikes, spread, dias_historia, iv_rank|null, iv_percentil|null, registrado }" }
+ *       400: { description: Falta el ticker o es inválido }
+ *       404: { description: Sin cotizaciones con IV }
+ *       502: { description: Alpaca no respondió }
+ * /volatilidad/iv-rank:
+ *   get:
+ *     tags: [Datos de empresa]
+ *     summary: IV Rank y percentil con el historial guardado (no consulta Alpaca)
+ *     parameters:
+ *       - { in: query, name: ticker, required: true, schema: { type: string }, example: WMT }
+ *     responses:
+ *       200: { description: "{ ticker, fecha, iv, dias_historia, iv_rank|null, iv_percentil|null }" }
+ *       400: { description: Falta el ticker o es inválido }
+ *       503: { description: La base de datos no está conectada }
+ * /volatilidad/registrar:
+ *   post:
+ *     tags: [Datos de empresa]
+ *     summary: Registra la IV de hoy de varias empresas (para correrlo una vez al día). Pide token.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema: { type: object, properties: { tickers: { type: array, items: { type: string } } } }
+ *           example: { tickers: [WMT, AAPL, TSLA] }
+ *     responses:
+ *       200: { description: "{ fecha, resultados: [{ ticker, iv, registrado } | { ticker, error }] }" }
+ *       400: { description: tickers vacío, con más de 50 o con un ticker inválido }
+ *       401: { description: Falta el token }
+ */
+volatilidadRouter.get('/', C.getVolatilidad);
+volatilidadRouter.get('/iv-rank', C.getIvRank);
+volatilidadRouter.post('/registrar', C.postRegistrarIv);

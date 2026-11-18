@@ -2,10 +2,10 @@
 // No usan MongoDB ni Alpaca: el modelo y el broker son stubs. Correr con: npm run test:unit
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import Cobertura from '../src/api/v1/models/Cobertura.js';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
-import * as cob from '../src/api/v1/services/coberturas.service.js';
-import { construirOCC } from '../src/api/v1/utils/occ.js';
+import Cobertura from '../src/api/v2/models/Cobertura.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
+import * as cob from '../src/api/v2/services/coberturas.service.js';
+import { construirOCC } from '../src/api/v2/utils/occ.js';
 
 const enDias = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
 const VENC = enDias(30);

@@ -22,7 +22,7 @@
           "Content-Type": "application/json"
         },
         "method": "POST",
-        "path": "/api/v1/estrategias/pmcc/analizar"
+        "path": "/api/v2/estrategias/pmcc/analizar"
       },
       "response": {
         "body": {
@@ -103,7 +103,7 @@
           "Content-Type": "application/json"
         },
         "method": "POST",
-        "path": "/api/v1/estrategias/pmcc/analizar"
+        "path": "/api/v2/estrategias/pmcc/analizar"
       },
       "response": {
         "body": {

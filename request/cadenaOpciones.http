@@ -1,5 +1,5 @@
 //Cadena de Opciones
-@api = http://localhost:3020/api/v1/cadenas-opciones
+@api = http://localhost:3020/api/v2/cadenas-opciones
 
 # Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
 @token = PEGA_AQUI_TU_TOKEN

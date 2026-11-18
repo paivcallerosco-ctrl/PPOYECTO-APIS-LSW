@@ -1,13 +1,17 @@
 // FIC: Gráfica de velas en SVG puro (sin librerías) con capas por core: soportes/resistencias, medias y cruces,
-// institucionales (monto en M USD y fecha), noticias, calendario y la operación sugerida (entrada → salida).
-// FIC: Pure-SVG candlestick chart with one layer per core plus the suggested trade (entry → exit).
+// noticias, calendario y la operación sugerida (entrada → salida).
+// Para que nada se encime: las etiquetas de precio del eje derecho se acomodan solas (con una línea guía al precio
+// real), los nombres de los niveles van en la zona futura (sin velas), las noticias del mismo día se agrupan en una
+// sola marca y las de días cercanos se escalonan en dos filas. ENTRADA y SALIDA van arriba de la gráfica y se pueden
+// arrastrar con el mouse o el dedo; vuelven a su lugar al cambiar de empresa o de estrategia.
+// FIC: Pure-SVG candlestick chart with collision-free labels and draggable entry/exit callouts.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Analisis, Plan } from '../types/screener';
+import type { Analisis, Noticia, Plan } from '../types/screener';
 import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes } from '../lib/dates';
-import { montoM, n0, n2 } from '../lib/format';
+import { n0, n2 } from '../lib/format';
 
-export type Capas = Record<'sr' | 'tendencia' | 'institucional' | 'noticias' | 'calendario' | 'operacion' | 'volumen', boolean>;
-export interface Resaltado { tipo: 'inst' | 'news'; idx: number }
+export type Capas = Record<'sr' | 'tendencia' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
+export interface Resaltado { tipo: 'news'; idx: number }
 
 interface Props {
   a: Analisis;
@@ -20,13 +24,15 @@ interface Props {
 }
 
 const PAD_L = 8;
-const PAD_R = 66;
-const INST_H = 44;
+const PAD_R = 74;
+const TOP_H = 44; // banda superior: aquí viven ENTRADA y SALIDA para no tapar velas
 const PRICE_H = 340;
-const STRIP_H = 30;
+const STRIP_H = 32;
 const VOL_H = 56;
 const AXIS_H = 22;
 const GAP = 6;
+const TAG_H = 16;
+const TAG_SEP = 17; // separación mínima entre etiquetas del eje derecho
 
 const LETRA: Record<string, string> = { RESULTADOS: 'R', CALIFICACION: 'C', LEGAL: 'L', PRODUCTO: 'P', DIRECTIVOS: 'D', FUSIONES: 'F', MACRO: 'M' };
 const CAL: Record<string, string> = { RESULTADOS: 'Resultados', FOMC: 'FOMC', OPEX: 'OpEx', EX_DIVIDENDO: 'Ex-div' };
@@ -44,11 +50,28 @@ const accionTxt = (p: Plan) => {
   return `${pr.accion === 'COMPRA' ? 'Compra' : 'Vende'} ${pr.cantidad > 1 ? `${pr.cantidad} ` : ''}${pr.tipo.toLowerCase()} ${n2(pr.strike)}`;
 };
 
+/** Etiqueta del eje derecho: y0 = altura real del precio; y = altura ya acomodada para no encimarse. */
+interface Etiqueta { clave: string; y0: number; y: number; texto: string; fondo: string; tinta: string; nombre?: string; ayuda: string }
+
+/** Acomoda etiquetas de arriba hacia abajo con separación mínima y, si se salen por abajo, las regresa hacia arriba. */
+const acomodar = (xs: Omit<Etiqueta, 'y'>[], min: number, max: number): Etiqueta[] => {
+  const out = [...xs].sort((p, q) => p.y0 - q.y0).map((e) => ({ ...e, y: e.y0 }));
+  for (let i = 0; i < out.length; i++) out[i].y = Math.max(out[i].y, min, i ? out[i - 1].y + TAG_SEP : min);
+  for (let i = out.length - 1; i >= 0; i--) out[i].y = Math.min(out[i].y, max, i < out.length - 1 ? out[i + 1].y - TAG_SEP : max);
+  return out;
+};
+
+type Arrastrable = 'entrada' | 'salida';
+interface Desplazamiento { dx: number; dy: number }
+
 export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltado, onResaltar }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [ancho, setAncho] = useState(1100);
   const [hover, setHover] = useState<{ slot: number; x: number; y: number } | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; contenido: ReactNode } | null>(null);
+  const [mover, setMover] = useState<Record<Arrastrable, Desplazamiento>>({ entrada: { dx: 0, dy: 0 }, salida: { dx: 0, dy: 0 } });
+  const arrastre = useRef<{ id: Arrastrable; px: number; py: number; base: Desplazamiento } | null>(null);
+  const [arrastrando, setArrastrando] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
@@ -57,6 +80,10 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // Al cambiar de empresa, estrategia o fechas, ENTRADA y SALIDA vuelven a su lugar
+  const clavePlan = `${a.perfil.ticker}|${plan?.estrategia ?? ''}|${plan?.fechaInicio ?? ''}|${plan?.fechaFin ?? ''}|${plan?.strikePrincipal ?? ''}`;
+  useEffect(() => { setMover({ entrada: { dx: 0, dy: 0 }, salida: { dx: 0, dy: 0 } }); }, [clavePlan]);
 
   const n = a.velas.length;
   const ini = Math.max(0, n - rango);
@@ -84,11 +111,12 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     return k < 0 ? null : velas.length + k;
   };
 
-  const yTop = INST_H;
+  const yTop = TOP_H;
   const yStrip = yTop + PRICE_H + GAP;
   const yVol = yStrip + STRIP_H + GAP;
   const yAxis = yVol + VOL_H;
   const alto = yAxis + AXIS_H;
+  const xEje = ancho - PAD_R;
 
   const strikes = plan && capas.operacion ? plan.piernas.filter((p) => p.tipo !== 'ACCION').map((p) => p.strike) : [];
   const bes = plan && capas.operacion ? plan.breakevens.filter((b) => b > a.spot * 0.7 && b < a.spot * 1.3) : [];
@@ -114,25 +142,114 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
 
   const xHoy = x(velas.length - 1);
   const mostrarTip = (e: React.MouseEvent, contenido: ReactNode) => {
+    if (arrastre.current) return;
     const r = ref.current!.getBoundingClientRect();
     setTip({ x: e.clientX - r.left, y: e.clientY - r.top, contenido });
   };
 
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (arrastre.current) return;
     const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-    const px = e.clientX - r.left;
-    const py = e.clientY - r.top;
+    const px = ((e.clientX - r.left) / r.width) * ancho;
+    const py = ((e.clientY - r.top) / r.height) * alto;
     const slot = Math.floor((px - PAD_L) / sw);
     if (slot < 0 || slot >= slots || py < yTop || py > yAxis) setHover(null);
     else setHover({ slot, x: px, y: py });
   };
 
-  const inst = a.institucional.filter((e) => e.idx >= ini);
+  // ---------- arrastrar ENTRADA / SALIDA (mouse y touch con Pointer Events) ----------
+  const escala = () => {
+    const svg = ref.current?.querySelector('svg');
+    const r = svg?.getBoundingClientRect();
+    return r && r.width ? ancho / r.width : 1;
+  };
+  const empezar = (id: Arrastrable) => (e: React.PointerEvent<SVGGElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    arrastre.current = { id, px: e.clientX, py: e.clientY, base: mover[id] };
+    setArrastrando(true);
+    setTip(null);
+  };
+  const arrastrar = (id: Arrastrable) => (e: React.PointerEvent<SVGGElement>) => {
+    const d = arrastre.current;
+    if (!d || d.id !== id) return;
+    const k = escala();
+    setMover((m) => ({ ...m, [id]: { dx: d.base.dx + (e.clientX - d.px) * k, dy: d.base.dy + (e.clientY - d.py) * k } }));
+  };
+  const soltar = (e: React.PointerEvent<SVGGElement>) => {
+    if (!arrastre.current) return;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ya liberado */ }
+    arrastre.current = null;
+    setArrastrando(false);
+  };
+  const limitarCaja = (bx: number, by: number, w: number, h: number) => ({
+    bx: Math.min(Math.max(PAD_L, bx), xEje - w - 2),
+    by: Math.min(Math.max(2, by), yAxis - h - 2),
+  });
+
+  // ---------- noticias: una marca por día (con contador) y dos filas si quedan muy juntas ----------
   const noticias = a.noticias.filter((e) => e.idx >= ini);
+  const marcas = useMemo(() => {
+    const porDia = new Map<number, Noticia[]>();
+    for (const e of noticias) porDia.set(e.idx, [...(porDia.get(e.idx) ?? []), e]);
+    // Cada día ocupa una marca de 14 px; si no cabe ni en la fila de arriba ni en la de abajo, se junta con la marca
+    // más cercana (el número dice cuántas noticias tiene y el tooltip las lista con su fecha).
+    const grupos: { idx: number; lista: Noticia[]; cx: number; fila: number }[] = [];
+    const ultimo: ({ cx: number; g: number } | null)[] = [null, null];
+    for (const [idx, lista] of [...porDia.entries()].sort((p, q) => p[0] - q[0])) {
+      const cx = x(idx - ini);
+      const libre = [0, 1].find((f) => !ultimo[f] || cx - ultimo[f]!.cx >= 16);
+      if (libre != null) {
+        grupos.push({ idx, lista: [...lista], cx, fila: libre });
+        ultimo[libre] = { cx, g: grupos.length - 1 };
+      } else {
+        const f = ultimo[0]!.cx >= ultimo[1]!.cx ? 0 : 1;
+        grupos[ultimo[f]!.g].lista.push(...lista);
+      }
+    }
+    return grupos.map((g) => {
+      const peor = g.lista.some((e) => e.impacto === 'ALTO') ? 'ALTO' : g.lista.some((e) => e.impacto === 'MEDIO') ? 'MEDIO' : 'BAJO';
+      const tono = g.lista.reduce((s, e) => s + (e.tono === 'POSITIVO' ? 1 : e.tono === 'NEGATIVO' ? -1 : 0), 0);
+      return { ...g, peor, tono };
+    });
+  }, [noticias, ini, sw]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const cal = a.calendario.map((e) => ({ ...e, slot: slotDe(e.fecha) })).filter((e) => e.slot != null && e.slot >= velas.length);
+  // Actividad inusual de opciones: ▲ call / ▼ put en su strike y su vencimiento (los que caen dentro de la gráfica)
+  const inusuales = capas.actividad && a.actividad
+    ? a.actividad.inusuales.slice(0, 10)
+      .map((c) => ({ ...c, slot: slotDe(c.vence) ?? slots - 1, despues: c.vence > (futuro[futuro.length - 1] ?? ultima) }))
+      .filter((c) => c.strike >= pMin && c.strike <= pMax)
+    : [];
   const cruces = a.cruces.filter((c) => c.idx >= ini);
 
-  // operación
+  // ---------- etiquetas del eje derecho (sin encimarse) ----------
+  const crudas: Omit<Etiqueta, 'y'>[] = [];
+  if (capas.sr) {
+    for (const l of [...a.soportes, ...a.resistencias]) {
+      const sop = l.tipo === 'SOPORTE';
+      crudas.push({ clave: `${l.tipo}${l.precio}`, y0: y(l.precio), texto: `${sop ? 'S' : 'R'} ${n2(l.precio)}`, fondo: sop ? 'var(--up)' : 'var(--down)', tinta: '#06090d',
+        nombre: `${sop ? 'Soporte' : 'Resistencia'} · ${l.toques} toques`, ayuda: `${sop ? 'Soporte' : 'Resistencia'} en ${n2(l.precio)}: el precio rebotó ${l.toques} veces en este nivel.` });
+    }
+  }
+  if (plan && capas.operacion) {
+    for (const k of [...new Set(strikes)]) {
+      const principal = k === plan.strikePrincipal;
+      crudas.push({ clave: `k${k}`, y0: y(k), texto: `K ${n2(k)}`, fondo: 'var(--panel)', tinta: colorPlan, nombre: principal ? 'Strike principal' : 'Strike', ayuda: `Strike ${n2(k)} de la operación sugerida.` });
+    }
+    for (const b of bes) crudas.push({ clave: `be${b}`, y0: y(b), texto: `BE ${n2(b)}`, fondo: 'var(--panel)', tinta: 'var(--amber)', nombre: 'Breakeven', ayuda: `Breakeven ${n2(b)}: arriba o abajo de aquí cambia de pérdida a ganancia al vencimiento.` });
+  }
+  crudas.push({ clave: 'spot', y0: y(a.spot), texto: n2(a.spot), fondo: 'var(--text-strong)', tinta: '#06090d', ayuda: `Último precio: ${n2(a.spot)}` });
+  const etiquetas = acomodar(crudas, yTop + TAG_H / 2, yTop + PRICE_H - TAG_H / 2);
+  // Las marcas de la rejilla se ocultan si una etiqueta les quedaría encima
+  const tickLibre = (t: number) => !etiquetas.some((e) => Math.abs(e.y - y(t)) < 13);
+
+  // Nombres de los niveles: en la zona futura (sin velas), pegados al eje y a la altura de su etiqueta
+  const xZonaFut = xHoy + sw / 2;
+  const caben = xEje - xZonaFut > 96;
+
+  // ---------- operación ----------
   let op: ReactNode = null;
   if (plan && capas.operacion) {
     const sE = slotDe(plan.fechaInicio) ?? velas.length - 1;
@@ -140,9 +257,19 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     const xE = x(sE);
     const xS = x(sS);
     const precioE = sE < velas.length ? velas[sE].c : a.spot;
-    const unicos = [...new Set(strikes)];
     const etiquetaE = `${accionTxt(plan)} · Δ ${Math.abs(plan.deltaPrincipal).toFixed(2)}`;
     const wE = Math.max(118, etiquetaE.length * 6.3 + 14);
+    const wS = 116;
+    // Lugar por defecto: en la banda de arriba; ENTRADA a la izquierda de HOY y SALIDA a la derecha
+    const baseE = limitarCaja(xE - wE - 10 + mover.entrada.dx, 6 + mover.entrada.dy, wE, 32);
+    const baseS = limitarCaja(Math.max(xE + 10, xS - wS / 2) + mover.salida.dx, 6 + mover.salida.dy, wS, 30);
+    const conector = (ax: number, ay: number, bx: number, by: number, w: number, h: number) => {
+      // va del punto real al borde más cercano de la caja
+      const cx = Math.min(Math.max(ax, bx), bx + w);
+      const cy = ay < by ? by : ay > by + h ? by + h : ay;
+      return <line x1={ax} y1={ay} x2={cx} y2={cy} stroke={colorPlan} strokeDasharray="2 3" opacity={0.8} pointerEvents="none" />;
+    };
+    const estiloArrastre = { cursor: arrastrando ? 'grabbing' : 'grab', touchAction: 'none' as const };
     op = (
       <g>
         <rect x={xE} y={yTop} width={Math.max(0, xS - xE)} height={PRICE_H} fill="var(--down)" opacity={0.05} />
@@ -151,56 +278,51 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           const y2 = y(Math.max(lo, pMin));
           return y2 > y1 ? <rect key={k} x={xE} y={y1} width={Math.max(0, xS - xE)} height={y2 - y1} fill="var(--up)" opacity={0.11} /> : null;
         })}
-        {bes.map((b) => (
-          <g key={`be${b}`}>
-            <line x1={xE} x2={xS} y1={y(b)} y2={y(b)} stroke="var(--amber)" strokeDasharray="2 3" strokeWidth={1.2} />
-            <text x={xS + 4} y={y(b) - 3} fontSize={10} fill="var(--amber)">BE {n2(b)}</text>
-          </g>
-        ))}
-        {unicos.map((k) => {
+        {bes.map((b) => <line key={`be${b}`} x1={xE} x2={xEje} y1={y(b)} y2={y(b)} stroke="var(--amber)" strokeDasharray="2 3" strokeWidth={1.2} />)}
+        {[...new Set(strikes)].map((k) => {
           const principal = k === plan.strikePrincipal;
-          return (
-            <g key={`k${k}`}>
-              <line x1={xE} x2={xS} y1={y(k)} y2={y(k)} stroke={colorPlan} strokeWidth={principal ? 1.6 : 1} strokeDasharray={principal ? undefined : '5 4'} opacity={principal ? 1 : 0.75} />
-              {!principal && <text x={xS + 4} y={y(k) + 12} fontSize={10} fill={colorPlan}>K {n2(k)}</text>}
-            </g>
-          );
+          return <line key={`k${k}`} x1={xE} x2={xEje} y1={y(k)} y2={y(k)} stroke={colorPlan} strokeWidth={principal ? 1.6 : 1} strokeDasharray={principal ? undefined : '5 4'} opacity={principal ? 1 : 0.75} />;
         })}
         <line x1={xE} y1={y(precioE)} x2={xS} y2={y(plan.strikePrincipal)} stroke={colorPlan} strokeDasharray="1 4" strokeWidth={1.4} />
-        {/* entrada */}
-        <g onMouseEnter={(e) => mostrarTip(e, <><h4>ENTRADA · {fechaLarga(plan.fechaInicio)}</h4><p>{etiquetaE}</p><p className="muted">Precio de la acción {n2(precioE)}</p></>)} onMouseLeave={() => setTip(null)}>
-          <circle cx={xE} cy={y(precioE)} r={6} fill={colorPlan} stroke="var(--bg)" strokeWidth={2} />
-          <g transform={`translate(${Math.min(xE - wE / 2, ancho - PAD_R - wE)}, ${Math.max(yTop + 4, y(precioE) - 46)})`}>
-            <rect width={wE} height={32} rx={2} fill="var(--panel)" stroke={colorPlan} />
-            <text x={7} y={13} fontSize={10} fontWeight={600} fill={colorPlan}>ENTRADA · {fechaCorta(plan.fechaInicio)}</text>
-            <text x={7} y={26} fontSize={10.5} fill="var(--text-strong)">{etiquetaE}</text>
-          </g>
+        <circle cx={xE} cy={y(precioE)} r={6} fill={colorPlan} stroke="var(--bg)" strokeWidth={2} />
+        <rect x={xS - 5} y={y(plan.strikePrincipal) - 5} width={10} height={10} fill="var(--bg)" stroke={colorPlan} strokeWidth={2} />
+        {conector(xE, y(precioE), baseE.bx, baseE.by, wE, 32)}
+        {conector(xS, y(plan.strikePrincipal), baseS.bx, baseS.by, wS, 30)}
+        {/* entrada (arrastrable) */}
+        <g transform={`translate(${baseE.bx}, ${baseE.by})`} style={estiloArrastre} role="button" aria-label="Etiqueta de entrada: arrástrala para moverla"
+          onPointerDown={empezar('entrada')} onPointerMove={arrastrar('entrada')} onPointerUp={soltar} onPointerCancel={soltar}
+          onMouseEnter={(e) => mostrarTip(e, <><h4>ENTRADA · {fechaLarga(plan.fechaInicio)}</h4><p>{etiquetaE}</p><p className="muted">Precio de la acción {n2(precioE)}. Arrastra la etiqueta si tapa algo.</p></>)} onMouseLeave={() => setTip(null)}>
+          <rect width={wE} height={32} rx={2} fill="var(--panel)" stroke={colorPlan} />
+          <text x={7} y={13} fontSize={10} fontWeight={600} fill={colorPlan}>ENTRADA · {fechaCorta(plan.fechaInicio)}</text>
+          <text x={7} y={26} fontSize={10.5} fill="var(--text-strong)">{etiquetaE}</text>
+          <text x={wE - 9} y={12} fontSize={9} fill="var(--dim)" textAnchor="middle">⠿</text>
         </g>
-        {/* salida */}
-        <g onMouseEnter={(e) => mostrarTip(e, <><h4>SALIDA · {fechaLarga(plan.fechaFin)}</h4><p>Vence la pata principal, strike {n2(plan.strikePrincipal)} ({plan.dteFin} días). Cerrar, rolar o dejar asignar.</p></>)} onMouseLeave={() => setTip(null)}>
-          <rect x={xS - 5} y={y(plan.strikePrincipal) - 5} width={10} height={10} fill="var(--bg)" stroke={colorPlan} strokeWidth={2} />
-          <g transform={`translate(${Math.min(xS - 60, ancho - PAD_R - 116)}, ${Math.min(y(plan.strikePrincipal) + 10, yTop + PRICE_H - 34)})`}>
-            <rect width={116} height={30} rx={2} fill="var(--panel)" stroke={colorPlan} />
-            <text x={7} y={12.5} fontSize={10} fontWeight={600} fill={colorPlan}>SALIDA · {fechaCorta(plan.fechaFin)}</text>
-            <text x={7} y={24.5} fontSize={10.5} fill="var(--text-strong)">K {n2(plan.strikePrincipal)} · {plan.dteFin} d</text>
-          </g>
+        {/* salida (arrastrable) */}
+        <g transform={`translate(${baseS.bx}, ${baseS.by})`} style={estiloArrastre} role="button" aria-label="Etiqueta de salida: arrástrala para moverla"
+          onPointerDown={empezar('salida')} onPointerMove={arrastrar('salida')} onPointerUp={soltar} onPointerCancel={soltar}
+          onMouseEnter={(e) => mostrarTip(e, <><h4>SALIDA · {fechaLarga(plan.fechaFin)}</h4><p>Vence la pata principal, strike {n2(plan.strikePrincipal)} ({plan.dteFin} días). Cerrar, rolar o dejar asignar.</p><p className="muted">Arrastra la etiqueta si tapa algo.</p></>)} onMouseLeave={() => setTip(null)}>
+          <rect width={wS} height={30} rx={2} fill="var(--panel)" stroke={colorPlan} />
+          <text x={7} y={12.5} fontSize={10} fontWeight={600} fill={colorPlan}>SALIDA · {fechaCorta(plan.fechaFin)}</text>
+          <text x={7} y={24.5} fontSize={10.5} fill="var(--text-strong)">K {n2(plan.strikePrincipal)} · {plan.dteFin} d</text>
+          <text x={wS - 9} y={12} fontSize={9} fill="var(--dim)" textAnchor="middle">⠿</text>
         </g>
       </g>
     );
   }
 
   const hv = hover && hover.slot < velas.length ? velas[hover.slot] : null;
+  const diasAltos = [...new Set(noticias.filter((e) => e.impacto === 'ALTO').map((e) => e.idx))];
 
   return (
     <div className="chart-wrap" ref={ref} onMouseLeave={() => { setHover(null); setTip(null); }}>
       <svg width={ancho} height={alto} viewBox={`0 0 ${ancho} ${alto}`} onMouseMove={onMove} role="img" aria-label={`Gráfica de velas de ${a.perfil.ticker}`}>
         {/* zona futura */}
-        <rect x={xHoy + sw / 2} y={yTop} width={Math.max(0, ancho - PAD_R - xHoy - sw / 2)} height={yAxis - yTop} fill="#0e1218" />
+        <rect x={xZonaFut} y={yTop} width={Math.max(0, xEje - xZonaFut)} height={yAxis - yTop} fill="#0e1218" />
         {/* rejilla */}
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PAD_L} x2={ancho - PAD_R} y1={y(t)} y2={y(t)} stroke="var(--line-soft)" />
-            <text x={ancho - PAD_R + 6} y={y(t) + 4} fontSize={10.5} fill="var(--dim)">{n2(t)}</text>
+            <line x1={PAD_L} x2={xEje} y1={y(t)} y2={y(t)} stroke="var(--line-soft)" />
+            {tickLibre(t) && <text x={xEje + 8} y={y(t) + 4} fontSize={10.5} fill="var(--dim)">{n2(t)}</text>}
           </g>
         ))}
         {[...meses, ...mesesFut].map((m) => (
@@ -209,32 +331,25 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
             <text x={x(m.i) - sw / 2 + 4} y={yAxis + 15} fontSize={10.5} fill="var(--dim)">{nombreMes(m.f)}</text>
           </g>
         ))}
-        <line x1={PAD_L} x2={ancho - PAD_R} y1={yStrip - GAP / 2} y2={yStrip - GAP / 2} stroke="var(--line)" />
-        <line x1={PAD_L} x2={ancho - PAD_R} y1={yVol - GAP / 2} y2={yVol - GAP / 2} stroke="var(--line)" />
-        <line x1={PAD_L} x2={ancho - PAD_R} y1={yAxis} y2={yAxis} stroke="var(--line)" />
+        <line x1={PAD_L} x2={xEje} y1={yTop} y2={yTop} stroke="var(--line-soft)" />
+        <line x1={PAD_L} x2={xEje} y1={yStrip - GAP / 2} y2={yStrip - GAP / 2} stroke="var(--line)" />
+        <line x1={PAD_L} x2={xEje} y1={yVol - GAP / 2} y2={yVol - GAP / 2} stroke="var(--line)" />
+        <line x1={PAD_L} x2={xEje} y1={yAxis} y2={yAxis} stroke="var(--line)" />
         <text x={PAD_L + 2} y={yVol + 10} fontSize={9.5} fill="var(--dim)">VOL</text>
 
         {/* hoy */}
-        <line x1={xHoy + sw / 2} x2={xHoy + sw / 2} y1={yTop - 6} y2={yAxis} stroke="var(--accent)" strokeDasharray="3 3" opacity={0.6} />
-        <text x={xHoy + sw / 2 + 4} y={yTop - 8} fontSize={10} fill="var(--accent)">HOY</text>
+        <line x1={xZonaFut} x2={xZonaFut} y1={yTop} y2={yAxis} stroke="var(--accent)" strokeDasharray="3 3" opacity={0.6} />
+        <text x={xZonaFut + 4} y={yTop + 11} fontSize={9.5} fill="var(--accent)">HOY</text>
 
-        {/* noticias de alto impacto: línea vertical */}
-        {capas.noticias && noticias.filter((e) => e.impacto === 'ALTO').map((e) => (
-          <line key={`nl${e.idx}`} x1={x(e.idx - ini)} x2={x(e.idx - ini)} y1={yTop} y2={yStrip + STRIP_H} stroke="var(--news)" opacity={resaltado?.tipo === 'news' && resaltado.idx === e.idx ? 0.7 : 0.18} />
+        {/* noticias de alto impacto: UNA línea tenue por día */}
+        {capas.noticias && diasAltos.map((idx) => (
+          <line key={`nl${idx}`} x1={x(idx - ini)} x2={x(idx - ini)} y1={yTop} y2={yStrip} stroke="var(--news)" opacity={resaltado?.tipo === 'news' && resaltado.idx === idx ? 0.7 : 0.1} />
         ))}
 
-        {/* soportes y resistencias */}
-        {capas.sr && [...a.soportes, ...a.resistencias].map((l) => {
-          const c = l.tipo === 'SOPORTE' ? 'var(--up)' : 'var(--down)';
-          return (
-            <g key={`${l.tipo}${l.precio}`}>
-              <line x1={PAD_L} x2={ancho - PAD_R} y1={y(l.precio)} y2={y(l.precio)} stroke={c} strokeDasharray="6 4" strokeWidth={1 + l.fuerza} opacity={0.75} />
-              <rect x={ancho - PAD_R + 1} y={y(l.precio) - 8} width={PAD_R - 2} height={16} fill={c} opacity={0.9} />
-              <text x={ancho - PAD_R + 5} y={y(l.precio) + 4} fontSize={10.5} fontWeight={600} fill="#06090d">{l.tipo === 'SOPORTE' ? 'S' : 'R'} {n2(l.precio)}</text>
-              <text x={PAD_L + 4} y={y(l.precio) - 4} fontSize={10} fill={c}>{l.tipo === 'SOPORTE' ? 'Soporte' : 'Resistencia'} · {l.toques} toques</text>
-            </g>
-          );
-        })}
+        {/* soportes y resistencias (solo la línea; el precio va en el eje y el nombre en la zona futura) */}
+        {capas.sr && [...a.soportes, ...a.resistencias].map((l) => (
+          <line key={`${l.tipo}${l.precio}`} x1={PAD_L} x2={xEje} y1={y(l.precio)} y2={y(l.precio)} stroke={l.tipo === 'SOPORTE' ? 'var(--up)' : 'var(--down)'} strokeDasharray="6 4" strokeWidth={1 + l.fuerza} opacity={0.6} />
+        ))}
 
         {/* volumen */}
         {capas.volumen && velas.map((v, i) => {
@@ -269,48 +384,25 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
                 <g key={`c${c.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>SEÑAL DE {c.tipo} · {fechaLarga(a.velas[c.idx].fecha)}</h4><p>{c.motivo}</p><p className="muted">Cierre {n2(a.velas[c.idx].c)}</p></>)} onMouseLeave={() => setTip(null)}>
                   <circle cx={cx} cy={yi} r={7} fill="none" stroke={compra ? 'var(--up)' : 'var(--down)'} strokeWidth={1.5} />
                   <path d={compra ? `M${cx},${yt - 6} l6,9 h-12z` : `M${cx},${yt + 6} l6,-9 h-12z`} fill={compra ? 'var(--up)' : 'var(--down)'} />
-                  <text x={cx} y={compra ? yt + 15 : yt - 9} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={compra ? 'var(--up)' : 'var(--down)'}>{compra ? 'COMPRA' : 'VENTA'}</text>
+                  {capas.etiquetas && <text x={cx} y={compra ? yt + 15 : yt - 9} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={compra ? 'var(--up)' : 'var(--down)'}>{compra ? 'COMPRA' : 'VENTA'}</text>}
                 </g>
               );
             })}
           </g>
         )}
 
-        {/* institucionales */}
-        {capas.institucional && inst.map((e, k) => {
-          const cx = x(e.idx - ini);
-          const fila = k % 2;
-          const txt = `${e.lado === 'COMPRA' ? '▲' : '▼'} ${montoM(e.montoM)} · ${fechaCorta(e.fecha)}`;
-          const w = txt.length * 6.1 + 12;
-          const px = Math.min(Math.max(PAD_L, cx - w / 2), ancho - PAD_R - w);
-          const py = 4 + fila * 19;
-          const on = resaltado?.tipo === 'inst' && resaltado.idx === e.idx;
+        {/* noticias: una marca por día; si hay varias muestra el número; filas escalonadas para que no se encimen */}
+        {capas.noticias && marcas.map((m) => {
+          const c = m.tono > 0 ? 'var(--up)' : m.tono < 0 ? 'var(--down)' : 'var(--muted)';
+          const on = resaltado?.tipo === 'news' && resaltado.idx === m.idx;
+          const yM = yStrip + 1 + m.fila * 16;
+          const letra = m.lista.length > 1 ? String(m.lista.length) : LETRA[m.lista[0].tipo];
           return (
-            <g key={`i${e.idx}`} style={{ cursor: 'default' }}
-              onMouseEnter={(ev) => { onResaltar({ tipo: 'inst', idx: e.idx }); mostrarTip(ev, <><h4>{e.fuente.toUpperCase()} · {fechaLarga(e.fecha)}</h4><p><b className={e.lado === 'COMPRA' ? 'up' : 'down'}>{e.lado}</b> · {e.fondo} · <b className="num">{montoM(e.montoM)}</b></p><p className="muted">{e.detalle}</p></>); }}
+            <g key={`n${m.idx}`}
+              onMouseEnter={(ev) => { onResaltar({ tipo: 'news', idx: m.idx }); mostrarTip(ev, <><h4>{fechaCorta(m.lista[0].fecha)}{m.lista[m.lista.length - 1].fecha !== m.lista[0].fecha ? ` a ${fechaCorta(m.lista[m.lista.length - 1].fecha)}` : ''} · {m.lista.length} noticia{m.lista.length > 1 ? 's' : ''}</h4>{m.lista.slice(-6).reverse().map((e, k) => <p key={k} style={{ marginBottom: 3 }}><b>{LETRA[e.tipo]}</b> <span className="muted">{fechaCorta(e.fecha)}</span> {e.titular} <span className="muted">· {e.tono.toLowerCase()}</span></p>)}{m.lista.length > 6 && <p className="muted">y {m.lista.length - 6} más (ver tabla de noticias)</p>}</>); }}
               onMouseLeave={() => { onResaltar(null); setTip(null); }}>
-              <line x1={cx} x2={cx} y1={py + 16} y2={y(a.velas[e.idx].h) - 3} stroke="var(--cyan)" strokeDasharray="2 3" opacity={on ? 1 : 0.55} />
-              <rect x={px} y={py} width={w} height={16} rx={2} fill={on ? '#123038' : 'var(--panel)'} stroke="var(--cyan)" />
-              <text x={px + 6} y={py + 11.5} fontSize={10} fill="var(--text-strong)">
-                <tspan fill={e.lado === 'COMPRA' ? 'var(--up)' : 'var(--down)'}>{e.lado === 'COMPRA' ? '▲' : '▼'}</tspan>
-                {txt.slice(1)}
-              </text>
-              <circle cx={cx} cy={y(a.velas[e.idx].h) - 3} r={2.5} fill="var(--cyan)" />
-            </g>
-          );
-        })}
-
-        {/* noticias */}
-        {capas.noticias && noticias.map((e) => {
-          const cx = x(e.idx - ini);
-          const c = e.tono === 'POSITIVO' ? 'var(--up)' : e.tono === 'NEGATIVO' ? 'var(--down)' : 'var(--muted)';
-          const on = resaltado?.tipo === 'news' && resaltado.idx === e.idx;
-          return (
-            <g key={`n${e.idx}`}
-              onMouseEnter={(ev) => { onResaltar({ tipo: 'news', idx: e.idx }); mostrarTip(ev, <><h4>{e.tipo} · {fechaLarga(e.fecha)} · impacto {e.impacto.toLowerCase()}</h4><p>{e.titular}</p><p className="muted">{e.fuente} · tono {e.tono.toLowerCase()}</p></>); }}
-              onMouseLeave={() => { onResaltar(null); setTip(null); }}>
-              <rect x={cx - 7} y={yStrip + 8} width={14} height={14} rx={2} fill={on ? c : 'var(--panel)'} stroke={c} strokeWidth={e.impacto === 'ALTO' ? 2 : 1} />
-              <text x={cx} y={yStrip + 18.5} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={on ? '#06090d' : c}>{LETRA[e.tipo]}</text>
+              <rect x={m.cx - 7} y={yM} width={14} height={14} rx={2} fill={on ? c : 'var(--panel)'} stroke={c} strokeWidth={m.peor === 'ALTO' ? 2 : 1} />
+              <text x={m.cx} y={yM + 10.5} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={on ? '#06090d' : c}>{letra}</text>
             </g>
           );
         })}
@@ -318,40 +410,71 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
         {/* calendario futuro */}
         {capas.calendario && cal.map((e, k) => {
           const cx = x(e.slot!);
-          const etiqueta = k === cal.length - 1 || x(cal[k + 1].slot!) - cx > CAL[e.tipo].length * 6 + 16;
+          const etiqueta = capas.etiquetas && (k === cal.length - 1 || x(cal[k + 1].slot!) - cx > CAL[e.tipo].length * 6 + 16);
           return (
             <g key={`${e.tipo}${e.fecha}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>{CAL[e.tipo].toUpperCase()} · {fechaLarga(e.fecha)}</h4><p>{e.etiqueta}</p></>)} onMouseLeave={() => setTip(null)}>
-              <line x1={cx} x2={cx} y1={yTop} y2={yStrip + 8} stroke="var(--muted)" strokeDasharray="1 4" opacity={0.5} />
-              <path d={`M${cx},${yStrip + 8} l6,7 l-6,7 l-6,-7z`} fill={e.tipo === 'RESULTADOS' ? 'var(--news)' : 'var(--panel-3)'} stroke="var(--muted)" />
+              <line x1={cx} x2={cx} y1={yTop} y2={yStrip + 8} stroke="var(--muted)" strokeDasharray="1 4" opacity={0.35} />
+              <path d={`M${cx},${yStrip + 8} l6,7 l-6,7 l-6,-7z`} fill="var(--panel-3)" stroke="var(--muted)" />
               {etiqueta && <text x={cx + 9} y={yStrip + 19} fontSize={9.5} fill="var(--muted)">{CAL[e.tipo]}</text>}
+            </g>
+          );
+        })}
+
+        {/* actividad inusual de opciones */}
+        {inusuales.map((c) => {
+          const cx = x(c.slot);
+          const cy = y(c.strike);
+          const call = c.tipo === 'CALL';
+          return (
+            <g key={`act${c.occ}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p>Volumen hoy <b className="num">{n0(c.volumen)}</b> contra open interest <b className="num">{n0(c.openInterest)}</b>{c.ratio != null ? <> ({c.ratio.toFixed(1)}×)</> : <> (sin open interest previo)</>}.</p>{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
+              <path d={call ? `M${cx},${cy - 6} l6,10 h-12z` : `M${cx},${cy + 6} l6,-10 h-12z`} fill="var(--cyan)" stroke="var(--bg)" opacity={0.9} />
+            </g>
+          );
+        })}
+
+        {/* precio actual: solo la línea (la etiqueta va con las demás del eje) */}
+        <line x1={PAD_L} x2={xEje} y1={y(a.spot)} y2={y(a.spot)} stroke="var(--text-strong)" strokeDasharray="1 3" opacity={0.35} />
+
+        {/* nombres de los niveles en la zona futura, a la altura de su etiqueta del eje */}
+        {capas.etiquetas && caben && etiquetas.filter((e) => e.nombre && e.clave !== 'spot' && !e.clave.startsWith('k') && !e.clave.startsWith('be')).map((e) => {
+          const w = e.nombre!.length * 5.6 + 10;
+          return (
+            <g key={`nom${e.clave}`} pointerEvents="none">
+              <rect x={xEje - w - 4} y={e.y - 7} width={w} height={14} rx={2} fill="#0e1218" opacity={0.85} />
+              <text x={xEje - 9} y={e.y + 3.5} fontSize={9.5} textAnchor="end" fill={e.fondo}>{e.nombre}</text>
             </g>
           );
         })}
 
         {op}
 
-        {/* precio actual */}
-        <line x1={PAD_L} x2={ancho - PAD_R} y1={y(a.spot)} y2={y(a.spot)} stroke="var(--text-strong)" strokeDasharray="1 3" opacity={0.35} />
-        <rect x={ancho - PAD_R + 1} y={y(a.spot) - 8} width={PAD_R - 2} height={16} fill="var(--text-strong)" />
-        <text x={ancho - PAD_R + 5} y={y(a.spot) + 4} fontSize={10.5} fontWeight={600} fill="#06090d">{n2(a.spot)}</text>
+        {/* etiquetas del eje derecho, acomodadas; la línea guía apunta al precio real si se tuvo que mover */}
+        {etiquetas.map((e) => (
+          <g key={`tag${e.clave}`} onMouseEnter={(ev) => mostrarTip(ev, <p>{e.ayuda}</p>)} onMouseLeave={() => setTip(null)}>
+            <path d={`M${xEje},${e.y0} L${xEje + 5},${e.y0} L${xEje + 7},${e.y}`} fill="none" stroke={e.tinta === '#06090d' ? e.fondo : e.tinta} opacity={0.8} />
+            <rect x={xEje + 7} y={e.y - TAG_H / 2} width={PAD_R - 9} height={TAG_H} rx={2} fill={e.fondo} stroke={e.fondo === 'var(--panel)' ? e.tinta : 'none'} opacity={0.95} />
+            <text x={xEje + 11} y={e.y + 4} fontSize={10.5} fontWeight={600} fill={e.tinta}>{e.texto}</text>
+          </g>
+        ))}
 
         {/* cruz del cursor */}
-        {hover && !tip && (
+        {hover && !tip && !arrastrando && (
           <g pointerEvents="none">
             <line x1={x(hover.slot)} x2={x(hover.slot)} y1={yTop} y2={yAxis} stroke="var(--muted)" strokeDasharray="3 3" opacity={0.6} />
             {hover.y <= yTop + PRICE_H && (
               <>
-                <line x1={PAD_L} x2={ancho - PAD_R} y1={hover.y} y2={hover.y} stroke="var(--muted)" strokeDasharray="3 3" opacity={0.6} />
-                <rect x={ancho - PAD_R + 1} y={hover.y - 8} width={PAD_R - 2} height={16} fill="#2b3442" />
-                <text x={ancho - PAD_R + 5} y={hover.y + 4} fontSize={10.5} fill="var(--text-strong)">{n2(precioDeY(hover.y))}</text>
+                <line x1={PAD_L} x2={xEje} y1={hover.y} y2={hover.y} stroke="var(--muted)" strokeDasharray="3 3" opacity={0.6} />
+                <rect x={xEje + 7} y={hover.y - 8} width={PAD_R - 9} height={16} fill="#2b3442" />
+                <text x={xEje + 11} y={hover.y + 4} fontSize={10.5} fill="var(--text-strong)">{n2(precioDeY(hover.y))}</text>
               </>
             )}
           </g>
         )}
       </svg>
 
-      {hv && !tip && hover && (
-        <div className="tip" style={{ left: hover.x + 186 > ancho ? hover.x - 182 : hover.x + 14, top: 50 }}>
+      {/* Datos de la vela: se pone en la esquina contraria al cursor para no tapar lo que se está viendo */}
+      {hv && !tip && hover && !arrastrando && (
+        <div className="tip" style={{ left: hover.x > ancho / 2 ? 12 : undefined, right: hover.x > ancho / 2 ? undefined : PAD_R + 12, top: TOP_H + 8 }}>
           <h4>{fechaLarga(hv.fecha)}</h4>
           <div className="kv">
             <span className="muted">Apertura</span><span>{n2(hv.o)}</span>
@@ -364,7 +487,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           </div>
         </div>
       )}
-      {tip && (
+      {tip && !arrastrando && (
         <div className="tip" style={{ left: tip.x + 300 > ancho ? tip.x - 290 : tip.x + 14, top: Math.max(4, tip.y - 10) }}>{tip.contenido}</div>
       )}
     </div>

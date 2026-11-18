@@ -2,7 +2,7 @@
 // Los datos imitan lo que salió en /estrategias/wheel/sincronizar. Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { elegirPruebasParaBorrar } from '../src/api/v1/utils/limpiezaWheel.js';
+import { elegirPruebasParaBorrar } from '../src/api/v2/utils/limpiezaWheel.js';
 
 const pos = (id, o) => ({ _id: id, ticker: 'AAPL', estado: 'ABIERTA', ...o });
 

@@ -4,8 +4,8 @@
 // No usa MongoDB ni Alpaca (el precio va en el body). Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import GammaScalping from '../src/api/v1/models/GammaScalping.js';
-import { ajustar } from '../src/api/v1/services/gammaScalping.service.js';
+import GammaScalping from '../src/api/v2/models/GammaScalping.js';
+import { ajustar } from '../src/api/v2/services/gammaScalping.service.js';
 
 const ID = '6af33c2ff9f2bf7755f1b111';
 const enDias = (d) => new Date(Date.now() + d * 864e5);

@@ -6,6 +6,7 @@ import * as alpaca from './alpaca.adapter.js';
 import * as webull from './webull.adapter.js';
 import * as ibkr from './ibkr.adapter.js';
 import { obtenerContexto } from '../../../../middlewares/contexto.middleware.js';
+import { conCadenaCompleta } from './cadenaCompleta.js';
 
 const ADAPTADORES = { alpaca, webull, ibkr };
 
@@ -29,6 +30,17 @@ export const getBroker = (nombre = 'alpaca') => {
         throw boom.badRequest(`Broker no soportado: ${pedido}. Disponibles: ${Object.keys(ADAPTADORES).join(', ')}.`);
     }
     return adaptador;
+};
+
+// Mismo broker que getBroker, pero con la cadena de opciones COMPLETA: los contratos sin bid/ask o sin griegas
+// (mercado cerrado, plan sin datos de opciones) llegan con precio teórico marcado estimado (ver cadenaCompleta.js).
+// Lo usan los recomendadores y la cadena de la gráfica; las órdenes usan getBroker / getBrokerDeOrden tal cual.
+export const getBrokerDatos = (nombre = 'alpaca') => {
+    const adaptador = getBroker(nombre);
+    const ctx = obtenerContexto();
+    if (ctx.mode === 'offline') return adaptador;
+    const clave = String(ctx.broker ?? nombre ?? 'alpaca').trim().toLowerCase();
+    return conCadenaCompleta(adaptador, clave);
 };
 
 // Broker de una orden YA mandada: el que quedó guardado en la posición (broker.nombre), no la cabecera.
@@ -59,4 +71,11 @@ export const nombreBroker = (nombre = 'alpaca') => {
     return String(ctx.broker ?? nombre ?? 'alpaca').trim().toLowerCase();
 };
 
-export default { getBroker, getBrokerDeOrden, nombreBroker, nombreParaGuardar };
+// Nombre del broker para mostrarlo en textos y mensajes ("Alpaca", "Webull", "IBKR"); la cabecera x-broker gana.
+const ETIQUETAS = { alpaca: 'Alpaca', webull: 'Webull', ibkr: 'IBKR' };
+export const etiquetaBroker = (nombre = 'alpaca') => {
+    const clave = nombreBroker(nombre);
+    return ETIQUETAS[clave] ?? clave;
+};
+
+export default { getBroker, getBrokerDeOrden, nombreBroker, nombreParaGuardar, etiquetaBroker };

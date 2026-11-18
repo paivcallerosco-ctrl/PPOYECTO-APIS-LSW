@@ -1,10 +1,10 @@
 // Prueba del top 5 de Gamma Scalping (/recomendaciones) con datos simulados de Alpaca: no usa red ni llaves.
 // Se ejecuta con: npm run test:gamma
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
-import { recomendarGammaScalping } from '../src/api/v1/services/gammaScalpingRecomendar.service.js';
-import { analizar } from '../src/api/v1/services/gammaScalping.service.js';
-import { precioBS } from '../src/api/v1/quant/valuar.js';
-import { construirOCC } from '../src/api/v1/utils/occ.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
+import { recomendarGammaScalping } from '../src/api/v2/services/gammaScalpingRecomendar.service.js';
+import { analizar } from '../src/api/v2/services/gammaScalping.service.js';
+import { precioBS } from '../src/api/v2/quant/valuar.js';
+import { construirOCC } from '../src/api/v2/utils/occ.js';
 
 let aprobadas = 0;
 const fallas = [];

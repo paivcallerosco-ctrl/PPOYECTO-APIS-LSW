@@ -1,18 +1,19 @@
 // Noticias por empresa y su efecto en cada estrategia.
-// Las noticias vienen de Alpaca (Benzinga, en inglés) y NO traen si son buenas o malas: aquí se clasifican
+// Las noticias vienen de Alpaca (con distintas fuentes originales) y NO traen si son buenas o malas: aquí se clasifican
 // por palabras clave del titular y del resumen (tipo de evento y tono), sin IA ni costo extra.
 // La idea: una noticia fuerte (CEO, resultados, demanda, fusión) anticipa un movimiento brusco del precio.
 //   - Estrategias que VENDEN volatilidad (The Wheel, Ratio, la call corta del PMCC) sufren con ese movimiento.
 //   - Estrategias que COMPRAN volatilidad (Gamma Scalping, Backspread) se benefician.
 import boom from '@hapi/boom';
-import { getBroker } from './brokers/index.js';
+import { getBrokerDatos as getBroker } from './brokers/index.js';
+import * as alpacaNoticias from './brokers/alpaca.adapter.js';
 
 const HORAS_POR_DEFECTO = 72;
 const HORAS_MAX = 24 * 7;
 const MS_POR_HORA = 60 * 60 * 1000;
 const TITULARES_POR_EMPRESA = 3;
 
-// Tipos de evento: palabras clave (inglés, como llegan de Benzinga) y su peso
+// Tipos de evento: palabras clave (inglés, como llegan del proveedor) y su peso
 export const EVENTOS = {
     DIRECTIVOS: { peso: 3, patron: /\b(ceo|cfo|coo|chief executive|founder|chairman|board of directors|executive|resigns?|steps? down|ousted|appoint(s|ed)?|succession|relationship|affair|scandal)\b/i },
     RESULTADOS: { peso: 3, patron: /\b(earnings|eps|revenue|quarterly|q[1-4]|guidance|outlook|results|forecast)\b/i },
@@ -129,44 +130,152 @@ export const efectoEnEstrategia = (resumen, estrategia) => {
     return { accion: 'NINGUNA', factor: 1, motivo: nivel === 'SIN_NOTICIAS' ? 'Sin noticias recientes.' : 'Noticias sin impacto relevante.' };
 };
 
-// Noticias de muchas empresas en una sola descarga (la usa /recomendaciones). null si Alpaca falla.
-export const noticiasPorTicker = async (tickers, horas = HORAS_POR_DEFECTO) => {
+
+// Noticias de varias empresas para recomendaciones.
+// El broker seleccionado se usa para operar y consultar mercado; las noticias
+// de los recomendadores siempre se consultan en Alpaca.
+// Se conserva el tercer argumento para identificar el broker de operaciones
+// en los errores, sin alterar el contrato { TICKER: resumen } de las estrategias.
+export const noticiasPorTicker = async (
+    tickers,
+    horas = HORAS_POR_DEFECTO,
+    brokerNombre = 'alpaca'
+) => {
     try {
-        const noticias = await getBroker('alpaca').obtenerNoticias({ symbols: tickers, horas });
-        return agruparPorTicker(noticias, tickers);
+        const simbolos = [...new Set(
+            (Array.isArray(tickers) ? tickers : [tickers])
+                .map((t) => String(t ?? '').trim().toUpperCase())
+                .filter(Boolean)
+        )];
+
+        if (!simbolos.length) return {};
+
+        // Nunca consultar las noticias del broker de operaciones desde los recomendadores.
+        const noticias = await alpacaNoticias.obtenerNoticias({
+            symbols: simbolos,
+            horas,
+        });
+
+        if (!Array.isArray(noticias)) {
+            throw new Error('Formato de noticias inválido.');
+        }
+
+        return agruparPorTicker(noticias, simbolos);
+
     } catch (error) {
-        console.warn(`noticias: no se pudieron descargar, se recomienda sin ellas: ${error.message}`);
+        console.warn(
+            `Noticias para recomendaciones (${brokerNombre}): ${error.message}`
+        );
+
         return null;
     }
 };
 
-// GET /noticias?ticker=NVDA&horas=72
+// GET /noticias?ticker=NVDA&horas=72&broker=webull
 export const obtenerNoticias = async (query = {}) => {
-    const ticker = String(query.ticker ?? '').trim().toUpperCase();
-    if (!ticker) throw boom.badRequest('ticker es obligatorio (ej. ?ticker=NVDA).');
+    const ticker = String(query.ticker ?? '')
+        .trim()
+        .toUpperCase();
+
+    if (!ticker) {
+        throw boom.badRequest(
+            'ticker es obligatorio (ej. ?ticker=NVDA).'
+        );
+    }
+
+    const brokerNombre = String(query.broker ?? 'alpaca')
+        .trim()
+        .toLowerCase();
+
+    // Validar el broker antes de consultar noticias.
+    const broker = getBroker(brokerNombre);
 
     let horas = HORAS_POR_DEFECTO;
+
     if (presente(query.horas)) {
         horas = Number(query.horas);
-        if (!Number.isFinite(horas) || horas <= 0 || horas > HORAS_MAX) {
-            throw boom.badRequest(`horas debe ser un número mayor a 0 y hasta ${HORAS_MAX}.`);
+
+        if (
+            !Number.isFinite(horas) ||
+            horas <= 0 ||
+            horas > HORAS_MAX
+        ) {
+            throw boom.badRequest(
+                `horas debe ser un número mayor a 0 y hasta ${HORAS_MAX}.`
+            );
         }
     }
 
     const ahora = Date.now();
-    const noticias = await getBroker('alpaca').obtenerNoticias({ symbols: [ticker], horas, maxPaginas: 2 });
-    const propias = noticias.filter((n) => n.tickers.includes(ticker));
+    let noticias = [];
+    let aviso = null;
+
+    try {
+        noticias = await broker.obtenerNoticias({
+            symbols: [ticker],
+            horas,
+            maxPaginas: 6,
+        });
+
+        if (!Array.isArray(noticias)) {
+            throw boom.badGateway(
+                'El broker devolvió un formato de noticias inválido.'
+            );
+        }
+    } catch (error) {
+        if (error.output?.statusCode !== 501) {
+            throw error;
+        }
+
+        aviso = error.message;
+        noticias = [];
+    }
+
+    const propias = noticias.filter((n) =>
+        Array.isArray(n.tickers) &&
+        n.tickers.some(
+            (t) => String(t).toUpperCase() === ticker
+        )
+    );
+
     const resumen = resumirEmpresa(propias, ahora);
 
     return {
         ticker,
+        broker: brokerNombre,
         horas,
         calculado_en: new Date(ahora).toISOString(),
-        resumen: { nivel: resumen.nivel, intensidad: resumen.intensidad, cantidad: resumen.cantidad, eventos: resumen.eventos, tono: resumen.tono },
+
+        resumen: {
+            nivel: resumen.nivel,
+            intensidad: resumen.intensidad,
+            cantidad: resumen.cantidad,
+            eventos: resumen.eventos,
+            tono: resumen.tono,
+        },
+
         efecto_por_estrategia: Object.fromEntries(
-            ['wheel', 'pmcc', 'ratio', 'backspread', 'gamma_scalping'].map((e) => [e, efectoEnEstrategia(resumen, e)])
+            [
+                'wheel',
+                'pmcc',
+                'ratio',
+                'backspread',
+                'gamma_scalping',
+            ].map((estrategia) => [
+                estrategia,
+                efectoEnEstrategia(resumen, estrategia),
+            ])
         ),
-        noticias: propias.map((n) => ({ ...n, ...clasificarNoticia(n) })),
-        nota: 'Clasificación por palabras clave del titular y el resumen (en inglés). Es una guía, no una recomendación de inversión.',
+
+        noticias: propias.map((n) => ({
+            ...n,
+            ...clasificarNoticia(n),
+        })),
+
+        nota:
+            'Clasificación por palabras clave del titular y el resumen. ' +
+            'Es una guía, no una recomendación de inversión.',
+
+        ...(aviso ? { aviso } : {}),
     };
 };

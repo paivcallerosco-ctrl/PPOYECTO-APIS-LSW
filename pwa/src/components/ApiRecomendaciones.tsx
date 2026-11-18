@@ -3,10 +3,11 @@
 // FIC: Real backend recommendations (3 modes), login, and the save → confirm → execute flow.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StrategyId } from '../types/screener';
+import { nombreBroker } from '../broker/broker';
 import { ESTRATEGIAS, colorEstrategia, nombreEstrategia } from '../lib/strategies';
 import { n0, n2 } from '../lib/format';
 import {
-  cerrarSesion, EVENTO_SESION, ejecutarPosicion, eliminarPosicion, ErrorApi, getRecomendaciones, guardarPosicion, iniciarSesion, leerSesion,
+  cerrarSesion, EVENTO_SESION, ejecutarPosicion, eliminarPosicion, ErrorApi, getRecomendaciones, guardarPosicion, leerSesion,
   puedeEjecutar, type EmpresaRecomendada, type RespuestaRecomendaciones, type Sesion,
 } from '../services/screenerApi';
 
@@ -116,11 +117,11 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
   const filas = filasDe(datos);
 
   return (
-    <section className="panel api" aria-label="Recomendaciones reales del backend">
+    <section className="panel api" aria-label="Recomendaciones del servidor">
       <div className="panel-h" style={{ flexWrap: 'wrap' }}>
-        <h2>Recomendaciones reales</h2>
-        <span className="tag ok">API · Alpaca</span>
-        <div className="seg" role="radiogroup" aria-label="Modo de la API">
+        <h2>Recomendaciones</h2>
+        <span className="tag ok">Datos de {nombreBroker()}</span>
+        <div className="seg" role="radiogroup" aria-label="Modo de las recomendaciones">
           {(['LIBRE', 'ESTRATEGIA', 'EMPRESA'] as ModoApi[]).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={modo === m} className={modo === m ? 'on' : ''} onClick={() => setModo(m)}>
               {m === 'LIBRE' ? 'Libre' : m === 'ESTRATEGIA' ? 'Por estrategia' : 'Por empresa'}
@@ -136,7 +137,7 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
         )}
         {modo === 'EMPRESA' && (
           <form className="api-tk" onSubmit={(e) => { e.preventDefault(); cargar(); }}>
-            <input value={tk} onChange={(e) => setTk(e.target.value.toUpperCase())} aria-label="Ticker para la API" placeholder="AAPL" maxLength={10} />
+            <input value={tk} onChange={(e) => setTk(e.target.value.toUpperCase())} aria-label="Ticker para las recomendaciones" placeholder="AAPL" maxLength={10} />
             <button type="submit" className="ghost">Buscar</button>
           </form>
         )}
@@ -161,7 +162,7 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
             </tr>
           </thead>
           <tbody>
-            {cargando && !filas.length && <tr><td colSpan={6} className="muted">Pidiendo datos a la API… (la primera vez puede tardar unos segundos)</td></tr>}
+            {cargando && !filas.length && <tr><td colSpan={6} className="muted">Buscando recomendaciones… (la primera vez puede tardar unos segundos)</td></tr>}
             {!cargando && !error && !filas.length && <tr><td colSpan={6} className="muted">Ninguna estrategia salió apta con estos datos.</td></tr>}
             {filas.map((f) => {
               const elegida = sel?.estrategia === f.estrategia && sel.e.ticker === f.e.ticker && sel.e === f.e;
@@ -200,9 +201,13 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
 function Encabezado({ r }: { r: RespuestaRecomendaciones }) {
   return (
     <div className="api-head muted">
-      {r.modo === 'EMPRESA' && r.precio != null && <span><b className="num">{r.ticker}</b> {n2(r.precio)}</span>}
+      {r.modo === 'EMPRESA' && r.precio != null && <span><b className="num">{r.ticker}</b> spot {n2(r.precio)}</span>}
       {r.tecnico && <span>Técnico: <b>{r.tecnico.sesgo}</b> ({n2(r.tecnico.puntaje)})</span>}
+      {r.tecnico?.cierre_ultima_barra != null && <span title={r.tecnico.comparacion_precios?.nota}>Cierre usado por indicadores: <b className="num">${n2(r.tecnico.cierre_ultima_barra)}</b> · barra {fecha(r.tecnico.fecha_ultima_barra ?? undefined)} · {r.tecnico.barras_usadas ?? '—'} barras</span>}
+      {r.tecnico?.comparacion_precios && <span title={r.tecnico.comparacion_precios.nota}>Spot vs. cierre: <b>{n2(r.tecnico.comparacion_precios.diferencia_spot_vs_cierre_pct)}%</b></span>}
       {r.noticias && <span>Noticias: <b>{r.noticias.nivel}</b>, tono {r.noticias.tono.toLowerCase()}</span>}
+      {r.broker && <span>Broker: <b>{r.broker.toUpperCase()}</b></span>}
+      <span>Fuente de noticias: <b>{r.fuente_noticias === 'alpaca' ? 'Alpaca (origen en cada titular)' : 'No disponible'}</b></span>
       {r.poder_compra != null && <span>Poder de compra paper: <b className="num">${n0(r.poder_compra)}</b></span>}
       <span>{r.mercado_abierto ? 'Mercado abierto' : 'Mercado cerrado (las órdenes se llenan de 9:30 a 16:00 NY)'}</span>
       <span>Actualizado {new Date(r.actualizado_en).toLocaleTimeString()}</span>
@@ -210,14 +215,12 @@ function Encabezado({ r }: { r: RespuestaRecomendaciones }) {
   );
 }
 
-/** Inicio de sesión con POST /auth. El token vive solo en esta pestaña (sessionStorage). */
+/** Avisa a main.tsx que muestre la pantalla de login completa. */
+export const EVENTO_IR_LOGIN = 'balines:ir-login';
+
+/** Barra superior: si hay sesión muestra el usuario y "Salir"; si no, el botón lleva a la pantalla de login. */
 export function SesionBox() {
   const sesion = useSesion();
-  const [abierto, setAbierto] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
 
   if (sesion) {
     return (
@@ -230,29 +233,7 @@ export function SesionBox() {
 
   return (
     <span className="api-sesion">
-      <button type="button" className="ghost" aria-expanded={abierto} onClick={() => setAbierto((x) => !x)}>Iniciar sesión</button>
-      {abierto && (
-        <form className="api-login" onSubmit={async (e) => {
-          e.preventDefault();
-          setEnviando(true);
-          setError(null);
-          try {
-            await iniciarSesion(email, password);
-            setAbierto(false);
-            setPassword('');
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setEnviando(false);
-          }
-        }}>
-          <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-          <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-          {error && <p className="api-msg err" role="alert">{error}</p>}
-          <button type="submit" className="buy" disabled={enviando}>{enviando ? 'Entrando…' : 'Entrar'}</button>
-          <p className="muted" style={{ fontSize: 11, margin: 0 }}>Necesario para guardar y ejecutar. Ver la lista no lo pide.</p>
-        </form>
-      )}
+      <button type="button" className="ghost" onClick={() => window.dispatchEvent(new Event(EVENTO_IR_LOGIN))}>Iniciar sesión</button>
     </span>
   );
 }
@@ -299,7 +280,7 @@ function Operar({ fila, onCerrar, onVerEnGrafica }: { fila: Fila; onCerrar: () =
       {fila.efecto && <p className="muted" style={{ margin: '4px 0' }}>Noticias: {fila.efecto}</p>}
 
       <details>
-        <summary className="muted">Lo que se va a mandar (body_para_guardar)</summary>
+        <summary className="muted">Ver el detalle de lo que se guarda</summary>
         <pre className="json">{JSON.stringify(e.body_para_guardar, null, 2)}</pre>
       </details>
 
@@ -324,18 +305,18 @@ function Operar({ fila, onCerrar, onVerEnGrafica }: { fila: Fila; onCerrar: () =
         {guardada && puedeEjecutar(estrategia) && !ejecutada && (
           <button type="button" className="buy" disabled={ocupado !== null}
             onClick={() => {
-              if (!window.confirm(`¿Mandar la orden de ${nombreEstrategia(estrategia)} ${e.ticker} a Alpaca PAPER?`)) return;
+              if (!window.confirm(`¿Mandar la orden de ${nombreEstrategia(estrategia)} ${e.ticker} a ${nombreBroker()} PAPER?`)) return;
               correr('ejecutar', async () => {
                 const r = await ejecutarPosicion(estrategia, guardada);
                 setEjecutada(r);
-                setMsg({ tipo: 'ok', texto: 'Orden enviada a Alpaca paper. Revisa su estado en /seguimiento o en Alpaca.' });
+                setMsg({ tipo: 'ok', texto: `Orden enviada a ${nombreBroker()} paper. Revisa cómo va en la pestaña Posiciones.` });
               });
             }}>
-            {ocupado === 'ejecutar' ? 'Enviando…' : '2. Iniciar operación (Alpaca paper)'}
+            {ocupado === 'ejecutar' ? 'Enviando…' : `2. Iniciar operación (${nombreBroker()} paper)`}
           </button>
         )}
         {guardada && !puedeEjecutar(estrategia) && (
-          <span className="api-msg warn">Gamma Scalping no tiene /ejecutar en el backend: la posición queda guardada y se ajusta con /:id/ajustar.</span>
+          <span className="api-msg warn">Esta estrategia se queda guardada como borrador.</span>
         )}
         {guardada && !ejecutada && (
           <button type="button" className="ghost" disabled={ocupado !== null}

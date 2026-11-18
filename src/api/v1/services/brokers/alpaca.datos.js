@@ -1,0 +1,67 @@
+// Datos de mercado de Alpaca que el adaptador principal (alpaca.adapter.js, de Luis) todavía no trae:
+//   - dividendos en efectivo (Corporate Actions, Data API /v1)
+//   - contratos de opciones con open interest (Trading API /v2/options/contracts)
+// Archivo aparte para no modificar el adaptador del equipo. Usa la MISMA configuración (config.js) y el mismo contrato
+// de errores: sin llaves → 503 (serverUnavailable); Alpaca falla o no responde a tiempo → 502 (badGateway).
+import boom from '@hapi/boom';
+import config from '../../../../config/config.js';
+
+const llaves = () => {
+    if (!config.ALPACA_KEY_ID || !config.ALPACA_SECRET_KEY) {
+        throw boom.serverUnavailable('Alpaca no está configurado: faltan ALPACA_KEY_ID o ALPACA_SECRET_KEY.');
+    }
+};
+
+const fetchJson = async (url) => {
+    let res;
+    try {
+        res = await fetch(url, {
+            headers: { 'APCA-API-KEY-ID': config.ALPACA_KEY_ID, 'APCA-API-SECRET-KEY': config.ALPACA_SECRET_KEY },
+            signal: AbortSignal.timeout(config.ALPACA_TIMEOUT_MS),
+        });
+    } catch (error) {
+        if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+            throw boom.badGateway(`Alpaca no respondió en ${config.ALPACA_TIMEOUT_MS} ms.`);
+        }
+        throw boom.badGateway(`No se pudo conectar con Alpaca: ${error.message}`);
+    }
+    let body = {};
+    try { body = await res.json(); } catch { body = {}; }
+    if (!res.ok) throw boom.badGateway(`Alpaca: ${body?.message || body?.error || `HTTP ${res.status}`}`);
+    return body;
+};
+
+const MAX_PAGINAS = 10;
+
+/** Dividendos en efectivo de una acción entre dos fechas (ISO). Regresa [{ ex_date, payable_date, record_date, rate }]. */
+export const obtenerDividendos = async (ticker, { desde, hasta }) => {
+    llaves();
+    const params = new URLSearchParams({ symbols: String(ticker).toUpperCase(), types: 'cash_dividend', start: desde, end: hasta, limit: '1000' });
+    const out = [];
+    for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+        const data = await fetchJson(`${config.ALPACA_DATA_URL}/v1/corporate-actions?${params}`);
+        out.push(...(data?.corporate_actions?.cash_dividends ?? []));
+        if (!data?.next_page_token) break;
+        params.set('page_token', data.next_page_token);
+    }
+    return out;
+};
+
+/**
+ * Contratos de opciones de una acción con su open interest (lo da la Trading API, no los snapshots).
+ * Regresa [{ symbol, type, strike_price, expiration_date, open_interest, open_interest_date }].
+ */
+export const obtenerContratos = async (ticker, { desde, hasta }) => {
+    llaves();
+    const params = new URLSearchParams({
+        underlying_symbols: String(ticker).toUpperCase(), expiration_date_gte: desde, expiration_date_lte: hasta, limit: '1000',
+    });
+    const out = [];
+    for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+        const data = await fetchJson(`${config.ALPACA_TRADING_URL}/v2/options/contracts?${params}`);
+        out.push(...(data?.option_contracts ?? []));
+        if (!data?.next_page_token) break;
+        params.set('page_token', data.next_page_token);
+    }
+    return out;
+};

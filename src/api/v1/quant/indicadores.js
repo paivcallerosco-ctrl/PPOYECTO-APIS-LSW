@@ -143,6 +143,7 @@ export const analizarTecnico = (barras = []) => {
     const validas = (barras ?? []).filter((b) => finito(b?.c) && finito(b?.h) && finito(b?.l));
     const cierres = validas.map((b) => b.c);
     const precio = ultimo(cierres);
+    const fechaUltimaBarra = ultimo(validas)?.t ?? null;
 
     const ema20Serie = serieEMA(cierres, 20);
     const ema20 = ultimo(ema20Serie);
@@ -176,7 +177,7 @@ export const analizarTecnico = (barras = []) => {
     const sesgo = puntaje == null ? 'SIN_DATOS' : puntaje > 0.2 ? 'ALCISTA' : puntaje < -0.2 ? 'BAJISTA' : 'NEUTRAL';
 
     const evidencia = [];
-    if (ema20 != null) evidencia.push(`Precio ${r2(precio)} ${precio >= ema20 ? 'arriba' : 'abajo'} de la EMA20 (${r2(ema20)}).`);
+    if (ema20 != null) evidencia.push(`Cierre de la última barra diaria ${r2(precio)} ${precio >= ema20 ? 'arriba' : 'abajo'} de la EMA20 (${r2(ema20)}).`);
     if (valorRSI != null) evidencia.push(`RSI14 ${r2(valorRSI)} (${zonaRSI(valorRSI)}).`);
     if (valorMACD) {
         evidencia.push(`Histograma MACD ${valorMACD.histograma >= 0 ? 'positivo' : 'negativo'} (${r4(valorMACD.histograma)})`
@@ -188,7 +189,8 @@ export const analizarTecnico = (barras = []) => {
     if (valorBB) evidencia.push(`%B de Bollinger ${r2(valorBB.porcentaje_b)} (0 = banda inferior, 1 = banda superior).`);
 
     return {
-        precio: r2(precio),
+        precio: r2(precio), // compatibilidad: es el CIERRE de la última barra, nunca el spot actual
+        fecha_ultima_barra: fechaUltimaBarra,
         barras_usadas: validas.length,
         indicadores: {
             ema20: r2(ema20),

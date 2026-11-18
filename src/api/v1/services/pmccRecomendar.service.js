@@ -162,27 +162,36 @@ const armarMotivo = (a, mejor, ivLeaps) => {
 export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, broker = 'alpaca' }) => {
     // Etapa 1: tendencia y liquidez con barras (sin llamadas extra a Alpaca)
     const acciones = universo.map((t) => metricasAccion(t, barras[t], spots[t])).filter(Boolean);
-    const rTend = rango(acciones, (a) => a.tendencia);
-    const rLiq = rango(acciones, (a) => a.volumen_dolar_20d);
+    // Antes alcista solo ordenaba: una acción claramente bajista podía aparecer como APTA.
+    // Requisito explícito de esta estrategia: spot > SMA20 Y SMA20 > SMA50.
+    const descartadas = acciones.filter((a) => !a.alcista).map((a) => ({
+        ticker: a.ticker,
+        motivo: `PMCC requiere tendencia alcista: precio ${r2(a.spot)} > SMA20 ${r2(a.sma20)} > SMA50 ${r2(a.sma50)}; no se cumple.`,
+    }));
+    const alcistas = acciones.filter((a) => a.alcista);
+    const rTend = rango(alcistas, (a) => a.tendencia);
+    const rLiq = rango(alcistas, (a) => a.volumen_dolar_20d);
 
-    const ordenadas = [...acciones]
+    const ordenadas = [...alcistas]
         .sort((a, b) =>
             Number(b.alcista) - Number(a.alcista) ||
             (0.7 * rTend(b) + 0.3 * rLiq(b)) - (0.7 * rTend(a) + 0.3 * rLiq(a)))
         .slice(0, REVISAR_2A);
 
     // Etapa 2: 2 años de precios en una sola llamada a Alpaca, solo para las mejores de la etapa 1
-    const descartadas = [];
     let barras2a = {};
     let errorHistoria = null;
 
-    try {
-        barras2a = await getBroker(broker).obtenerBars({
-            symbols: ordenadas.map((a) => a.ticker), timeframe: '1Day', limit: BARRAS_2A, dias: DIAS_2A, feed: 'iex',
-        }) ?? {};
-    } catch (error) {
-        errorHistoria = 'No se pudo leer el historial de 2 años en Alpaca; intenta de nuevo más tarde.';
-        console.warn(`recomendarPMCC: no se pudo leer el historial de 2 años: ${error.message}`);
+    // Sin empresas alcistas no se consulta el broker: ya están descartadas por el filtro.
+    if (ordenadas.length) {
+        try {
+            barras2a = await getBroker(broker).obtenerBars({
+                symbols: ordenadas.map((a) => a.ticker), timeframe: '1Day', limit: BARRAS_2A, dias: DIAS_2A, feed: 'iex',
+            }) ?? {};
+        } catch (error) {
+            errorHistoria = 'No se pudo leer el historial de 2 años en el broker; intenta de nuevo más tarde.';
+            console.warn(`recomendarPMCC: no se pudo leer el historial de 2 años: ${error.message}`);
+        }
     }
 
     const finalistas = [];
@@ -269,7 +278,9 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
                         prima: mejor.primas.corto, delta: deltaR(mejor.delta_alpaca.corto),
                     },
                     debito_por_contrato: mejor.debito_por_contrato,
-                    max_ganancia_por_contrato: mejor.max_ganancia_por_contrato,
+                    max_ganancia_por_contrato: mejor.max_ganancia_por_contrato, // alias histórico, estimación de modelo
+                    ganancia_pico_teorica_por_contrato: mejor.ganancia_pico_teorica_por_contrato,
+                    aviso_modelo: mejor.aviso_modelo,
                     breakeven: mejor.breakeven,
                 },
                 metricas: {

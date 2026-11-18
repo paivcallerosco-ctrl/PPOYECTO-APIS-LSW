@@ -2,7 +2,7 @@
 // Las pide al broker de la petición (x-broker; sin cabecera, Alpaca con feed IEX) y las regresa ordenadas de la más
 // vieja a la más nueva: [{ t, o, h, l, c, v }].
 import boom from '@hapi/boom';
-import { getBroker, nombreBroker } from './brokers/index.js';
+import { getBrokerDatos as getBroker, nombreBroker } from './brokers/index.js'; // respaldo de Alpaca si el broker no da velas
 
 export const DIAS_POR_DEFECTO = 200;
 export const DIAS_MAX = 500;

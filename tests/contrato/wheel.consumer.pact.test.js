@@ -37,7 +37,7 @@ const requestBody = {
 // tipo_operacion inválido: la API responde 400
 const requestInvalido = { ...requestBody, tipo_operacion: 'INVALIDA' };
 
-const ruta = '/api/v1/estrategias/wheel/analizar';
+const ruta = '/api/v2/estrategias/wheel/analizar';
 const headers = { 'Content-Type': 'application/json' };
 
 test('Contrato: POST /estrategias/wheel/analizar devuelve la forma que espera la PWA (200 y 400)', async () => {
@@ -129,7 +129,7 @@ test('Contrato: crear un put simulado (201, con token) y el resumen de su ciclo 
         .uponReceiving('una solicitud con token para guardar un put simulado')
         .withRequest({
             method: 'POST',
-            path: '/api/v1/estrategias/wheel',
+            path: '/api/v2/estrategias/wheel',
             headers: { 'Content-Type': 'application/json', Authorization: autorizacion },
             body: putSimulado,
         })
@@ -157,7 +157,7 @@ test('Contrato: crear un put simulado (201, con token) y el resumen de su ciclo 
     proveedor
         .given('existe el ciclo pact-ciclo-wheel con un put expirado')
         .uponReceiving('una solicitud del resumen de un ciclo terminado')
-        .withRequest({ method: 'GET', path: `/api/v1/estrategias/wheel/ciclos/${CICLO}/resumen` })
+        .withRequest({ method: 'GET', path: `/api/v2/estrategias/wheel/ciclos/${CICLO}/resumen` })
         .willRespondWith({
             status: 200,
             headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -180,7 +180,7 @@ test('Contrato: crear un put simulado (201, con token) y el resumen de su ciclo 
         });
 
     await proveedor.executeTest(async (mock) => {
-        const creada = await fetch(`${mock.url}/api/v1/estrategias/wheel`, {
+        const creada = await fetch(`${mock.url}/api/v2/estrategias/wheel`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-de-ejemplo' },
             body: JSON.stringify(putSimulado),
@@ -188,7 +188,7 @@ test('Contrato: crear un put simulado (201, con token) y el resumen de su ciclo 
         assert.equal(creada.status, 201);
         assert.equal((await creada.json()).data.costo_base_ajustado, 325.85);
 
-        const resumen = await fetch(`${mock.url}/api/v1/estrategias/wheel/ciclos/${CICLO}/resumen`);
+        const resumen = await fetch(`${mock.url}/api/v2/estrategias/wheel/ciclos/${CICLO}/resumen`);
         const cuerpo = await resumen.json();
         assert.equal(resumen.status, 200);
         assert.equal(cuerpo.data.pl_realizado_estimado, 415);
