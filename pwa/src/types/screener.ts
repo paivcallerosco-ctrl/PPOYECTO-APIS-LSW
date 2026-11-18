@@ -21,6 +21,15 @@ export interface Nivel {
   fuerza: number; // 0..1
 }
 
+/** Señal fechada del core de indicadores: el RSI entra a sobrecompra/sobreventa o el histograma del MACD cambia de signo. */
+export interface SenalIndicador {
+  idx: number;
+  tipo: 'RSI_SOBRECOMPRA' | 'RSI_SOBREVENTA' | 'MACD_ALCISTA' | 'MACD_BAJISTA';
+  /** Cierre de esa vela */
+  precio: number;
+  motivo: string;
+}
+
 export interface Cruce {
   idx: number;
   tipo: 'COMPRA' | 'VENTA';
@@ -159,6 +168,7 @@ export interface Analisis {
   tendencia: number; // -1..1
   momentum: number; // -1..1
   cruces: Cruce[];
+  senalesInd: SenalIndicador[];
   /** Historia de 2 años (null con menos de 400 días de precios). */
   historia: Historia2a | null;
   noticias: Noticia[];

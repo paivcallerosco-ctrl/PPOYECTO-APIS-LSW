@@ -19,7 +19,7 @@ import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
 import { recomendarWheel } from './wheelRecomendar.service.js';
 import { recomendarRatio } from './ratioRecomendar.service.js';
 import { noticiasPorTicker, efectoEnEstrategia } from './noticias.service.js';
-import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
+import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/resumenTecnico.js';
 import { BARRAS_INDICADORES, DIAS_CALENDARIO_INDICADORES } from '../quant/parametrosIndicadores.js';
 
 const MINUTO = 60 * 1000;
