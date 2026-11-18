@@ -7,9 +7,11 @@ import type {
   ActividadOpciones, Analisis, CalendarioEmpresa, Contrato, EventoCalendario, Financiero, Historia2a, IvReal, Noticia, PerfilEmpresa, Tono, Vela,
 } from '../types/screener';
 import { diasEntre } from './dates';
-import {
-  adx, atr, bollingerPctB, crucesMedias, macdHistograma, nivelesSR, rsi, sma, volHistorica,
-} from './indicators';
+import { atr, sma, volHistorica } from './matematica';
+import { macdHistograma, momentum as calcularMomentum, rsi, senalesIndicadores } from './indicadores';
+import { adx, bollingerPctB, crucesMedias, puntajeTendencia } from './tendencia';
+import { nivelesSR } from './soportes';
+import { confluencias } from './confluencia';
 import { limitar } from './quant';
 
 /** Todo lo que el backend regresa de una empresa. Solo las velas son obligatorias; lo demás puede faltar (null). */
@@ -143,9 +145,8 @@ export const analizar = (d: DatosReales): Analisis => {
   const R = resistencias[0]?.precio ?? Math.max(...velas.slice(-60).map((v) => v.h));
   const posRango = limitar((spot - S) / Math.max(R - S, 1e-9), 0, 1);
 
-  const base = Math.tanh((m20 / m50 - 1) * 12);
-  const tendencia = limitar(base * 0.75 + (spot > m20 ? 0.25 : -0.25), -1, 1);
-  const momentum = limitar(((valorRsi - 50) / 25) * 0.5 + Math.tanh(hist / (spot * 0.004)) * 0.5, -1, 1);
+  const tendencia = puntajeTendencia(m20, m50, spot);
+  const momentum = calcularMomentum(valorRsi, hist, spot);
 
   const peso = (x: Noticia) => (x.impacto === 'ALTO' ? 3 : x.impacto === 'MEDIO' ? 2 : 1);
   const recientes = noticias.filter((x) => x.idx >= n - 20);
@@ -155,6 +156,9 @@ export const analizar = (d: DatosReales): Analisis => {
 
   const volUsdM = velas.slice(-20).reduce((a, v) => a + v.c * v.v, 0) / 20 / 1e6;
 
+  const crucesVentana = crucesMedias(velas, sma20, sma50).filter((c) => c.idx >= n - 130);
+  const senalesInd = senalesIndicadores(velas).filter((s) => s.idx >= n - 130);
+
   const out: Analisis = {
     perfil: d.perfil, velas, sma20, sma50, spot,
     cambioPct: spot / cierres[n - 2] - 1,
@@ -163,7 +167,9 @@ export const analizar = (d: DatosReales): Analisis => {
     ivRank: d.iv?.ivRank ?? null, ivDiasHistoria: d.iv?.diasHistoria ?? 0,
     primaVol: hv20 > 0 ? iv / hv20 : 1, spreadOpciones,
     soportes, resistencias, posRango, tendencia, momentum,
-    cruces: crucesMedias(velas, sma20, sma50).filter((c) => c.idx >= n - 130),
+    cruces: crucesVentana,
+    senalesInd,
+    confluencias: confluencias(crucesVentana, senalesInd),
     historia: historia2a(cierres),
     noticias, tonoNoticias: Math.tanh(tono / 3), nivelNoticias,
     calendario,

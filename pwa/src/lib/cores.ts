@@ -7,14 +7,15 @@ import type { Analisis, CoreConfig, CoreDef, CoreLectura, CorePuntaje, Evaluacio
 import { diasEntre, fechaCorta } from './dates';
 import { limitar } from './quant';
 import { nombreBroker } from '../broker/broker';
+import { TEXTO_PARAMETROS_INDICADORES } from './indicadores';
 import { backtest, construirPlan, monteCarlo, nivelVol, varianteRatio } from './strategies';
 
 const BROKER = nombreBroker(); // se lee al cargar: cambiar de broker recarga la página
 
 export const CORES: CoreDef[] = [
   { id: 'sr', nombre: 'Soportes y resistencias', grupo: 'GRAFICA', descripcion: 'Niveles donde el precio rebotó varias veces (más toques = más fuerte)', pesoBase: 6, razonPeso: 'Marca dónde conviene poner los strikes, pero los niveles se rompen seguido.', fuente: `Precios de ${BROKER}`, color: '#8b95a7' },
-  { id: 'tendencia', nombre: 'Tendencia y cruces', grupo: 'GRAFICA', descripcion: 'Media de 20 días contra la de 50 y sus cruces', pesoBase: 8, razonPeso: 'La dirección del precio dice si la estrategia tiene el viento a favor.', fuente: `Precios de ${BROKER}`, color: '#e3a03b' },
-  { id: 'indicadores', nombre: 'Indicadores', grupo: 'GRAFICA', descripcion: 'RSI 14 · MACD 12/26/9 · ADX 14 · Bollinger 20/2', pesoBase: 6, razonPeso: 'Confirman el momento de entrada (sobrecompra, fuerza de la tendencia); son de corto plazo.', fuente: `Precios de ${BROKER}` },
+  { id: 'tendencia', nombre: 'Tendencia y cruces', grupo: 'GRAFICA', descripcion: 'Media de 20 días contra la de 50, sus cruces y la fuerza de la tendencia (ADX 14)', pesoBase: 8, razonPeso: 'La dirección del precio dice si la estrategia tiene el viento a favor.', fuente: `Precios de ${BROKER}`, color: '#e3a03b' },
+  { id: 'indicadores', nombre: 'Indicadores', grupo: 'GRAFICA', descripcion: `${TEXTO_PARAMETROS_INDICADORES} (parámetros fijos)`, pesoBase: 6, razonPeso: 'Confirman el momento de entrada (sobrecompra, impulso y cuánto se mueve la acción al día); son de corto plazo.', fuente: `Precios de ${BROKER}` },
   { id: 'actividad', nombre: 'Actividad de opciones', grupo: 'GRAFICA', descripcion: 'Contratos con volumen mayor a su open interest (dinero nuevo entrando)', pesoBase: 4, razonPeso: 'Muestra dónde entra dinero nuevo en opciones, pero es una señal de un solo día.', fuente: `Opciones de ${BROKER}`, color: '#3fb6c9' },
   { id: 'noticias', nombre: 'Noticias', grupo: 'GRAFICA', descripcion: 'Tipo de evento, tono e impacto', pesoBase: 4, razonPeso: 'Las noticias fuertes mueven el precio, pero su efecto se diluye en pocos días.', fuente: BROKER === 'Alpaca' ? 'Noticias de Alpaca (Benzinga)' : `Noticias de ${BROKER}`, color: '#d9b44a' },
   { id: 'calendario', nombre: 'Calendario de eventos', grupo: 'GRAFICA', descripcion: 'Resultados, FOMC, ex-dividendo y vencimientos antes de que venza la operación', pesoBase: 2, razonPeso: 'Avisa de resultados o juntas de la Fed antes del vencimiento; pocas veces cambia la decisión.', fuente: `${BROKER}, Reserva Federal`, color: '#9aa4b5' },
@@ -55,7 +56,7 @@ export const lecturas = (a: Analisis): CoreLectura[] => {
   return [
     { id: 'sr', lectura: `S ${s ? f2(s.precio) : '—'} · R ${r ? f2(r.precio) : '—'}` },
     { id: 'tendencia', lectura: `${a.tendencia > 0.2 ? 'Alcista' : a.tendencia < -0.2 ? 'Bajista' : 'Lateral'}${ultCruce ? ` · cruce ${ultCruce.tipo === 'COMPRA' ? '↑' : '↓'} ${fechaCorta(a.velas[ultCruce.idx].fecha)}` : ''}` },
-    { id: 'indicadores', lectura: `RSI ${a.rsi.toFixed(0)} · ADX ${a.adx.toFixed(0)}` },
+    { id: 'indicadores', lectura: `RSI ${a.rsi.toFixed(0)} · ATR ${f2(a.atr)}` },
     { id: 'actividad', lectura: a.actividad ? `${a.actividad.totalInusuales} inusuales · P/C ${a.actividad.putCall != null ? f2(a.actividad.putCall) : '—'}` : 'sin datos' },
     { id: 'noticias', lectura: BROKER !== 'Alpaca' && !a.noticias.length ? `sin datos · ${BROKER}` : `${a.nivelNoticias.replace('_', ' ').toLowerCase()} · ${a.tonoNoticias > 0.2 ? 'positivo' : a.tonoNoticias < -0.2 ? 'negativo' : 'neutro'}` },
     { id: 'calendario', lectura: prox ? `${prox.tipo === 'RESULTADOS' ? 'Resultados' : prox.tipo === 'OPEX' ? 'Vencimiento' : prox.tipo === 'FOMC' ? 'FOMC' : 'Ex-div'} ${fechaCorta(prox.fecha)}` : 'sin datos' },
@@ -101,16 +102,17 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     ratio_backspread: ratio === 'RATIO' ? { v: 100 - 100 * Math.abs(t), r: 'Ratio prefiere mercado lateral.' } : { v: 50 + 50 * t, r: 'Backspread de calls necesita impulso al alza.' },
     gamma_scalping: { v: 40 + 60 * Math.abs(t), r: 'Gamma no depende de la dirección, sí de que se mueva.' },
   }[id];
-  out.push({ id: 'tendencia', sub: limitar(ten.v), razon: `${ten.r} Tendencia = ${f2(t)} (−1 a +1).`, formula: 't = 0.75·tanh(12·(SMA20/SMA50 − 1)) ± 0.25' });
+  out.push({ id: 'tendencia', sub: limitar(ten.v), razon: `${ten.r} Tendencia = ${f2(t)} (−1 a +1). ADX ${a.adx.toFixed(1)}: ${a.adx >= 25 ? 'tendencia con fuerza' : 'tendencia débil'}.`, formula: 't = 0.75·tanh(12·(SMA20/SMA50 − 1)) ± 0.25' });
 
   // Indicadores
+  const atrPct = a.atr / a.spot;
   const ind = {
     pmcc: 50 + 50 * m,
     wheel: limitar(100 - a.rsi) * 0.6 + 40 * (1 - Math.abs(m)),
-    ratio_backspread: ratio === 'RATIO' ? 100 - 60 * Math.abs(m) - (a.adx > 30 ? 20 : 0) : 50 + 50 * m,
-    gamma_scalping: 30 + Math.min(a.adx, 50) * 1.4,
+    ratio_backspread: ratio === 'RATIO' ? 100 - 60 * Math.abs(m) - (atrPct > 0.03 ? 20 : 0) : 50 + 50 * m,
+    gamma_scalping: 30 + limitar((atrPct / 0.04) * 70, 0, 70),
   }[id];
-  out.push({ id: 'indicadores', sub: limitar(ind), razon: `RSI ${a.rsi.toFixed(1)}, histograma MACD ${a.macdHist >= 0 ? 'positivo' : 'negativo'}, ADX ${a.adx.toFixed(1)}, %B ${f2(a.bbPctB)}. Momentum = ${f2(m)}.`, formula: 'm = ½·(RSI−50)/25 + ½·tanh(MACD_hist / 0.4% precio)' });
+  out.push({ id: 'indicadores', sub: limitar(ind), razon: `RSI ${a.rsi.toFixed(1)}, histograma MACD ${a.macdHist >= 0 ? 'positivo' : 'negativo'}, ATR ${f2(a.atr)} (${pct(atrPct)} del precio). Momentum = ${f2(m)}.`, formula: 'm = ½·(RSI−50)/25 + ½·tanh(MACD_hist / 0.4% precio) · el ATR mide cuánto se mueve la acción al día' });
 
   // Actividad de opciones: dinero nuevo en calls (alcista) o en puts (bajista/cobertura)
   if (a.actividad) {

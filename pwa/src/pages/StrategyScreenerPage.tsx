@@ -2,7 +2,6 @@
 // cores | tabla única de estrategias (contrato del recomendador) + desglose | panel operativo → actividad y noticias.
 // Si los datos de la empresa no llegan, se muestra el motivo y un botón para reintentar (no hay datos de demostración).
 // FIC: Single strategy-screener page (3 modes) with real data only.
-import { Usuarios } from '../components/Usuarios';
 import { useEffect, useState } from 'react';
 import { nombreBroker } from '../broker/broker';
 import type { CoreConfig, Modo, PlanInput, StrategyId } from '../types/screener';
@@ -11,8 +10,9 @@ import PosicionesPage from './PosicionesPage';
 import OrdenesPage from './OrdenesPage';
 import useMercado, { datosDe, pedir, pedirCadena, useEmpresas, useMercadoVarios } from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
-import CandleChart, { type Capas, type Resaltado } from '../components/CandleChart';
-import CoresPanel from '../components/CoresPanel';
+import CandleChart, { type Capas, type Resaltado, type Visibles } from '../components/CandleChart';
+import Bitacora from '../components/Bitacora';
+import CoresPanel, { CORES_CON_OJO, tieneOjo, type CoreConOjo } from '../components/CoresPanel';
 import StrategyList, { type FilaTabla, type Grupo } from '../components/StrategyList';
 import ScoreBreakdown from '../components/ScoreBreakdown';
 import OperationPanel from '../components/OperationPanel';
@@ -26,10 +26,15 @@ import MapaPage from './MapaPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
 
-// Capas de la gráfica que dependen de un core (si el core se apaga, la capa se oculta)
-const CAPA_CORE: Partial<Record<keyof Capas, string>> = { sr: 'sr', tendencia: 'tendencia', noticias: 'noticias', actividad: 'actividad', calendario: 'calendario' };
+// Capas de la gráfica que pertenecen a un core: las controla su ojito, no su checkbox (el checkbox es solo de la calificación)
+// Al cargar, cada ojito arranca igual que el checkbox de su core, para que la gráfica se vea como siempre.
+const ojosIniciales = (): Record<CoreConOjo, boolean> => {
+  const c = configInicial();
+  return Object.fromEntries(CORES_CON_OJO.map((id) => [id, c[id].activo])) as Record<CoreConOjo, boolean>;
+};
 const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'tendencia', nombre: 'Medias y cruces', color: 'var(--sma20)' },
+  { id: 'indicadores', nombre: 'Indicadores (RSI, MACD)', color: 'var(--accent)' },
   { id: 'sr', nombre: 'Soportes / resistencias', color: 'var(--up)' },
   { id: 'actividad', nombre: 'Actividad de opciones', color: 'var(--cyan)' },
   { id: 'noticias', nombre: 'Noticias', color: 'var(--news)' },
@@ -44,7 +49,7 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
 // Enlace directo desde Mercado: #/screener?ticker=TSLA&estrategia=wheel (abre esa empresa con esa estrategia).
 const vistaDeHash = (): Vista => {
   const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return h === 'screener' || h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'mapa';
+  return h === 'screener' || h === 'posiciones' || h === 'ordenes' ? h : 'mapa';
 };
 const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | null => {
   const [ruta, qs = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
@@ -67,6 +72,8 @@ export default function StrategyScreenerPage() {
   const [modo, setModo] = useState<Modo>('EMPRESA');
   const [filtro, setFiltro] = useState<StrategyId>('pmcc');
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
+  const [ojos, setOjos] = useState<Record<CoreConOjo, boolean>>(ojosIniciales);
+  const [visibles, setVisibles] = useState<Visibles | null>(null); // lo que la gráfica tiene dibujado; la bitácora muestra lo mismo
   const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true });
   const [rango, setRango] = useState(126);
   // Cambios que la persona hace en el panel sobre el contrato del recomendador
@@ -137,8 +144,8 @@ export default function StrategyScreenerPage() {
   }, [faltan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const capas: Capas = {
-    sr: config.sr.activo, tendencia: config.tendencia.activo, noticias: config.noticias.activo, actividad: config.actividad.activo,
-    calendario: config.calendario.activo, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
+    sr: ojos.sr, tendencia: ojos.tendencia, indicadores: ojos.indicadores, noticias: ojos.noticias, actividad: ojos.actividad,
+    calendario: ojos.calendario, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
   };
 
   const elegir = (f: FilaTabla) => {
@@ -177,8 +184,7 @@ export default function StrategyScreenerPage() {
   };
 
   const toggleCapa = (id: keyof Capas) => {
-    const core = CAPA_CORE[id];
-    if (core) setConfig((c) => ({ ...c, [core]: { ...c[core], activo: !c[core].activo } }));
+    if (tieneOjo(id)) setOjos((o) => ({ ...o, [id]: !o[id] }));
     else setExtra((x) => ({ ...x, [id]: !x[id as Extra] }));
   };
 
@@ -193,7 +199,6 @@ export default function StrategyScreenerPage() {
       {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} /></main>}
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
-      {vista === 'clase' && <main className="page"><Usuarios /></main>}
       {vista === 'screener' && <main className="page">
         {!a && (
           <section className="panel" aria-live="polite" style={{ padding: 16 }}>
@@ -239,7 +244,7 @@ export default function StrategyScreenerPage() {
               ))}
             </div>
           </div>
-          <CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} />
+          <CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} />
           <div className="legend">
             <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
             <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>
@@ -253,10 +258,13 @@ export default function StrategyScreenerPage() {
           </div>
         </section>}
 
+        {a && <Bitacora a={a} visibles={visibles} resaltado={resaltado} onResaltar={setResaltado} />}
+
         {a && <>
           <h2 className="seccion-t">Análisis de {ticker}</h2>
           <div className="main">
-            <CoresPanel config={config} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))} onRestablecer={() => setConfig(configInicial())} />
+            <CoresPanel config={config} ojos={ojos} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))}
+              onOjo={(id) => setOjos((o) => ({ ...o, [id]: !o[id] }))} onRestablecer={() => { setConfig(configInicial()); setOjos(ojosIniciales()); }} />
             <div className="center">
               <StrategyList modo={modo} onModo={cambiarModo} estrategia={filtro} onEstrategia={setFiltro} ticker={ticker} grupos={grupos} descartadas={rec.descartadas}
                 seleccion={seleccion} onElegir={elegir} aviso={avisoLista} cargando={rec.cargando} onActualizar={() => { limpiarRecomendaciones(); setRecargar((k) => k + 1); }} />

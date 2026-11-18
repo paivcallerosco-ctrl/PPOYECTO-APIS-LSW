@@ -131,6 +131,22 @@ export const iniciarSesion = async (email: string, password: string): Promise<Se
   return s;
 };
 
+/** POST /registro: crea la cuenta en la base elegida (cabecera x-database) y deja la sesión iniciada. */
+export const registrarse = async (nombre: string, email: string, password: string): Promise<Sesion> => {
+  const r = await fetchConReintento<{ token: string; usuario: Sesion['usuario'] }>('/registro', { method: 'POST', body: JSON.stringify({ nombre, email, password }) }, 0);
+  // /registro regresa el token sin fecha de vencimiento: se toma del propio JWT (campo exp)
+  let expira_en: string;
+  try {
+    const exp = JSON.parse(atob(r.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp as number;
+    expira_en = new Date(exp * 1000).toISOString();
+  } catch {
+    throw new ErrorApi('La cuenta se creó, pero la respuesta del servidor no trae un token válido. Inicia sesión.', 0);
+  }
+  const s: Sesion = { token: r.token, usuario: r.usuario, expira_en };
+  guardarSesion(s);
+  return s;
+};
+
 export const cerrarSesion = () => guardarSesion(null);
 
 // ---- Lecturas (libres, no piden token) ----

@@ -4,7 +4,7 @@
 import boom from '@hapi/boom';
 import { etiquetaBroker, getBrokerDatos as getBroker } from './brokers/index.js';
 import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
-import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
+import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/resumenTecnico.js';
 import { BARRAS_INDICADORES, DIAS_CALENDARIO_INDICADORES } from '../quant/parametrosIndicadores.js';
 
 

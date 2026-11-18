@@ -85,6 +85,10 @@ button, input, select { font: inherit; color: inherit; }
 .core label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .core .rd { grid-column: 2 / 3; font: 11.5px var(--font-mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .core .src { grid-column: 2 / 4; display: flex; gap: 6px; align-items: center; font-size: 10.5px; color: var(--dim); }
+.core:has(.ojo) .src { grid-column: 2 / 3; }
+.core .ojo { grid-column: 3; grid-row: 3; justify-self: end; width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius); background: transparent; color: var(--dim); cursor: pointer; }
+.core .ojo:hover { color: var(--text-strong); }
+.core .ojo.on { color: var(--accent); }
 .core input[type='number'] { grid-row: 1 / 3; grid-column: 3; width: 46px; height: 26px; padding: 0 4px; text-align: right; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); font-family: var(--font-mono); font-size: 12px; }
 .core input[type='number']:focus { outline: none; border-color: var(--accent); }
 .core.off label, .core.off .rd { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--dim); }
@@ -173,7 +177,19 @@ details.mini summary { cursor: pointer; font-size: 11.5px; color: var(--accent);
 /* ---------- inferior ---------- */
 .bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; }
 .news td.t { white-space: normal; color: var(--text-strong); }
-.news tr.hl td, .inst tr.hl td { background: #1a2433; }
+.news tr.hl td, .inst tr.hl td, .bitacora tr.hl td { background: #1a2433; }
+/* Bitácora de señales: panel desplegable debajo de la gráfica */
+.bitacora { margin-top: 10px; }
+.bitacora > summary { cursor: pointer; list-style: none; }
+.bitacora > summary::-webkit-details-marker { display: none; }
+.bitacora > summary h2::before { content: '\25B8'; display: inline-block; width: 14px; color: var(--accent); }
+.bitacora[open] > summary h2::before { content: '\25BE'; }
+.bitacora[open] > summary { border-bottom: 1px solid var(--line); }
+.bitacora-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
+.bitacora-f label { font-size: 12px; color: var(--muted); }
+.bitacora-f select { height: 26px; padding: 0 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-strong); font: inherit; font-size: 12px; }
+.bitacora-t { max-height: 340px; overflow: auto; }
+.bitacora td.t { white-space: normal; min-width: 260px; color: var(--text); }
 .foot { text-align: center; color: var(--dim); font-size: 11.5px; }
 
 @media (max-width: 1280px) {

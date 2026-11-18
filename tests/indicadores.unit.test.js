@@ -5,9 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
-import {
-    rsi, macd, adx, bollinger, serieEMA, analizarTecnico, efectoTecnicoEnEstrategia, fuerzaADX,
-} from '../src/api/v2/quant/indicadores.js';
+import { rsi, macd, atr } from '../src/api/v2/quant/indicadores.js';
+import { adx, bollinger, fuerzaADX } from '../src/api/v2/quant/tecnico.js';
+import { serieEMA } from '../src/api/v2/quant/matematica.js';
+import { analizarTecnico, efectoTecnicoEnEstrategia } from '../src/api/v2/quant/resumenTecnico.js';
 import { obtenerIndicadores } from '../src/api/v2/services/indicadores.service.js';
 import { recomendarWheel } from '../src/api/v2/services/wheelRecomendar.service.js';
 import { obtenerRecomendaciones } from '../src/api/v2/services/recomendaciones.service.js';
@@ -49,6 +50,11 @@ test('RSI14, EMA20, MACD 12/26/9, Bollinger 20/2 y ADX14 coinciden con la refere
     cerca(a.adx, 10.3469);
     cerca(a.di_mas, 29.5952);
     cerca(a.di_menos, 28.5544);
+});
+
+test('ATR14 (Wilder) coincide con la referencia de pandas y no depende de otro core', () => {
+    cerca(atr(B, 14), 3.0569);
+    assert.equal(atr(B.slice(0, 10), 14), null);
 });
 
 test('serie que solo sube: RSI 100, +DI > −DI, ADX fuerte y sesgo ALCISTA', () => {

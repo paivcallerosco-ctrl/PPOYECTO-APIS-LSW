@@ -21,6 +21,26 @@ export interface Nivel {
   fuerza: number; // 0..1
 }
 
+/** Señal fechada del core de indicadores: el RSI entra a sobrecompra/sobreventa o el histograma del MACD cambia de signo. */
+export interface SenalIndicador {
+  idx: number;
+  tipo: 'RSI_SOBRECOMPRA' | 'RSI_SOBREVENTA' | 'MACD_ALCISTA' | 'MACD_BAJISTA';
+  /** Cierre de esa vela */
+  precio: number;
+  motivo: string;
+}
+
+/** Cruce de medias reforzado por una señal de indicadores (RSI o MACD) en la misma dirección. fuerza 2 = coinciden RSI y MACD. */
+export interface Confluencia {
+  /** Vela del cruce de medias */
+  idx: number;
+  tipo: 'COMPRA' | 'VENTA';
+  precio: number;
+  fuerza: 1 | 2;
+  idxInd: number[];
+  motivo: string;
+}
+
 export interface Cruce {
   idx: number;
   tipo: 'COMPRA' | 'VENTA';
@@ -159,6 +179,8 @@ export interface Analisis {
   tendencia: number; // -1..1
   momentum: number; // -1..1
   cruces: Cruce[];
+  senalesInd: SenalIndicador[];
+  confluencias: Confluencia[];
   /** Historia de 2 años (null con menos de 400 días de precios). */
   historia: Historia2a | null;
   noticias: Noticia[];

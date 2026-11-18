@@ -10,7 +10,7 @@
 import { getBrokerDatos as getBroker } from './brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { leerOCC } from '../utils/occ.js';
 import { efectoEnEstrategia } from './noticias.service.js';
-import { efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
+import { efectoTecnicoEnEstrategia } from '../quant/resumenTecnico.js';
 import { volatilidadRealizada } from '../quant/volatilidad.js';
 
 const TOP = 5;
