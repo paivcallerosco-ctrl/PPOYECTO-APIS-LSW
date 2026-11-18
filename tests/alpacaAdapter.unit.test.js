@@ -90,3 +90,17 @@ test('si Alpaca no responde a tiempo → 502', async () => {
     globalThis.fetch = async () => { const e = new Error('timeout'); e.name = 'TimeoutError'; throw e; };
     await assert.rejects(alpaca.obtenerCuenta(), (e) => e.output.statusCode === 502 && /no respondió/.test(e.message));
 });
+
+test('si fallan todos los lotes de barras, entrega el error 502 en vez de fingir un resultado vacío', async () => {
+    responder(() => ({ status: 504, body: { message: 'datos no disponibles' } }));
+    await assert.rejects(alpaca.obtenerBars({ symbols: ['NVDA'], dias: 50 }),
+        (e) => e.output?.statusCode === 502 && /datos no disponibles/.test(e.message));
+});
+
+test('si solo falla un lote de barras, conserva los símbolos de los lotes exitosos', async () => {
+    responder((url) => ({ status: url.includes('symbol') && url.includes('T000') ? 504 : 200,
+        body: { bars: { NVDA: [{ c: 123 }] } } }));
+    const lista = [...Array.from({ length: 100 }, (_, i) => `T${String(i).padStart(3, '0')}`), 'NVDA'];
+    const r = await alpaca.obtenerBars({ symbols: lista, limit: 10 });
+    assert.equal(r.NVDA?.[0]?.c, 123);
+});

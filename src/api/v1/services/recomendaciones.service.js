@@ -13,6 +13,7 @@ import Etiqueta from '../models/Etiqueta.js';
 import { SP500_FALLBACK } from '../utils/sp500.js';
 import { etiquetaBroker, getBrokerDatos as getBroker } from './brokers/index.js'; // datos completos + respaldo de Alpaca
 import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
+import config from '../../../config/config.js';
 import { recomendarPMCC } from './pmccRecomendar.service.js';
 import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
 import { recomendarWheel } from './wheelRecomendar.service.js';
@@ -117,8 +118,9 @@ const descargarDatos = async (universo) => {
 };
 
 const fuenteDatos = (noticias) => {
-    const b = etiquetaBroker();
-    const esAlpaca = b === 'Alpaca';
+    const original = etiquetaBroker();
+    const esAlpaca = original === 'Alpaca';
+    const b = original === 'Webull' && config.WEBULL_SIMULADO ? 'Webull SIMULADO (datos de prueba)' : original;
     const respaldos = obtenerContexto().datosRespaldo ?? [];
     return {
     acciones: esAlpaca ? 'Alpaca, feed IEX (plan gratuito: una sola bolsa)'

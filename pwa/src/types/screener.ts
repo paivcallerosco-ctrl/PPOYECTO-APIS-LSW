@@ -32,7 +32,8 @@ export type Tono = 'POSITIVO' | 'NEGATIVO' | 'NEUTRO';
 
 export interface Noticia {
   idx: number;
-  fecha: string;
+  fecha: string; // Día bursátil / asociación a vela (YYYY-MM-DD)
+  publicada_en?: string; // Fecha y hora originales; se usan para ordenar titulares
   titular: string;
   tipo: 'RESULTADOS' | 'CALIFICACION' | 'LEGAL' | 'PRODUCTO' | 'DIRECTIVOS' | 'FUSIONES' | 'MACRO';
   tono: Tono;

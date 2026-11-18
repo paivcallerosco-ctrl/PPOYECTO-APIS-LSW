@@ -6,14 +6,14 @@ import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
 import { nombreBroker } from '../broker/broker';
+import { ordenarNoticias } from '../lib/noticiasOrden';
 
 interface Props { a: Analisis; noticiasOriginales?: Omit<Noticia, 'idx'>[]; errorNoticias?: string | null; resaltado: Resaltado | null; onResaltar: (r: Resaltado | null) => void }
 
 export default function EventTables({ a, noticiasOriginales, errorNoticias, resaltado, onResaltar }: Props) {
   // Noticias posteriores al último cierre y de fines de semana no tienen vela asociada, pero sí deben mostrarse.
   const noticias = noticiasOriginales
-    ? noticiasOriginales.map((n) => ({ ...n, idx: a.noticias.find((m) => m.fecha === n.fecha && m.titular === n.titular)?.idx ?? -1 }))
-      .sort((x, y) => y.fecha.localeCompare(x.fecha))
+    ? ordenarNoticias(noticiasOriginales.map((n) => ({ ...n, idx: a.noticias.find((m) => m.fecha === n.fecha && m.titular === n.titular)?.idx ?? -1 })))
     : [...a.noticias].reverse();
   const ac = a.actividad;
   const broker = nombreBroker();

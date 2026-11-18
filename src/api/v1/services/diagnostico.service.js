@@ -8,6 +8,10 @@ import { getBroker, getBrokerDatos } from './brokers/index.js';
 import { obtenerRecomendaciones } from './recomendaciones.service.js';
 
 const BROKERS = ['alpaca', 'webull', 'ibkr'];
+// Una estrategia "no apta" también es una evaluación exitosa. No confundir filtros financieros con un fallo técnico.
+export const recomendacionesEvaluadas = (r) =>
+    Array.isArray(r?.estrategias_aptas) && Array.isArray(r?.estrategias_no_aptas)
+    && r.estrategias_aptas.length + r.estrategias_no_aptas.length === 4;
 const host = (url) => { try { return new URL(url).host; } catch { return null; } };
 const dias = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
 
@@ -84,8 +88,9 @@ export const diagnosticar = async (query = {}) => {
         pasos.push(await paso(`recomendaciones de ${ticker} (${broker})`, async () => {
             const r = await obtenerRecomendaciones({ ticker, refrescar: true });
             return {
-                ok: (r?.resumen?.aptas?.length ?? 0) > 0,
+                ok: recomendacionesEvaluadas(r),
                 aptas: r?.resumen?.aptas ?? [],
+                no_aptas: r?.resumen?.no_aptas ?? [],
                 motivos: Object.fromEntries((r?.estrategias_no_aptas ?? []).map((e) => [e.estrategia, (e.motivos ?? [e.motivo]).filter(Boolean).join(' · ').slice(0, 200)])),
                 avisos: [r?.fuente_datos?.respaldo_alpaca, r?.fuente_datos?.precios_teoricos].filter(Boolean),
             };

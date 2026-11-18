@@ -1,10 +1,13 @@
 // FIC: Mapa del mercado (estilo Finviz): cada cuadro es una empresa, agrupadas por sector. El tamaño es lo que se negocia
 // en dólares (promedio de 20 días) y el color es cuánto subió (verde) o bajó (rojo) en el periodo elegido.
-// Clic en un cuadro → muestra estrategias de Webull y Alpaca aquí mismo. Datos: GET /mercado/mapa (una sola petición, 5 min de caché).
+// Arriba el mapa; clic en un cuadro → abre el Screener para preparar el contrato de esa empresa. Abajo, las 4 estrategias
+// de la empresa elegida (Alpaca vs. Webull) con botón "Preparar contrato". Datos: GET /mercado/mapa (una sola petición, 5 min de caché).
 // FIC: Market heat map (Finviz style): tiles sized by dollar volume, colored by % change; click selects the company.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getMapa, type EmpresaMapa, type RespuestaMapa } from '../services/screenerApi';
-import MapaRecomendaciones from '../components/MapaRecomendaciones';
+import MapaRecomendaciones, { type BrokerComparado } from '../components/MapaRecomendaciones';
+import { guardarBroker, leerBroker } from '../broker/broker';
+import type { StrategyId } from '../types/screener';
 import '../styles/mapa.css';
 
 type Periodo = '1d' | '1s' | '1m';
@@ -63,7 +66,7 @@ const usd = (x: number) => (x >= 1e9 ? `$${(x / 1e9).toFixed(1)} mil M` : `$${(x
 
 const cambioDe = (e: EmpresaMapa, p: Periodo) => (p === '1d' ? e.cambio_1d : p === '1s' ? e.cambio_1s : e.cambio_1m);
 
-interface Props { onAbrir: (ticker: string) => void }
+interface Props { onAbrir: (ticker: string, estrategia?: StrategyId) => void }
 
 export default function MapaPage({ onAbrir }: Props) {
   const [datos, setDatos] = useState<RespuestaMapa | null>(null);
@@ -76,13 +79,36 @@ export default function MapaPage({ onAbrir }: Props) {
   const [tickerSeleccionado, setTickerSeleccionado] = useState('NVDA');
   const [hover, setHover] = useState<{ e: EmpresaMapa; x: number; y: number } | null>(null);
   const caja = useRef<HTMLDivElement>(null);
+  const solicitudMapa = useRef<AbortController | null>(null);
   const [ancho, setAncho] = useState(1000);
+  const seccionEstrategias = useRef<HTMLDivElement>(null);
+
+  // Preparar contrato: si el broker de la estrategia no es el activo, se cambia (eso recarga la app) y el Screener
+  // abre la empresa y la estrategia desde el enlace #/screener?ticker=…&estrategia=…
+  const preparar = (t: string, estrategia: StrategyId, broker: BrokerComparado) => {
+    if (broker !== leerBroker() && guardarBroker(broker)) {
+      window.location.hash = `#/screener?ticker=${encodeURIComponent(t)}&estrategia=${estrategia}`;
+      window.location.reload();
+      return;
+    }
+    onAbrir(t, estrategia);
+  };
+  const verEstrategias = (t: string) => {
+    setTickerSeleccionado(t);
+    seccionEstrategias.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const cargar = (refrescar = false) => {
+    solicitudMapa.current?.abort();
+    const ctrl = new AbortController();
+    solicitudMapa.current = ctrl;
     setCargando(true); setError(null);
-    getMapa(refrescar).then((d) => setDatos(d)).catch((e) => setError((e as Error).message)).finally(() => setCargando(false));
+    void getMapa(refrescar, ctrl.signal)
+      .then((d) => { if (!ctrl.signal.aborted) setDatos(d); })
+      .catch((e: Error) => { if (!ctrl.signal.aborted) setError(e.message); })
+      .finally(() => { if (!ctrl.signal.aborted) setCargando(false); });
   };
-  useEffect(() => { cargar(); }, []);
+  useEffect(() => { cargar(); return () => solicitudMapa.current?.abort(); }, []);
 
   useLayoutEffect(() => {
     const el = caja.current; if (!el) return;
@@ -153,9 +179,10 @@ export default function MapaPage({ onAbrir }: Props) {
       )}
 
       {error && <p className="api-msg err" role="alert">No se pudo cargar el mapa: {error}</p>}
+      {datos?.aviso_proveedor && <p className="api-msg" role="status">{datos.aviso_proveedor}</p>}
+      {datos?.simulado && <p className="api-msg err" role="alert"><b>WEBULL SIMULADO:</b> los precios, porcentajes y volúmenes de este mapa son inventados para pruebas. No tomes decisiones financieras con ellos.</p>}
 
-      <MapaRecomendaciones ticker={tickerSeleccionado} onAnalisis={() => onAbrir(tickerSeleccionado)} />
-
+      <p className="mapa-ayuda muted">Clic en una empresa para preparar su contrato en el Screener · las estrategias de cada empresa están abajo del mapa.</p>
       <div className="mapa-lienzo" ref={caja} style={{ height: alto }} onMouseLeave={() => setHover(null)}>
         {!datos && !error && <div className="mapa-vacio">Pidiendo precios de {'~'}110 empresas…</div>}
         {layout.map((s) => (
@@ -170,9 +197,9 @@ export default function MapaPage({ onAbrir }: Props) {
               return (
                 <button key={c.dato.ticker} type="button" className={`mapa-cuadro${resaltado ? ' resaltado' : ''}${seleccionado ? ' seleccionado' : ''}${q && !resaltado ? ' apagado' : ''}`}
                   style={{ left: c.x - s.x, top: c.y - s.y, width: Math.max(c.w - 1, 0), height: Math.max(c.h - 1, 0), background: colorDe(ch, tope) }}
-                  onClick={() => setTickerSeleccionado(c.dato.ticker)}
+                  onClick={() => onAbrir(c.dato.ticker)}
                   onMouseMove={(ev) => { const r = caja.current!.getBoundingClientRect(); setHover({ e: c.dato, x: ev.clientX - r.left, y: ev.clientY - r.top }); }}
-                  aria-label={`${c.dato.ticker} ${c.dato.nombre}: ${pct(ch)} en ${nombrePeriodo}. Ver recomendaciones en el mapa`}>
+                  aria-label={`${c.dato.ticker} ${c.dato.nombre}: ${pct(ch)} en ${nombrePeriodo}. Abrir en el Screener para preparar el contrato`}>
                   {c.w > 26 && c.h > 16 && <span className="t" style={{ fontSize: fuente }}>{c.dato.ticker}</span>}
                   {c.w > 40 && c.h > 32 && <span className="p" style={{ fontSize: Math.max(9, fuente * 0.62) }}>{pct(ch)}</span>}
                 </button>
@@ -191,7 +218,7 @@ export default function MapaPage({ onAbrir }: Props) {
               <tr><td>1 mes</td><td className={(hover.e.cambio_1m ?? 0) >= 0 ? 'up' : 'down'}>{pct(hover.e.cambio_1m)}</td></tr>
               <tr><td>Volumen</td><td>{usd(hover.e.volumen_usd)}/día</td></tr>
             </tbody></table>
-            <div className="muted" style={{ marginTop: 4 }}>Clic: comparar estrategias de {hover.e.ticker} en el mapa</div>
+            <div className="muted" style={{ marginTop: 4 }}>Clic: preparar contrato de {hover.e.ticker} en el Screener</div>
           </div>
         )}
       </div>
@@ -203,6 +230,11 @@ export default function MapaPage({ onAbrir }: Props) {
         <span className="muted">· {datos?.nota ?? ''}</span>
       </div>
 
+      <div ref={seccionEstrategias} className="mapa-estrategias">
+        <MapaRecomendaciones ticker={tickerSeleccionado} tickers={(datos?.empresas ?? []).map((e) => e.ticker).sort()}
+          onTicker={setTickerSeleccionado} onPreparar={preparar} />
+      </div>
+
       {datos && (
         <div className="mapa-listas">
           {[['Más suben', suben], ['Más bajan', bajan]].map(([titulo, lista]) => (
@@ -210,7 +242,7 @@ export default function MapaPage({ onAbrir }: Props) {
               <div className="panel-h"><h2>{titulo as string} · {nombrePeriodo}</h2></div>
               <table className="tbl"><tbody>
                 {(lista as EmpresaMapa[]).map((e) => (
-                  <tr key={e.ticker} onClick={() => setTickerSeleccionado(e.ticker)} style={{ cursor: 'pointer' }} title={`Ver recomendaciones de ${e.ticker} en el mapa`}>
+                  <tr key={e.ticker} onClick={() => verEstrategias(e.ticker)} style={{ cursor: 'pointer' }} title={`Ver estrategias de ${e.ticker}`}>
                     <td><b>{e.ticker}</b> <span className="muted">{e.nombre}</span></td>
                     <td className="muted">{e.sector}</td>
                     <td className="r num">${e.precio.toFixed(2)}</td>

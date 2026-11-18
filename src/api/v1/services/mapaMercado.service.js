@@ -3,9 +3,11 @@
 // Con UNA petición en lote de velas diarias se calcula, por empresa: precio, cambio de 1 día, 1 semana y 1 mes, y el
 // volumen promedio en dólares de 20 días (el tamaño del cuadro). Se guarda 5 minutos por broker.
 // Datos: el broker de la cabecera x-broker (con respaldo de Alpaca si ese broker no da velas, ver cadenaCompleta.js).
+import boom from '@hapi/boom';
 import mongoose from 'mongoose';
 import { getBrokerDatos, nombreBroker } from './brokers/index.js';
 import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
+import config from '../../../config/config.js';
 import Underlying from '../models/Underlying.js';
 
 // [ticker, nombre, sector]
@@ -62,7 +64,8 @@ const calcular = async () => {
     const extra = await empresasDeLaBase();
     const vistos = new Set();
     const lista = [...UNIVERSO_MAPA, ...extra].filter(([t]) => (vistos.has(t) ? false : vistos.add(t)));
-    const broker = getBrokerDatos('alpaca');
+    const solicitado = nombreBroker('alpaca');
+    const broker = getBrokerDatos(solicitado);
     const barras = await broker.obtenerBars({ symbols: lista.map(([t]) => t), timeframe: '1Day', limit: 30, dias: 50, feed: 'iex' });
 
     const empresas = [];
@@ -83,6 +86,10 @@ const calcular = async () => {
         });
     }
 
+    if (!empresas.length) {
+        throw boom.badGateway('No llegaron velas válidas de ningún ticker para construir el mapa. Revisa el proveedor de datos de mercado.');
+    }
+
     // Resumen por sector: cambio promedio ponderado por volumen en dólares
     const sectores = {};
     for (const e of empresas) {
@@ -94,28 +101,34 @@ const calcular = async () => {
         sector: s.sector, empresas: s.empresas, suben: s.suben, bajan: s.bajan, cambio_1d: s.peso ? r4(s.suma_1d / s.peso) : null,
     })).sort((a, b) => b.empresas - a.empresas);
 
-    // Si el broker elegido no dio velas, cadenaCompleta.js usó las de Alpaca: se dice de dónde vienen de verdad
+    // Identificar tanto el broker como un eventual respaldo y el simulador de Webull.
     const respaldo = (obtenerContexto().datosRespaldo ?? []).includes('velas');
+    const simulado = solicitado === 'webull' && config.WEBULL_SIMULADO === true;
     return {
         actualizado_en: new Date().toISOString(),
-        broker: nombreBroker('alpaca'),
-        fuente: respaldo ? 'alpaca' : nombreBroker('alpaca'),
-        ...(respaldo ? { respaldo_alpaca: `${nombreBroker('alpaca')} no regresó velas: el mapa usa los datos de Alpaca.` } : {}),
+        broker: solicitado,
+        fuente: respaldo ? `${solicitado} + alpaca (respaldo)` : simulado ? 'Webull SIMULADO' : solicitado,
+        simulado,
+        ...(respaldo ? { respaldo_alpaca: `${solicitado} no regresó todas las velas: algunas son de Alpaca.` } : {}),
         total: empresas.length,
         suben: empresas.filter((e) => (e.cambio_1d ?? 0) > 0).length,
         bajan: empresas.filter((e) => (e.cambio_1d ?? 0) < 0).length,
         sectores: resumen,
         empresas,
-        nota: 'Tamaño = volumen promedio negociado en dólares (20 días). Cambios con cierres diarios del broker.',
+        nota: simulado
+            ? 'DATOS SIMULADOS: precios y volumen inventados para probar la interfaz. No son cotizaciones de mercado.'
+            : 'Tamaño = volumen promedio negociado en dólares (20 días). Cambios con cierres diarios del broker.',
     };
 };
 
 export const obtenerMapa = async (query = {}) => {
-    const clave = nombreBroker('alpaca');
+    const clave = nombreBroker('alpaca'); // caché independiente para Alpaca y Webull
     const m = memoria.get(clave);
     if (!(String(query.refrescar) === 'true') && m && m.hasta > Date.now()) return m.promesa;
     const promesa = calcular();
     memoria.set(clave, { hasta: Date.now() + VIGENCIA_MS, promesa });
-    promesa.catch(() => memoria.delete(clave));
+    promesa.catch(() => {
+        if (memoria.get(clave)?.promesa === promesa) memoria.delete(clave);
+    });
     return promesa;
 };

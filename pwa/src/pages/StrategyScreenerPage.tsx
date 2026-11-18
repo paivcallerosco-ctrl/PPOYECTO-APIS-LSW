@@ -41,21 +41,29 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
 
 // Navegación por hash (#/mapa, #/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html).
 // Sin hash se abre el mapa del mercado (pantalla de inicio).
+// Enlace directo desde Mercado: #/screener?ticker=TSLA&estrategia=wheel (abre esa empresa con esa estrategia).
 const vistaDeHash = (): Vista => {
-  const h = window.location.hash.replace(/^#\/?/, '');
+  const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
   return h === 'screener' || h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'mapa';
 };
+const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | null => {
+  const [ruta, qs = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
+  const p = new URLSearchParams(qs);
+  const t = (p.get('ticker') ?? '').trim().toUpperCase();
+  if (ruta !== 'screener' || !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(t)) return null;
+  const e = p.get('estrategia');
+  return { ticker: t, estrategia: ESTRATEGIAS.some((x) => x.id === e) ? (e as StrategyId) : null };
+};
+const limpiarHash = () => { try { window.history.replaceState(null, '', '#/screener'); } catch { /* sin history */ } };
 
 type Extra = 'operacion' | 'volumen' | 'etiquetas';
 
 export default function StrategyScreenerPage() {
   const [vista, setVista] = useState<Vista>(vistaDeHash);
-  useEffect(() => {
-    const cambiar = () => { setVista(vistaDeHash()); window.scrollTo({ top: 0 }); };
-    window.addEventListener('hashchange', cambiar);
-    return () => window.removeEventListener('hashchange', cambiar);
-  }, []);
-  const [ticker, setTicker] = useState('TSLA');
+  const [inicio] = useState(pedidoDeHash);
+  const [ticker, setTicker] = useState(inicio?.ticker ?? 'TSLA');
+  // Estrategia pedida desde Mercado: se preselecciona en lugar de "la mejor"
+  const [preferida, setPreferida] = useState<StrategyId | null>(inicio?.estrategia ?? null);
   const [modo, setModo] = useState<Modo>('EMPRESA');
   const [filtro, setFiltro] = useState<StrategyId>('pmcc');
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
@@ -67,9 +75,9 @@ export default function StrategyScreenerPage() {
   const [animar, setAnimar] = useState(0);
   const [recargar, setRecargar] = useState(0);
   // Fila elegida: empresa + estrategia + el contrato del recomendador (null = el recomendador no encontró contrato)
-  const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId; fila: FilaRecomendada | null }>({ ticker: 'TSLA', estrategia: 'pmcc', fila: null });
-  // Al abrir una empresa se elige su mejor estrategia en cuanto la tabla tiene sus calificaciones
-  const [elegirMejor, setElegirMejor] = useState<string | null>('TSLA');
+  const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId; fila: FilaRecomendada | null }>({ ticker: inicio?.ticker ?? 'TSLA', estrategia: inicio?.estrategia ?? 'pmcc', fila: null });
+  // Al abrir una empresa se elige su mejor estrategia (o la pedida) en cuanto la tabla tiene sus calificaciones
+  const [elegirMejor, setElegirMejor] = useState<string | null>(inicio?.ticker ?? 'TSLA');
 
   const mercado = useMercado(ticker, vista === 'screener');
   const a = mercado.datos ? analizar(mercado.datos) : null;
@@ -104,14 +112,16 @@ export default function StrategyScreenerPage() {
     faltanTabla.forEach((k) => { const [t, v] = k.split('|'); pedirCadena(t, v); });
   }, [faltanTabla.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Mejor estrategia de la empresa abierta (Por empresa), en cuanto hay calificaciones
+  // Mejor estrategia de la empresa abierta (Por empresa), o la pedida desde Mercado, en cuanto hay calificaciones
   useEffect(() => {
     if (elegirMejor !== ticker || modo !== 'EMPRESA' || rec.cargando) return;
-    const listas = ordenarFilas(filasTabla.filter((f) => f.fila.ticker === ticker && f.ev));
+    const delTicker = filasTabla.filter((f) => f.fila.ticker === ticker && (!preferida || f.fila.estrategia === preferida));
+    if (delTicker.some((f) => !f.ev && !f.error)) return; // todavía se están calificando
+    const listas = ordenarFilas(delTicker.filter((f) => f.ev));
     if (listas.length) setSeleccion({ ticker, estrategia: listas[0].fila.estrategia, fila: listas[0].fila });
-    else if (!filasTabla.length) setSeleccion({ ticker, estrategia: seleccion.estrategia, fila: null });
-    else return; // todavía se están calificando
+    else setSeleccion({ ticker, estrategia: preferida ?? seleccion.estrategia, fila: null });
     setElegirMejor(null);
+    setPreferida(null);
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const datosSel = seleccion.ticker === ticker ? mercado.datos : datosDe(seleccion.ticker);
@@ -138,14 +148,28 @@ export default function StrategyScreenerPage() {
     setAnimar((k) => k + 1);
   };
 
-  const cambiarTicker = (t: string) => {
-    if (vista !== 'screener') window.location.hash = '#/screener';
+  const cambiarTicker = (t: string, estrategia?: StrategyId | null) => {
+    if (vistaDeHash() !== 'screener') window.location.hash = '#/screener';
     setTicker(t);
     setOverride({});
     setModo('EMPRESA');
-    setSeleccion((s) => ({ ticker: t, estrategia: s.estrategia, fila: null }));
+    setPreferida(estrategia ?? null);
+    setSeleccion((s) => ({ ticker: t, estrategia: estrategia ?? s.estrategia, fila: null }));
     setElegirMejor(t);
   };
+
+  // Navegación por hash; si llega un enlace directo (#/screener?ticker=…&estrategia=…) se abre esa empresa
+  useEffect(() => {
+    if (inicio) limpiarHash();
+    const cambiar = () => {
+      const pedido = pedidoDeHash();
+      if (pedido) { limpiarHash(); cambiarTicker(pedido.ticker, pedido.estrategia); }
+      setVista(vistaDeHash());
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('hashchange', cambiar);
+    return () => window.removeEventListener('hashchange', cambiar);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiarModo = (m: Modo) => {
     setModo(m);

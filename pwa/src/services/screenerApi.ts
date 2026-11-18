@@ -1,6 +1,8 @@
 // FIC: Servicios HTTP hacia el backend del equipo (Express, puerto 3020). Solo fetch nativo, AbortSignal opcional,
 // 2 reintentos en 5xx/429 (backoff 1 s / 2 s). Las rutas que guardan o mandan órdenes llevan el token de POST /auth.
 // FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
+import { esperarAbortable } from '../lib/esperarAbortable';
+import { mapaConRespaldo } from '../lib/mapaConRespaldo';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
@@ -48,18 +50,18 @@ const guardarSesion = (s: Sesion | null) => {
 /** Avisa a todos los componentes cuando se inicia o cierra sesión. */
 export const EVENTO_SESION = 'balines:sesion';
 
-const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // El servidor acepta 150 peticiones por minuto por equipo. La pantalla se queda en 110 para no rebasarlo cuando revisa
 // muchas empresas a la vez: si ya se usaron, la siguiente petición espera su turno (no se pierde).
 const LIMITE_POR_MINUTO = 110;
 const marcas: number[] = [];
-const turno = async () => {
+const turno = async (signal?: AbortSignal) => {
   for (;;) {
+    if (signal?.aborted) throw new DOMException('Solicitud cancelada', 'AbortError');
     const ahora = Date.now();
     while (marcas.length && ahora - marcas[0] >= 60_000) marcas.shift();
     if (marcas.length < LIMITE_POR_MINUTO) { marcas.push(ahora); return; }
-    await esperar(60_000 - (ahora - marcas[0]) + 50);
+    await esperarAbortable(60_000 - (ahora - marcas[0]) + 50, signal);
   }
 };
 
@@ -71,7 +73,7 @@ export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}
   for (let k = 0; ; k++) {
     let res: Response;
     try {
-      await turno();
+      await turno(init.signal ?? undefined);
       res = await fetch(`${API_URL}${ruta}`, { ...init, headers });
     } catch (error) {
       if ((error as Error).name === 'AbortError') throw error;
@@ -81,11 +83,11 @@ export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}
     // 429 = demasiadas peticiones: se espera lo que pide el servidor (máximo 1 minuto) y se reintenta hasta 2 veces
     if (res.status === 429 && k < Math.max(intentos, 2)) {
       const seg = Number(res.headers.get('Retry-After'));
-      await esperar(Math.min(60, Number.isFinite(seg) && seg > 0 ? seg : 20) * 1000);
+      await esperarAbortable(Math.min(60, Number.isFinite(seg) && seg > 0 ? seg : 20) * 1000, init.signal ?? undefined);
       continue;
     }
     if ((res.status === 500 || res.status === 502 || res.status === 504) && k < intentos) {
-      await esperar(1000 * (k + 1));
+      await esperarAbortable(1000 * (k + 1), init.signal ?? undefined);
       continue;
     }
     let cuerpo: Respuesta<T> | null = null;
@@ -205,6 +207,7 @@ export const getNoticias = async (ticker: string, signal?: AbortSignal): Promise
   const r = await fetchConReintento<{ noticias: NoticiaApi[] }>(`/noticias?ticker=${encodeURIComponent(ticker)}&horas=168`, { signal, headers: { 'x-broker': 'alpaca' } });
   return (r.noticias ?? []).filter((n) => n.fecha).map((n) => ({
     fecha: n.fecha.slice(0, 10),
+    publicada_en: n.fecha,
     titular: n.titular,
     tipo: (TIPOS.find((t) => n.eventos?.includes(t)) ?? 'MACRO') as Noticia['tipo'],
     tono: n.tono > 0 ? 'POSITIVO' : n.tono < 0 ? 'NEGATIVO' : 'NEUTRO',
@@ -222,12 +225,17 @@ export interface EmpresaMapa {
 export interface SectorMapa { sector: string; empresas: number; suben: number; bajan: number; cambio_1d: number | null }
 export interface RespuestaMapa {
   actualizado_en: string; broker: string; fuente?: string; total: number; suben: number; bajan: number;
-  sectores: SectorMapa[]; empresas: EmpresaMapa[]; nota?: string; respaldo_alpaca?: string;
+  sectores: SectorMapa[]; empresas: EmpresaMapa[]; nota?: string; respaldo_alpaca?: string; simulado?: boolean; aviso_proveedor?: string;
 }
 
-/** GET /mercado/mapa: ~110 empresas grandes por sector con su cambio de 1 día, 1 semana y 1 mes (5 min de caché). */
-export const getMapa = (refrescar = false, signal?: AbortSignal) =>
-  fetchConReintento<RespuestaMapa>(`/mercado/mapa${refrescar ? '?refrescar=true' : ''}`, { signal });
+/** Mapa: primero Alpaca; si falla, Webull con fuente real o simulada declarada. */
+export const getMapa = (refrescar = false, signal?: AbortSignal): Promise<RespuestaMapa> => {
+  const ruta = `/mercado/mapa${refrescar ? '?refrescar=true' : ''}`;
+  return mapaConRespaldo(
+    (broker) => fetchConReintento<RespuestaMapa>(ruta, { signal, headers: { 'x-broker': broker } }, 0),
+    () => Boolean(signal?.aborted),
+  );
+};
 
 // ---- Posiciones y órdenes (lecturas libres) ----
 
@@ -371,6 +379,8 @@ export interface RespuestaRecomendaciones {
   fuente_datos?: Record<string, string>;
   tecnico?: {
     sesgo: string; puntaje: number; evidencia: string[];
+    fuerza_tendencia?: string; degradado?: boolean;
+    indicadores?: { rsi14?: { valor?: number | null }; adx14?: { adx?: number | null } };
     cierre_ultima_barra?: number | null; fecha_ultima_barra?: string | null; barras_usadas?: number;
     comparacion_precios?: { cotizacion_spot: number; cierre_ultima_barra: number; fecha_ultima_barra?: string | null; diferencia_spot_vs_cierre_pct: number; nota: string } | null;
   } | null;
