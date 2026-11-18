@@ -188,6 +188,8 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
     for (let i = 0; i < lista.length; i += 100) grupos.push(lista.slice(i, i + 100));
 
     const salida = {};
+    let primerError = null;
+    let gruposFallidos = 0;
     for (const grupo of grupos) {
         const params = new URLSearchParams({
             symbols: grupo.join(','),
@@ -209,9 +211,14 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
                 params.set('page_token', data.next_page_token);
             }
         } catch (error) {
+            primerError ??= error;
+            gruposFallidos++;
             console.warn(`obtenerBars: fallo al pedir barras, se omite el grupo: ${error.message}`);
         }
     }
+    // No disfrazar una caída total de Alpaca como "ticker sin datos".
+    // Los lotes parciales todavía pueden devolver las empresas que sí respondieron.
+    if (gruposFallidos === grupos.length && primerError) throw primerError;
 
     const porSimbolo = Math.max(Number(limit) || 0, 1);
     for (const sym of Object.keys(salida)) salida[sym] = salida[sym].slice(-porSimbolo);

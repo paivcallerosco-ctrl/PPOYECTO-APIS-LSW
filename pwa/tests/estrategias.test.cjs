@@ -10,6 +10,7 @@ const { overrideDeBody, filaDeRecomendacion, filasDeEmpresa, filasDeUniverso } =
 const { evaluar, configInicial } = require('../.test-build/lib/cores.js');
 const { vencimientos, diasEntre } = require('../.test-build/lib/dates.js');
 const { blackScholes } = require('../.test-build/lib/quant.js');
+const { mapaConRespaldo } = require('../.test-build/lib/mapaConRespaldo.js');
 
 // ---------- datos de prueba: cadena "real" armada con Black-Scholes (S=100, IV 30%) con bid/ask alrededor ----------
 const HOY = '2026-11-13';
@@ -377,4 +378,60 @@ test('contrato en palabras (sin claves +C / −C)', () => {
   assert.equal(pataEnPalabras({ accion: 'VENTA', tipo: 'PUT', strike: 122.5, cantidad: 1, vence: '2026-12-24' }, HOY), 'Vende put 122.5 (vence 24 dic)');
   assert.equal(pataEnPalabras({ accion: 'VENTA', tipo: 'ACCION', strike: 100, cantidad: 13, vence: '' }, HOY), 'Vende 13 acciones');
   assert.doesNotMatch(contratoEnPalabras(p), /[+−]C/);
+});
+
+
+const { ordenarNoticias, fechaNoticia } = require('../.test-build/lib/noticiasOrden.js');
+const { esperarAbortable } = require('../.test-build/lib/esperarAbortable.js');
+
+test('noticias del mismo día se ordenan por hora de publicación y no por el orden de llegada', () => {
+  const lista = [
+    { fecha: '2026-11-17', publicada_en: '2026-11-17T08:00:00Z', titular: 'vieja' },
+    { fecha: '2026-11-17', publicada_en: '2026-11-17T17:30:00Z', titular: 'nueva' },
+  ];
+  assert.deepEqual(ordenarNoticias(lista).map((n) => n.titular), ['nueva', 'vieja']);
+  assert.ok(fechaNoticia(lista[1]).includes('2026'));
+});
+
+test('una espera de reintento cancelada deja de esperar', async () => {
+  const ctrl = new AbortController();
+  const inicio = Date.now();
+  const promesa = esperarAbortable(5000, ctrl.signal);
+  ctrl.abort();
+  await assert.rejects(promesa, (error) => error.name === 'AbortError');
+  assert.ok(Date.now() - inicio < 500, 'No debe continuar con reintentos tras cambiar de empresa');
+});
+
+test('una petición ya cancelada no inicia la espera', async () => {
+  const ctrl = new AbortController();
+  ctrl.abort();
+  await assert.rejects(esperarAbortable(5000, ctrl.signal), (error) => error.name === 'AbortError');
+});
+
+// ---------- resiliencia del mapa Alpaca → Webull ----------
+test('mapa: si Alpaca rechaza datos, utiliza Webull y deja visible el motivo y la fuente', async () => {
+  const pedidos = [];
+  const r = await mapaConRespaldo(async (broker) => {
+    pedidos.push(broker);
+    if (broker === 'alpaca') throw new Error('HTTP 401 de Alpaca');
+    return { broker: 'webull', fuente: 'Webull SIMULADO', total: 104 };
+  });
+  assert.deepEqual(pedidos, ['alpaca', 'webull']);
+  assert.equal(r.broker, 'webull');
+  assert.match(r.aviso_proveedor, /HTTP 401.*SIMULADO/);
+});
+
+test('mapa: una cancelación no realiza peticiones adicionales a Webull', async () => {
+  const pedidos = [];
+  await assert.rejects(mapaConRespaldo(async (broker) => {
+    pedidos.push(broker);
+    const e = new Error('Cancelada'); e.name = 'AbortError'; throw e;
+  }), /Cancelada/);
+  assert.deepEqual(pedidos, ['alpaca']);
+});
+
+test('mapa: si ambos brokers fallan, incluye los dos errores en vez de simular un mapa', async () => {
+  await assert.rejects(mapaConRespaldo(async (broker) => {
+    throw new Error(broker === 'alpaca' ? '401' : '503');
+  }), /Alpaca: 401.*Webull: 503/);
 });

@@ -1,12 +1,12 @@
 // GET /indicadores?ticker=NVDA: indicadores técnicos de una empresa (RSI, MACD, EMA20, ADX y Bollinger),
 // su resumen explicable (sesgo y aporte de cada indicador) y el efecto en cada estrategia.
-// La matemática vive en quant/indicadores.js; aquí solo se piden las barras a Alpaca.
+// La matemática vive en quant/indicadores.js; aquí se piden las barras al broker seleccionado.
 import boom from '@hapi/boom';
-import { etiquetaBroker, getBroker } from './brokers/index.js';
+import { etiquetaBroker, getBrokerDatos as getBroker } from './brokers/index.js';
+import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
 import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/indicadores.js';
+import { BARRAS_INDICADORES, DIAS_CALENDARIO_INDICADORES } from '../quant/parametrosIndicadores.js';
 
-const BARRAS = 200;        // ~10 meses de días hábiles: suficiente para que EMA, RSI y ADX se estabilicen
-const DIAS_CALENDARIO = 300;
 
 export const obtenerIndicadores = async (query = {}) => {
     const ticker = String(query.ticker ?? '').trim().toUpperCase();
@@ -14,7 +14,7 @@ export const obtenerIndicadores = async (query = {}) => {
     if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(ticker)) throw boom.badRequest('ticker inválido (ej. AAPL, NVDA, BRK.B).');
 
     const barras = await getBroker('alpaca').obtenerBars({
-        symbols: [ticker], timeframe: '1Day', limit: BARRAS, dias: DIAS_CALENDARIO, feed: 'iex',
+        symbols: [ticker], timeframe: '1Day', limit: BARRAS_INDICADORES, dias: DIAS_CALENDARIO_INDICADORES, feed: 'iex',
     });
     const lista = barras?.[ticker] ?? [];
     if (!lista.length) throw boom.notFound(`${etiquetaBroker()} no tiene barras diarias de ${ticker}: revisa que el ticker exista.`);
@@ -25,7 +25,8 @@ export const obtenerIndicadores = async (query = {}) => {
         ticker,
         calculado_en: new Date().toISOString(),
         temporalidad: '1 día',
-        ultima_barra: lista[lista.length - 1]?.t ?? null,
+        fuente_barras: obtenerContexto().datosRespaldo?.includes('velas') ? 'alpaca_respaldo' : String(obtenerContexto().broker ?? 'alpaca'),
+        ultima_barra: tecnico.fecha_ultima_barra,
         ...tecnico,
         efecto_por_estrategia: Object.fromEntries(
             ['wheel', 'pmcc', 'ratio', 'backspread', 'gamma_scalping'].map((e) => [e, efectoTecnicoEnEstrategia(tecnico, e)])

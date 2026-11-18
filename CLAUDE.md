@@ -8,13 +8,13 @@ Responde y comenta en español.
 ## Stack y comandos
 - Node + Express 5, código ES (`import`/`export`) transpilado con Babel (`src/.babelrc`).
 - MongoDB Atlas con Mongoose 9 · Supabase (PostgreSQL) · errores con `@hapi/boom`.
-- `npm run dev` → nodemon + babel-node, servidor en `http://localhost:3020/api/v1`.
+- `npm run dev` → nodemon + babel-node, servidor en `http://localhost:3020/api/v2` (la v1 en `/api/v1` es de adorno: solo health y auth).
 - `npm run test:motor` → pruebas del motor multi-pierna (cuando exista). Córrelo antes de cada commit.
 - Pruebas manuales de endpoints: archivos `request/*.http`.
 
 ## Estructura
-- `src/api/v1/routes` → `controllers` → `services` → `models` (Mongo) o Supabase.
-- `src/api/v1/quant/`: matemáticas puras, sin Express ni base de datos (`valuar.js`, `iv.js`, `multipierna.js`).
+- `src/api/v2/routes` → `controllers` → `services` → `models` (Mongo) o Supabase.
+- `src/api/v2/quant/`: matemáticas puras, sin Express ni base de datos (`valuar.js`, `iv.js`, `multipierna.js`).
 - `src/config/`: `config.js` (variables de entorno), `database.config.js` (Mongo), `supabase.config.js`.
 - `src/middlewares/resp.handler.js`: formato de respuesta `{ message, data, success, fail }`.
 

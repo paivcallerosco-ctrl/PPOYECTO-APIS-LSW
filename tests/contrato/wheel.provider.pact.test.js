@@ -30,7 +30,7 @@ const esperarServidor = async (url, maxMs = 90_000) => {
     const limite = Date.now() + maxMs;
     while (Date.now() < limite) {
         try {
-            await fetch(`${url}/api/v1/health`); // cualquier respuesta (200 o 503) significa que ya está arriba
+            await fetch(`${url}/api/v2/health`); // cualquier respuesta (200 o 503) significa que ya está arriba
             return;
         } catch {
             await dormir(1000);
@@ -39,7 +39,7 @@ const esperarServidor = async (url, maxMs = 90_000) => {
     throw new Error(`El servidor no respondió en ${url} después de ${maxMs / 1000} s. ¿Está corriendo "npm run dev"?`);
 };
 
-const API = 'http://localhost:3020/api/v1';
+const API = 'http://localhost:3020/api/v2';
 const CICLO = 'pact-ciclo-wheel';
 
 const token = () => {

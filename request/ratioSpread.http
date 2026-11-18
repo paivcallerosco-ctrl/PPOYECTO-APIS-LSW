@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 @rs = {{api}}/estrategias/ratio-spread
 
 # Fase 2 - Ratio Spread / Backspread

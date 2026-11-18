@@ -13,7 +13,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BROKERS, guardarBroker, leerBroker, type BrokerId } from './broker';
 
-const API: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1';
+const API: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v2';
 const broker: BrokerId = leerBroker();
 
 // ---------- Base de datos elegida (Supabase por defecto) ----------
@@ -35,7 +35,7 @@ const guardarSesion = (s: { token: string; usuario: { id: string; nombre: string
 
 const urlDe = (input: RequestInfo | URL): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-const esDeLaApi = (url: string) => url.startsWith(API) || url.includes('/api/v1/') || url.endsWith('/api/v1');
+const esDeLaApi = (url: string) => url.startsWith(API) || url.includes('/api/v2/') || url.endsWith('/api/v2');
 const esSeguimiento = (url: string) => /\/seguimiento(\?|$)/.test(url);
 
 interface VentanaConPanel extends Window { __brokerInstalado?: boolean }
@@ -105,10 +105,17 @@ function Panel() {
   const [registro, setRegistro] = useState(false);
   const [conSesion, setConSesion] = useState<boolean>(haySesion);
 
+  // El panel solo va en la pantalla de login (.login). Como invitado o con sesión, se esconde para no taparle nada a
+  // la app (el broker se cambia en la barra de arriba).
+  const [enLogin, setEnLogin] = useState<boolean>(() => Boolean(document.querySelector('.login')));
   useEffect(() => {
     const leer = () => { const h = haySesion(); setConSesion(h); if (h) setRegistro(false); };
     window.addEventListener('balines:sesion', leer);
-    return () => window.removeEventListener('balines:sesion', leer);
+    const obs = new MutationObserver(() => setEnLogin(Boolean(document.querySelector('.login'))));
+    const raiz = document.getElementById('root');
+    if (raiz) obs.observe(raiz, { childList: true, subtree: false });
+    setEnLogin(Boolean(document.querySelector('.login')));
+    return () => { window.removeEventListener('balines:sesion', leer); obs.disconnect(); };
   }, []);
 
   useEffect(() => {
@@ -133,7 +140,7 @@ function Panel() {
   const cambiarBase = (id: BaseId) => { guardarBase(id); setBd(id); };
 
   // Con sesión iniciada el panel no se muestra: el broker se cambia desde la barra de arriba y la base y el registro son del login.
-  if (conSesion) return null;
+  if (conSesion || !enLogin) return null;
 
   return (
     <>

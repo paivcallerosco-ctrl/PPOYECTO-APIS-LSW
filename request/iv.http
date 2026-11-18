@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1/quant
+@api = http://localhost:3020/api/v2/quant
 
 ### 1. IV del CALL (debe dar 200, iv ≈ 0.20)
 POST {{api}}/iv

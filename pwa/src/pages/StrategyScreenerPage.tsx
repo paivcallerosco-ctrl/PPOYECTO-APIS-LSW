@@ -22,6 +22,7 @@ import type { FilaRecomendada } from '../lib/recomendador';
 import { analizar } from '../lib/analisis';
 import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
+import MapaPage from './MapaPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
 
@@ -38,22 +39,31 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'etiquetas', nombre: 'Etiquetas', color: 'var(--text)' },
 ];
 
-// Navegación por hash (#/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html)
+// Navegación por hash (#/mapa, #/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html).
+// Sin hash se abre el mapa del mercado (pantalla de inicio).
+// Enlace directo desde Mercado: #/screener?ticker=TSLA&estrategia=wheel (abre esa empresa con esa estrategia).
 const vistaDeHash = (): Vista => {
-  const h = window.location.hash.replace(/^#\/?/, '');
-  return h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'screener';
+  const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+  return h === 'screener' || h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'mapa';
 };
+const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | null => {
+  const [ruta, qs = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
+  const p = new URLSearchParams(qs);
+  const t = (p.get('ticker') ?? '').trim().toUpperCase();
+  if (ruta !== 'screener' || !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(t)) return null;
+  const e = p.get('estrategia');
+  return { ticker: t, estrategia: ESTRATEGIAS.some((x) => x.id === e) ? (e as StrategyId) : null };
+};
+const limpiarHash = () => { try { window.history.replaceState(null, '', '#/screener'); } catch { /* sin history */ } };
 
 type Extra = 'operacion' | 'volumen' | 'etiquetas';
 
 export default function StrategyScreenerPage() {
   const [vista, setVista] = useState<Vista>(vistaDeHash);
-  useEffect(() => {
-    const cambiar = () => { setVista(vistaDeHash()); window.scrollTo({ top: 0 }); };
-    window.addEventListener('hashchange', cambiar);
-    return () => window.removeEventListener('hashchange', cambiar);
-  }, []);
-  const [ticker, setTicker] = useState('TSLA');
+  const [inicio] = useState(pedidoDeHash);
+  const [ticker, setTicker] = useState(inicio?.ticker ?? 'TSLA');
+  // Estrategia pedida desde Mercado: se preselecciona en lugar de "la mejor"
+  const [preferida, setPreferida] = useState<StrategyId | null>(inicio?.estrategia ?? null);
   const [modo, setModo] = useState<Modo>('EMPRESA');
   const [filtro, setFiltro] = useState<StrategyId>('pmcc');
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
@@ -65,18 +75,18 @@ export default function StrategyScreenerPage() {
   const [animar, setAnimar] = useState(0);
   const [recargar, setRecargar] = useState(0);
   // Fila elegida: empresa + estrategia + el contrato del recomendador (null = el recomendador no encontró contrato)
-  const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId; fila: FilaRecomendada | null }>({ ticker: 'TSLA', estrategia: 'pmcc', fila: null });
-  // Al abrir una empresa se elige su mejor estrategia en cuanto la tabla tiene sus calificaciones
-  const [elegirMejor, setElegirMejor] = useState<string | null>('TSLA');
+  const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId; fila: FilaRecomendada | null }>({ ticker: inicio?.ticker ?? 'TSLA', estrategia: inicio?.estrategia ?? 'pmcc', fila: null });
+  // Al abrir una empresa se elige su mejor estrategia (o la pedida) en cuanto la tabla tiene sus calificaciones
+  const [elegirMejor, setElegirMejor] = useState<string | null>(inicio?.ticker ?? 'TSLA');
 
-  const mercado = useMercado(ticker);
+  const mercado = useMercado(ticker, vista === 'screener');
   const a = mercado.datos ? analizar(mercado.datos) : null;
 
   // La tabla única: filas del recomendador del backend (universo del backend + empresas de la base)
   const { empresas } = useEmpresas();
-  const rec = useRecomendaciones(modo, filtro, ticker, empresas.map((e) => e.ticker), recargar);
+  const rec = useRecomendaciones(modo, filtro, ticker, empresas.map((e) => e.ticker), recargar, vista === 'screener');
   const tickersFilas = [...new Set(rec.filas.map((f) => f.ticker))];
-  const varios = useMercadoVarios(tickersFilas, true);
+  const varios = useMercadoVarios(tickersFilas, vista === 'screener');
 
   // Cada fila se califica con los cores sobre EL MISMO contrato del recomendador
   const filasTabla: FilaTabla[] = rec.filas.map((fila) => {
@@ -93,7 +103,8 @@ export default function StrategyScreenerPage() {
     : [{ titulo: null, filas: ordenarFilas(filasTabla) }];
   const pendientes = filasTabla.filter((f) => !f.ev && !f.error).length;
   const avisoLista = [rec.error ? `No se pudo consultar el recomendador: ${rec.error}` : null, rec.progreso,
-    pendientes ? `Calificando ${pendientes} fila${pendientes > 1 ? 's' : ''} con los datos de cada empresa…` : null].filter(Boolean).join(' · ') || null;
+    pendientes ? `Calificando ${pendientes} fila${pendientes > 1 ? 's' : ''} con los datos de cada empresa…` : null,
+    rec.teoricos].filter(Boolean).join(' · ') || null;
 
   // Cadenas de opciones que falten para las filas (por ejemplo, un vencimiento semanal que eligió el recomendador)
   const faltanTabla = filasTabla.flatMap((f) => (f.ev ? f.ev.plan.faltanCadenas.map((v) => `${f.fila.ticker}|${v}`) : []));
@@ -101,14 +112,16 @@ export default function StrategyScreenerPage() {
     faltanTabla.forEach((k) => { const [t, v] = k.split('|'); pedirCadena(t, v); });
   }, [faltanTabla.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Mejor estrategia de la empresa abierta (Por empresa), en cuanto hay calificaciones
+  // Mejor estrategia de la empresa abierta (Por empresa), o la pedida desde Mercado, en cuanto hay calificaciones
   useEffect(() => {
     if (elegirMejor !== ticker || modo !== 'EMPRESA' || rec.cargando) return;
-    const listas = ordenarFilas(filasTabla.filter((f) => f.fila.ticker === ticker && f.ev));
+    const delTicker = filasTabla.filter((f) => f.fila.ticker === ticker && (!preferida || f.fila.estrategia === preferida));
+    if (delTicker.some((f) => !f.ev && !f.error)) return; // todavía se están calificando
+    const listas = ordenarFilas(delTicker.filter((f) => f.ev));
     if (listas.length) setSeleccion({ ticker, estrategia: listas[0].fila.estrategia, fila: listas[0].fila });
-    else if (!filasTabla.length) setSeleccion({ ticker, estrategia: seleccion.estrategia, fila: null });
-    else return; // todavía se están calificando
+    else setSeleccion({ ticker, estrategia: preferida ?? seleccion.estrategia, fila: null });
     setElegirMejor(null);
+    setPreferida(null);
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const datosSel = seleccion.ticker === ticker ? mercado.datos : datosDe(seleccion.ticker);
@@ -135,14 +148,28 @@ export default function StrategyScreenerPage() {
     setAnimar((k) => k + 1);
   };
 
-  const cambiarTicker = (t: string) => {
-    if (vista !== 'screener') window.location.hash = '#/screener';
+  const cambiarTicker = (t: string, estrategia?: StrategyId | null) => {
+    if (vistaDeHash() !== 'screener') window.location.hash = '#/screener';
     setTicker(t);
     setOverride({});
     setModo('EMPRESA');
-    setSeleccion((s) => ({ ticker: t, estrategia: s.estrategia, fila: null }));
+    setPreferida(estrategia ?? null);
+    setSeleccion((s) => ({ ticker: t, estrategia: estrategia ?? s.estrategia, fila: null }));
     setElegirMejor(t);
   };
+
+  // Navegación por hash; si llega un enlace directo (#/screener?ticker=…&estrategia=…) se abre esa empresa
+  useEffect(() => {
+    if (inicio) limpiarHash();
+    const cambiar = () => {
+      const pedido = pedidoDeHash();
+      if (pedido) { limpiarHash(); cambiarTicker(pedido.ticker, pedido.estrategia); }
+      setVista(vistaDeHash());
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('hashchange', cambiar);
+    return () => window.removeEventListener('hashchange', cambiar);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiarModo = (m: Modo) => {
     setModo(m);
@@ -163,6 +190,7 @@ export default function StrategyScreenerPage() {
   return (
     <>
       <TopBar vista={vista} onTicker={cambiarTicker} />
+      {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} /></main>}
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
       {vista === 'clase' && <main className="page"><Usuarios /></main>}
@@ -173,12 +201,24 @@ export default function StrategyScreenerPage() {
               ? <>
                   <b className="down">No se pudieron cargar los datos de {ticker}.</b>
                   <p className="muted" style={{ margin: '6px 0 10px', fontSize: 12 }}>{mercado.error}</p>
-                  <button type="button" className="ghost" onClick={() => pedir(ticker, true)}>Reintentar</button>
+                  <button type="button" className="ghost" onClick={() => pedir(ticker, true, true)}>Reintentar</button>
                 </>
               : <>
                   <b>Cargando datos de {ticker}…</b>
                   <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>Precios, noticias, opciones, calendario y reportes financieros.</p>
                 </>}
+          </section>
+        )}
+        {!a && !rec.cargando && (rec.filas.length > 0 || rec.descartadas.length > 0 || rec.error) && (
+          <section className="panel" style={{ padding: 12 }} aria-label="Recomendaciones sin gráfica">
+            <b>Recomendador de {nombreBroker()}</b>
+            <p className="muted" style={{ margin: '6px 0', fontSize: 12 }}>La gráfica no pudo cargarse, pero estas respuestas del recomendador sí están disponibles. También puedes ver ambos brokers desde Mercado.</p>
+            {rec.error ? <p className="down">{rec.error}</p> : null}
+            {[...rec.filas, ...rec.descartadas].filter((x) => x.ticker === ticker).map((x) => (
+              <p key={`${x.ticker}-${x.estrategia}`} style={{ fontSize: 12, margin: '6px 0' }}>
+                <b>{x.estrategia}</b>: {x.override ? 'Apta según el backend' : `No apta: ${x.motivo}`}
+              </p>
+            ))}
           </section>
         )}
         {a && <QuoteHeader a={a} errorFinanciero={mercado.datos?.financieroError} cargandoExtras={mercado.datos?.cargandoExtras} />}
@@ -187,7 +227,7 @@ export default function StrategyScreenerPage() {
           <div className="chart-bar">
             <b className="num" style={{ color: 'var(--text-strong)' }}>{ticker}</b>
             <span className="muted" style={{ fontSize: 12 }}>Diario</span>
-            <span className="tag ok" title={`Precios, noticias y opciones de ${nombreBroker()}`}>Datos de {nombreBroker()}{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
+            <span className="tag ok" title={`Precios y opciones de ${nombreBroker()}; noticias de Alpaca`}>Mercado: {nombreBroker()} · Noticias: Alpaca{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
             <div className="seg">
               {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={rango === v ? 'on' : ''} onClick={() => setRango(v as number)}>{t}</button>)}
             </div>
@@ -236,9 +276,9 @@ export default function StrategyScreenerPage() {
                 </aside>
               )}
           </div>
-          <EventTables a={a} resaltado={resaltado} onResaltar={setResaltado} />
+          <EventTables a={a} noticiasOriginales={mercado.datos?.noticias} errorNoticias={mercado.datos?.noticiasError} resaltado={resaltado} onResaltar={setResaltado} />
         </>}
-        <p className="foot">Precios, noticias y opciones de {nombreBroker()} (cuenta paper); fundamentales de los reportes anuales a la SEC; juntas FOMC de la Reserva Federal. Información educativa, no es asesoría de inversión. El sistema sugiere; la persona decide y ejecuta.</p>
+        <p className="foot">Precios y opciones de {nombreBroker()} (cuenta paper); noticias vía Alpaca; fundamentales de los reportes anuales a la SEC; juntas FOMC de la Reserva Federal. Información educativa, no es asesoría de inversión. El sistema sugiere; la persona decide y ejecuta.</p>
       </main>}
     </>
   );

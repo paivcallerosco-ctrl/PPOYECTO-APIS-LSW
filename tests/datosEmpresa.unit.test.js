@@ -6,18 +6,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as datos from '../src/api/v1/services/brokers/alpaca.datos.js';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as datos from '../src/api/v2/services/brokers/alpaca.datos.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
 import {
     tercerViernes, proximosOpex, proximasFomc, resumirDividendos, obtenerCalendario, FOMC,
-} from '../src/api/v1/services/calendario.service.js';
-import { calcularActividad, obtenerActividad } from '../src/api/v1/services/actividadOpciones.service.js';
+} from '../src/api/v2/services/calendario.service.js';
+import { calcularActividad, obtenerActividad } from '../src/api/v2/services/actividadOpciones.service.js';
 import {
     serieAnual, extraerAnuales, piotroski, altmanZ, calcularMetricas, obtenerFinanciero,
-} from '../src/api/v1/services/financiero.service.js';
+} from '../src/api/v2/services/financiero.service.js';
 import {
     ivEnElDinero, calcularIvRank, mensualesCercanos30, MIN_DIAS_RANK, registrarVarios, obtenerVolatilidad,
-} from '../src/api/v1/services/volatilidad.service.js';
+} from '../src/api/v2/services/volatilidad.service.js';
 
 const esBoom = (codigo) => (e) => e.isBoom && e.output.statusCode === codigo;
 

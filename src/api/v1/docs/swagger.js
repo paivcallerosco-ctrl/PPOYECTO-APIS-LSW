@@ -7,12 +7,9 @@ const options = {
         info: {
             title: 'Options Quant API',
             version: '1.0.0',
-            description: 'API para valuación de opciones, Ratio Spreads, The Wheel y conexión con Alpaca.\n\n'
-                + '**Autenticación:** las rutas que mandan órdenes o cambian datos (POST, PUT, DELETE) piden un token. '
-                + 'Sácalo con POST /auth, dale al botón **Authorize** y pégalo. Las de cálculo (/analizar, /optimizar, '
-                + '/sugerir, /quant, /metrics, /payoff-matrix) y todas las GET son libres.\n\n'
-                + '**Cabeceras opcionales:** x-broker (alpaca | webull | ibkr), x-mode (online | offline: solo base local) y '
-                + 'x-database (supabase | mongo, para /usuarios y /auth).',
+            description: 'Versión 1 (anterior). Solo quedan /health y /auth. Todo lo actual (estrategias, datos en vivo, '
+                + 'brokers, usuarios y catálogos) está en la versión 2: **/api/v2/api-docs**.\n\n'
+                + 'El token de POST /auth sirve también en /api/v2.',
         },
         components: {
             securitySchemes: {
@@ -28,8 +25,8 @@ const options = {
             },
         ],
     },
-    // Rutas con comentarios @openapi + la documentación de las rutas generales
-    apis: ['./src/api/v1/routes/*.js', './src/api/v1/docs/*.openapi.js'],
+    // v1 solo documenta lo que sigue montado en /api/v1 (health y auth)
+    apis: ['./src/api/v2/routes/health.routes.js', './src/api/v2/routes/auth.routes.js'],
 };
 
 export const swaggerSpec = swaggerJSDoc(options);

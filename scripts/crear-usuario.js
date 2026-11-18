@@ -11,7 +11,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import config from '../src/config/config.js';
 import { getSupabase } from '../src/config/supabase.config.js';
-import UsuarioMongo from '../src/api/v1/models/usuario.js';
+import UsuarioMongo from '../src/api/v2/models/usuario.js';
 
 const argumento = (nombre) => {
     const a = process.argv.find((x) => x.startsWith(`--${nombre}=`));

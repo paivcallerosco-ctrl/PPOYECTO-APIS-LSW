@@ -1,0 +1,97 @@
+@v1 = http://localhost:3020/api/v1
+@v2 = http://localhost:3020/api/v2
+@ticker = AAPL
+
+### ============================================================
+### Versiones de la API: v2 = todo lo actual, v1 = versión anterior (solo health y auth)
+### Cómo usarlo:
+###   - Extensión REST Client de VS Code: clic en "Send Request" arriba de cada petición.
+###   - Antes: npm run dev corriendo. Los pasos 6 a 9 necesitan mercado abierto
+###     (lunes a viernes, 7:30 a 14:00 hora de Mazatlán).
+###   - Córrelos EN ORDEN: cada paso toma los datos del anterior.
+###   - En el paso 3 pon tu email y password reales (los mismos con los que entras a la PWA).
+### ============================================================
+
+### 1. Bienvenida de v1 y de v2
+GET {{v1}}
+
+###
+GET {{v2}}
+
+### 2. Swagger: abre estas dos direcciones en el navegador (no se mandan desde aquí)
+###    v1 (solo health y auth):  http://localhost:3020/api/v1/api-docs
+###    v2 (todas las rutas):     http://localhost:3020/api/v2/api-docs
+
+### 3. Iniciar sesión por v2 (el token sirve igual en v1)
+# @name login
+POST {{v2}}/auth
+Content-Type: application/json
+
+{
+  "email": "TU_EMAIL",
+  "password": "TU_PASSWORD"
+}
+
+### 4. Health en las dos versiones
+GET {{v1}}/health
+
+###
+GET {{v2}}/health
+
+### 5. v1 ya NO tiene estrategias: debe dar 404 "Ahora está en /api/v2/estrategias/pmcc"
+GET {{v1}}/estrategias/pmcc
+
+### 6. Recomendaciones reales por v2 (las 4 estrategias, 5 empresas cada una). Tarda ~1 min la primera vez.
+GET {{v2}}/recomendaciones
+
+### 7. PMCC: optimizar con la cadena real de Alpaca por v2
+# @name opt
+POST {{v2}}/estrategias/pmcc/optimizar
+Content-Type: application/json
+
+{
+  "ticker": "{{ticker}}",
+  "top": 5
+}
+
+### 8. PMCC: analizar la mejor del paso 7 (no guarda nada)
+POST {{v2}}/estrategias/pmcc/analizar
+Content-Type: application/json
+
+{{opt.response.body.$.data.mejores[0].body_para_guardar}}
+
+### 9. Recomendaciones de UNA estrategia por v2 (Wheel, Gamma, Ratio/Backspread y por empresa)
+GET {{v2}}/recomendaciones?estrategia=wheel
+
+###
+GET {{v2}}/recomendaciones?estrategia=gamma_scalping
+
+###
+GET {{v2}}/recomendaciones?estrategia=ratio_backspread
+
+###
+GET {{v2}}/recomendaciones?ticker={{ticker}}
+
+### 10. Las listas guardadas de cada estrategia por v2 (Wheel, PMCC, Ratio, Gamma)
+GET {{v2}}/estrategias/wheel
+Authorization: Bearer {{login.response.body.$.data.token}}
+
+###
+GET {{v2}}/estrategias/pmcc
+Authorization: Bearer {{login.response.body.$.data.token}}
+
+###
+GET {{v2}}/estrategias/ratio-spread
+Authorization: Bearer {{login.response.body.$.data.token}}
+
+###
+GET {{v2}}/estrategias/gamma-scalping
+Authorization: Bearer {{login.response.body.$.data.token}}
+
+### 11. ¿Quién soy? con el token del paso 3, en v1 y en v2
+GET {{v1}}/auth/yo
+Authorization: Bearer {{login.response.body.$.data.token}}
+
+###
+GET {{v2}}/auth/yo
+Authorization: Bearer {{login.response.body.$.data.token}}

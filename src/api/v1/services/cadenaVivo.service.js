@@ -3,7 +3,7 @@
 // usan todas las estrategias (PMCC, Wheel, Gamma, Ratio) para escoger contratos, no solo el Ratio Spread.
 // Ruta: GET /cadenas-opciones/:ticker/vivo (la vieja /estrategias/ratio-spread/cadena/:ticker se quitó).
 import boom from '@hapi/boom';
-import { getBroker, nombreBroker } from './brokers/index.js';
+import { getBrokerDatos as getBroker, nombreBroker } from './brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { precioBS, griegas } from '../quant/valuar.js';
 import { ivNewtonRaphson } from '../quant/iv.js';
 import { leerOCC } from '../utils/occ.js';

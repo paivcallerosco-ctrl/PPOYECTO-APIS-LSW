@@ -3,12 +3,12 @@
 // MongoDB y el resumen en Supabase (resultados_valuacion). MongoDB y Supabase son stubs. Correr con: npm run test:unit
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import Valuacion from '../src/api/v1/models/Valuacion.js';
-import ResultadoIV from '../src/api/v1/models/Iv.js';
-import resultadosService from '../src/api/v1/services/resultadosValuacion.service.js';
-import { valuar } from '../src/api/v1/services/valuar.service.js';
-import { calcularIV } from '../src/api/v1/services/iv.service.js';
-import { precioBS } from '../src/api/v1/quant/valuar.js';
+import Valuacion from '../src/api/v2/models/Valuacion.js';
+import ResultadoIV from '../src/api/v2/models/Iv.js';
+import resultadosService from '../src/api/v2/services/resultadosValuacion.service.js';
+import { valuar } from '../src/api/v2/services/valuar.service.js';
+import { calcularIV } from '../src/api/v2/services/iv.service.js';
+import { precioBS } from '../src/api/v2/quant/valuar.js';
 
 let enMongo;
 let enSupabase;

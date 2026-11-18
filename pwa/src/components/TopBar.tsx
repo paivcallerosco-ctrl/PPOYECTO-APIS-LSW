@@ -1,4 +1,4 @@
-// FIC: Barra superior: navegación (Screener, Posiciones, Órdenes), búsqueda de ticker y estado de mercado/broker.
+// FIC: Barra superior: navegación (Mercado, Screener, Posiciones, Órdenes), búsqueda de ticker y estado de mercado/broker.
 // FIC: Top bar with hash navigation, ticker search (any US ticker) and market/broker status.
 import { useState } from 'react';
 import { fechaLarga, habilesHasta, hoyUtc } from '../lib/dates';
@@ -8,7 +8,7 @@ import { BROKERS, guardarBroker, leerBroker, type BrokerId } from '../broker/bro
 
 const hoyMercado = (): string => fechaLarga(habilesHasta(hoyUtc(), 1)[0]);
 
-export type Vista = 'screener' | 'posiciones' | 'ordenes' | 'clase';
+export type Vista = 'mapa' | 'screener' | 'posiciones' | 'ordenes' | 'clase';
 
 interface Props { vista: Vista; onTicker: (t: string) => void }
 
@@ -21,7 +21,7 @@ const mercadoAbierto = () => {
   return !['Sat', 'Sun'].includes(p.weekday) && m >= 570 && m < 960;
 };
 
-const SECCIONES: [Vista, string][] = [['screener', 'Screener'], ['posiciones', 'Posiciones'], ['ordenes', 'Órdenes'], ['clase', 'Usuarios']];
+const SECCIONES: [Vista, string][] = [['mapa', 'Mercado'], ['screener', 'Screener'], ['posiciones', 'Posiciones'], ['ordenes', 'Órdenes'], ['clase', 'Usuarios']];
 
 export default function TopBar({ vista, onTicker }: Props) {
   const [q, setQ] = useState('');

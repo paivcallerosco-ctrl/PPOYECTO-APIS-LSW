@@ -5,11 +5,11 @@
 // Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
-import * as ibkr from '../src/api/v1/services/brokers/ibkr.adapter.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
+import * as ibkr from '../src/api/v2/services/brokers/ibkr.adapter.js';
 import { conContexto } from '../src/middlewares/contexto.middleware.js';
-import GammaScalping from '../src/api/v1/models/GammaScalping.js';
-import { ejecutar, ordenEstado, cerrar, ajustar, seguimiento } from '../src/api/v1/services/gammaScalping.service.js';
+import GammaScalping from '../src/api/v2/models/GammaScalping.js';
+import { ejecutar, ordenEstado, cerrar, ajustar, seguimiento } from '../src/api/v2/services/gammaScalping.service.js';
 
 const ID = '6af33c2ff9f2bf7755f1b222';
 const enDias = (d) => new Date(Date.now() + d * 864e5);

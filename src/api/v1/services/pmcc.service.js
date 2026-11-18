@@ -124,18 +124,25 @@ const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito, g
     const Tr = Tleaps - Tshort;
     const pl = (S) => bsCall(S, kLeaps, Tr, r, vol, q) - Math.max(S - kShort, 0) - debito;
 
-    let maxG = -Infinity, precioMaxG = 0, breakeven = null, prev = null;
-
-    for (let S = S0 * 0.5; S <= S0 * 1.5; S += 0.25) {
-        const v = pl(S);
-
-        if (v > maxG) { maxG = v; precioMaxG = S; }
-
-        if (breakeven === null && prev && prev.v < 0 && v >= 0) {
-            breakeven = prev.S + (0 - prev.v) * (S - prev.S) / (v - prev.v);
+    // Bajo Black-Scholes con dividendos no negativos y la volatilidad fija, el valor de
+    // la CALL larga aumenta con S, pero su delta es <= 1. Debajo del strike corto el P/L
+    // aumenta; encima disminuye (delta_larga - 1 <= 0). Por tanto, su pico teórico
+    // está EXACTAMENTE en kShort, aun cuando kShort quede fuera de 0.5x..1.5x S0.
+    // OJO: NO es una ganancia garantizada: la LEAPS tiene tiempo por delante y su
+    // valor de mercado, IV, dividendos, ejecución y posible asignación pueden cambiar.
+    const precioMaxG = kShort;
+    const maxG = pl(precioMaxG);
+    let breakeven = null;
+    if (pl(0) <= 0 && maxG >= 0) {
+        // El primer punto de equilibrio está en [0, kShort]; bisección estable.
+        let inferior = 0;
+        let superior = kShort;
+        for (let i = 0; i < 70; i++) {
+            const medio = (inferior + superior) / 2;
+            if (pl(medio) < 0) inferior = medio;
+            else superior = medio;
         }
-
-        prev = { S, v };
+        breakeven = (inferior + superior) / 2;
     }
 
     const ancho = kShort - kLeaps;
@@ -151,7 +158,10 @@ const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito, g
     return {
         debito_neto: r4(debito),
         breakevens: breakeven === null ? null : r2(breakeven),
-        max_ganancia: maxGanancia,
+        max_ganancia: maxGanancia, // alias histórico: máximo SOLO en el escenario modelado
+        ganancia_pico_teorica: r4(maxG),
+        modelo_resultado: 'Black-Scholes al vencimiento de la CALL corta, con IV y tasa constantes; la LEAPS sigue vigente.',
+        advertencia_resultado: 'Máximo y breakeven son estimaciones del modelo, NO ganancias garantizadas. Hay riesgo de asignación anticipada, cambios en IV, dividendos, spreads y ejecución.',
         precio_max_ganancia: r2(precioMaxG),
         max_perdida: maxPerdida,
         ancho_strikes: r2(ancho),
@@ -159,7 +169,8 @@ const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito, g
         griegas_netas: griegasNetas,
         por_contrato: {
             debito_neto: r2(debito * 100),
-            max_ganancia: r2(maxGanancia * 100),
+            max_ganancia: r2(maxG * 100), // alias de ganancia_pico_teorica (no garantizada)
+            ganancia_pico_teorica: r2(maxG * 100),
             max_perdida: r2(maxPerdida * 100),
         },
     };
@@ -305,6 +316,11 @@ export const analizar = (body) => {
 
     const debito = piernas[0].prima - piernas[1].prima;
 
+    // Un PMCC se abre por débito neto; un crédito implicaría otra estructura.
+    if (!(debito > 0) || !Number.isFinite(debito)) {
+        throw boom.badData('Estructura PMCC inválida: el débito neto debe ser positivo. Revisa las primas.');
+    }
+
     // Regla de CLAUDE.md: el ancho debe superar el débito
     const ancho = kShort - kLeaps;
 
@@ -332,6 +348,7 @@ export const analizar = (body) => {
     const avisos = [
         'Las patas tienen vencimientos distintos: el P/L al vencimiento se mide en el más cercano (' +
         `${vS.fecha}); el valor de la pata larga se estima con el modelo.`,
+        'La ganancia máxima y el punto de equilibrio mostrados son estimaciones teóricas al vencimiento corto, NO ganancias garantizadas. Revisar IV, dividendos y posible asignación temprana.',
     ];
 
     // Regla de CLAUDE.md: el LEAPS vence en más de un año (se avisa; el optimizador busca desde 365 días)

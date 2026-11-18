@@ -2,8 +2,8 @@
 // Valores de referencia calculados aparte con numpy (desviación estándar muestral × √252). Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { volatilidadRealizada, volatilidadParkinson, rendimientosLog } from '../src/api/v1/quant/volatilidad.js';
-import * as gamma from '../src/api/v1/quant/gammaScalping.js';
+import { volatilidadRealizada, volatilidadParkinson, rendimientosLog } from '../src/api/v2/quant/volatilidad.js';
+import * as gamma from '../src/api/v2/quant/gammaScalping.js';
 
 const C = [100, 102, 101, 103, 104, 103, 105, 107, 106, 108, 110, 109, 111, 113, 112, 114, 116, 115, 117, 119, 118];
 const REF_HV = 0.2107620396; // numpy: std(ddof=1) de los rendimientos × √252

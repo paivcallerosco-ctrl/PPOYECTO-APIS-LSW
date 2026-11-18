@@ -8,7 +8,7 @@
 import { appendFileSync } from 'node:fs';
 
 const BASE_URL = (process.env.BASE_URL || 'https://balines-api.onrender.com').replace(/\/$/, '');
-const API = `${BASE_URL}/api/v1`;
+const API = `${BASE_URL}/api/v2`;
 const TIMEOUT_MS = 60_000;      // el plan gratuito de Render puede tardar ~1 min en despertar
 const LATENCIA_MAX_MS = 5_000;  // una respuesta más lenta que esto se reporta como advertencia
 

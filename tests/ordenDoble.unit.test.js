@@ -3,11 +3,11 @@
 // No usan MongoDB ni Alpaca: el candado se simula en memoria igual que findOneAndUpdate. Correr con: npm run test:unit
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import PMCC from '../src/api/v1/models/pmcc.js';
-import RatioSpread from '../src/api/v1/models/ratioSpread.js';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
-import * as pmcc from '../src/api/v1/services/pmcc.service.js';
-import * as ratio from '../src/api/v1/services/ejecucion.service.js';
+import PMCC from '../src/api/v2/models/pmcc.js';
+import RatioSpread from '../src/api/v2/models/ratioSpread.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
+import * as pmcc from '../src/api/v2/services/pmcc.service.js';
+import * as ratio from '../src/api/v2/services/ejecucion.service.js';
 
 const enDias = (d) => new Date(Date.now() + d * 864e5);
 let enviadas;

@@ -201,9 +201,13 @@ export default function ApiRecomendaciones({ ticker, onVerEnGrafica }: Props) {
 function Encabezado({ r }: { r: RespuestaRecomendaciones }) {
   return (
     <div className="api-head muted">
-      {r.modo === 'EMPRESA' && r.precio != null && <span><b className="num">{r.ticker}</b> {n2(r.precio)}</span>}
+      {r.modo === 'EMPRESA' && r.precio != null && <span><b className="num">{r.ticker}</b> spot {n2(r.precio)}</span>}
       {r.tecnico && <span>Técnico: <b>{r.tecnico.sesgo}</b> ({n2(r.tecnico.puntaje)})</span>}
+      {r.tecnico?.cierre_ultima_barra != null && <span title={r.tecnico.comparacion_precios?.nota}>Cierre usado por indicadores: <b className="num">${n2(r.tecnico.cierre_ultima_barra)}</b> · barra {fecha(r.tecnico.fecha_ultima_barra ?? undefined)} · {r.tecnico.barras_usadas ?? '—'} barras</span>}
+      {r.tecnico?.comparacion_precios && <span title={r.tecnico.comparacion_precios.nota}>Spot vs. cierre: <b>{n2(r.tecnico.comparacion_precios.diferencia_spot_vs_cierre_pct)}%</b></span>}
       {r.noticias && <span>Noticias: <b>{r.noticias.nivel}</b>, tono {r.noticias.tono.toLowerCase()}</span>}
+      {r.broker && <span>Broker: <b>{r.broker.toUpperCase()}</b></span>}
+      <span>Fuente de noticias: <b>{r.fuente_noticias === 'alpaca' ? 'Alpaca (origen en cada titular)' : 'No disponible'}</b></span>
       {r.poder_compra != null && <span>Poder de compra paper: <b className="num">${n0(r.poder_compra)}</b></span>}
       <span>{r.mercado_abierto ? 'Mercado abierto' : 'Mercado cerrado (las órdenes se llenan de 9:30 a 16:00 NY)'}</span>
       <span>Actualizado {new Date(r.actualizado_en).toLocaleTimeString()}</span>

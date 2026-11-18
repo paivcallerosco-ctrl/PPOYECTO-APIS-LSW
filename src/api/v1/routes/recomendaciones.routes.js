@@ -15,7 +15,7 @@ const router = Router();
  *       Modo EMPRESA (?ticker=): qué estrategias le quedan a esa empresa, con el contrato sugerido, y por qué las
  *       demás no (motivos de cada recomendador). Se puede combinar ?ticker= con ?estrategia= para evaluar solo una.
  *       Los resultados se guardan en memoria (5 minutos con el mercado abierto y 1 hora cerrado). Cada actualización
- *       baja también las noticias de las últimas 72 h (Alpaca/Benzinga): The Wheel descarta las empresas con noticias
+ *       baja también las noticias de las últimas 72 h (siempre Alpaca/Benzinga, incluso al seleccionar Webull): The Wheel descarta las empresas con noticias
  *       fuertes o negativas. Datos del plan gratuito de Alpaca: acciones del feed IEX y opciones del feed indicative.
  *     parameters:
  *       - in: query
@@ -37,7 +37,8 @@ const router = Router();
  *     responses:
  *       200:
  *         description: >
- *           Siempre trae modo (LIBRE, ESTRATEGIA o EMPRESA), actualizado_en y proxima_actualizacion.
+ *           Siempre trae modo (LIBRE, ESTRATEGIA o EMPRESA), broker (broker de operaciones),
+ *           fuente_noticias (alpaca o null si falló el proveedor), actualizado_en y proxima_actualizacion.
  *           LIBRE/ESTRATEGIA: por estrategia la lista "empresas" (ticker, puntaje, motivo, contrato sugerido, noticias
  *           y body_para_guardar), descartadas y noticias_relevantes. EMPRESA: estrategias_aptas (con detalle y efecto
  *           de noticias) y estrategias_no_aptas (con motivos).

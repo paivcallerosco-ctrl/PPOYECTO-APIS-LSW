@@ -31,11 +31,11 @@ before(async () => {
     const errorOriginal = console.error;
     console.error = () => {}; // el intento de conexión a Mongo imprime un error esperado
     const { default: app } = await import('../src/app.js');
-    alpaca = await import('../src/api/v1/services/brokers/alpaca.adapter.js');
-    ({ default: Posicion } = await import('../src/api/v1/models/Posicion.js'));
-    ({ construirOCC } = await import('../src/api/v1/utils/occ.js'));
+    alpaca = await import('../src/api/v2/services/brokers/alpaca.adapter.js');
+    ({ default: Posicion } = await import('../src/api/v2/models/Posicion.js'));
+    ({ construirOCC } = await import('../src/api/v2/utils/occ.js'));
     await new Promise((r) => { servidor = app.listen(0, r); });
-    api = `http://127.0.0.1:${servidor.address().port}/api/v1`;
+    api = `http://127.0.0.1:${servidor.address().port}/api/v2`;
     setTimeout(() => { console.error = errorOriginal; }, 1000);
 });
 
@@ -69,7 +69,7 @@ const esFail = (r) => r.json && r.json.success === false && r.json.fail === true
 
 // ---------- Generales ----------
 
-test('GET /api/v1 responde la bienvenida y una ruta inexistente da 404 en JSON', async () => {
+test('GET /api/v2 responde la bienvenida y una ruta inexistente da 404 en JSON', async () => {
     assert.equal((await pedir('')).status, 200);
     const r = await pedir('/no-existe');
     assert.equal(r.status, 404);
@@ -189,6 +189,8 @@ test('PMCC /optimizar con cadenas manuales (sin mercado) → 200 con la mejor co
     const m = r.json.data.mejores[0];
     assert.ok(m.k_short - m.k_leaps > m.debito_por_contrato / 100, 'la regla ancho > débito se cumple');
     assert.ok(m.body_para_guardar);
+    assert.equal(m.ganancia_pico_teorica_por_contrato, m.max_ganancia_por_contrato);
+    assert.match(m.aviso_modelo, /NO ganancias garantizadas/);
 });
 
 // ---------- Ratio Spread (escenarios de openspec/specs/ratio-spread) ----------

@@ -7,7 +7,7 @@
 // Se ordenan por rendimiento anualizado de la prima sobre el colateral, ajustado por noticias:
 // con noticias fuertes o negativas la empresa se descarta (vender un put antes de un movimiento brusco es arriesgado),
 // y también con tendencia bajista fuerte (ADX ≥ 25): el put probablemente se asigne con pérdida.
-import { getBroker } from './brokers/index.js';
+import { getBrokerDatos as getBroker } from './brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { leerOCC } from '../utils/occ.js';
 import { efectoEnEstrategia } from './noticias.service.js';
 import { efectoTecnicoEnEstrategia } from '../quant/indicadores.js';

@@ -1,0 +1,17 @@
+### Probar noticias de Webull
+GET http://localhost:3020/api/v2/noticias?ticker=AAPL&horas=72
+x-broker: webull
+
+### Probar noticias de Alpaca
+GET http://localhost:3020/api/v2/noticias?ticker=AAPL&horas=72
+x-broker: alpaca
+
+### Comprobar autenticación general de Webull
+GET http://localhost:3020/api/v2/account
+x-broker: webull
+x-mode: online
+
+### PROBAR CUENTA WEBULL
+GET http://localhost:3020/api/v2/account
+x-broker: webull
+x-mode: online

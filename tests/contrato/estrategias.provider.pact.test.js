@@ -14,7 +14,7 @@ const esperarServidor = async (maxMs = 90_000) => {
     await dormir(3000);
     const limite = Date.now() + maxMs;
     while (Date.now() < limite) {
-        try { await fetch(`${URL}/api/v1/health`); return; } catch { await dormir(1000); }
+        try { await fetch(`${URL}/api/v2/health`); return; } catch { await dormir(1000); }
     }
     throw new Error(`El servidor no respondió en ${URL}. ¿Está corriendo "npm run dev"?`);
 };

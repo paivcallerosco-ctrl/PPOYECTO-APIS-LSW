@@ -3,10 +3,12 @@
 // No llaman a Alpaca (stub). Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
 import config from '../src/config/config.js';
-import { obtenerCadenaVivo } from '../src/api/v1/services/cadenaVivo.service.js';
-import { getCadenaVivo } from '../src/api/v1/controllers/cadenaVivo.controller.js';
+import * as webull from '../src/api/v2/services/brokers/webull.adapter.js';
+import { conCadenaCompleta } from '../src/api/v2/services/brokers/cadenaCompleta.js';
+import { obtenerCadenaVivo } from '../src/api/v2/services/cadenaVivo.service.js';
+import { getCadenaVivo } from '../src/api/v2/controllers/cadenaVivo.controller.js';
 
 const venc = new Date(Date.now() + 30 * 864e5);
 const yymmdd = venc.toISOString().slice(2, 10).replace(/-/g, '');
@@ -59,26 +61,93 @@ test('obtenerCadenaVivo: ticker inválido o broker desconocido → 400; Webull o
     prepararBroker();
     await assert.rejects(obtenerCadenaVivo('AAPL;DROP', {}), (e) => e.output.statusCode === 400);
     await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'tdameritrade' }), (e) => e.output.statusCode === 400);
-    const cuentaIbkr = config.IBKR_ACCOUNT_ID;
-    config.IBKR_ACCOUNT_ID = '';
-    await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'ibkr' }), (e) => e.output.statusCode === 503);
-    config.IBKR_ACCOUNT_ID = cuentaIbkr;
-    // Sin llaves de Webull (aunque el .env de quien corre la prueba sí las tenga) → 503 y no se llama a Webull
-    const llavesWebull = [config.WEBULL_APP_KEY, config.WEBULL_APP_SECRET];
-    config.WEBULL_APP_KEY = '';
-    config.WEBULL_APP_SECRET = '';
+    // Simulamos un .env REAL con Alpaca configurado: la disponibilidad de Alpaca
+    // no debe convertir a un broker desconfigurado en una petición exitosa.
+    const original = {
+        ALPACA_KEY_ID: config.ALPACA_KEY_ID,
+        ALPACA_SECRET_KEY: config.ALPACA_SECRET_KEY,
+        IBKR_ACCOUNT_ID: config.IBKR_ACCOUNT_ID,
+        WEBULL_APP_KEY: config.WEBULL_APP_KEY,
+        WEBULL_APP_SECRET: config.WEBULL_APP_SECRET,
+    };
     try {
+        config.ALPACA_KEY_ID = 'ALPACA_FAKE_TEST';
+        config.ALPACA_SECRET_KEY = 'ALPACA_FAKE_TEST';
+        config.IBKR_ACCOUNT_ID = '';
+        config.WEBULL_APP_KEY = '';
+        config.WEBULL_APP_SECRET = '';
+        await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'ibkr' }), (e) => e.output.statusCode === 503);
         await assert.rejects(obtenerCadenaVivo('AAPL', { broker: 'webull' }), (e) => e.output.statusCode === 503);
     } finally {
-        [config.WEBULL_APP_KEY, config.WEBULL_APP_SECRET] = llavesWebull;
+        Object.assign(config, original);
     }
 });
 
 test('controlador de /cadenas-opciones/:ticker/vivo responde 200 con los contratos y sin aviso de obsoleta', async () => {
     prepararBroker();
     const res = respuesta();
-    await getCadenaVivo({ params: { ticker: 'AAPL' }, query: {}, baseUrl: '/api/v1/cadenas-opciones' }, res, (e) => { throw e; });
+    await getCadenaVivo({ params: { ticker: 'AAPL' }, query: {}, baseUrl: '/api/v2/cadenas-opciones' }, res, (e) => { throw e; });
     assert.equal(res.codigo, 200);
     assert.equal(res.cabeceras.Deprecation, undefined);
     assert.equal(res.cuerpo.data.contratos.length, 1);
+});
+
+
+test('Cadena Webull: un error de datos 502 sí permite el respaldo de Alpaca, pero no oculta un 503', async () => {
+    prepararBroker();
+    const original = {
+        ALPACA_KEY_ID: config.ALPACA_KEY_ID,
+        ALPACA_SECRET_KEY: config.ALPACA_SECRET_KEY,
+    };
+    const anteriorCadena = webull.obtenerCadena;
+    const anteriorSpot = webull.obtenerSpot;
+    const anterioresBars = [webull.obtenerBars, alpaca.obtenerBars];
+    try {
+        config.ALPACA_KEY_ID = 'ALPACA_FAKE_TEST';
+        config.ALPACA_SECRET_KEY = 'ALPACA_FAKE_TEST';
+        webull.obtenerCadena = async () => {
+            const e = new Error('Webull sin datos de opciones');
+            e.output = { statusCode: 502 };
+            throw e;
+        };
+        webull.obtenerSpot = async () => ({ AAPL: 345 });
+        webull.obtenerBars = async () => ({ AAPL: [] });
+        alpaca.obtenerBars = async () => ({ AAPL: [] });
+        const r = await obtenerCadenaVivo('AAPL', { broker: 'webull' });
+        assert.equal(r.broker, 'webull');
+        assert.equal(r.total, 1);
+    } finally {
+        webull.obtenerCadena = anteriorCadena;
+        webull.obtenerSpot = anteriorSpot;
+        [webull.obtenerBars, alpaca.obtenerBars] = anterioresBars;
+        Object.assign(config, original);
+    }
+});
+
+
+test('Un broker no configurado nunca queda oculto por respaldo de spot, barras o cadena', async () => {
+    const antes = [config.ALPACA_KEY_ID, config.ALPACA_SECRET_KEY];
+    try {
+        config.ALPACA_KEY_ID = 'FAKE_TEST';
+        config.ALPACA_SECRET_KEY = 'FAKE_TEST';
+        const desconfigurado = async () => {
+            const error = new Error('Faltan credenciales del broker');
+            error.output = { statusCode: 503 };
+            throw error;
+        };
+        const broker = conCadenaCompleta({
+            obtenerSpot: desconfigurado,
+            obtenerBars: desconfigurado,
+            obtenerCadena: desconfigurado,
+        }, 'webull');
+        for (const llamada of [
+            () => broker.obtenerSpot(['AAPL']),
+            () => broker.obtenerBars({ symbols: ['AAPL'] }),
+            () => broker.obtenerCadena('AAPL'),
+        ]) {
+            await assert.rejects(llamada(), (e) => e.output.statusCode === 503);
+        }
+    } finally {
+        [config.ALPACA_KEY_ID, config.ALPACA_SECRET_KEY] = antes;
+    }
 });

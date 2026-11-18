@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1/quant
+@api = http://localhost:3020/api/v2/quant
 
 ### 1. VALUAR - Call (debe dar precio_black_scholes ≈ 10.4506 y delta ≈ 0.6368)
 POST {{api}}/valuar

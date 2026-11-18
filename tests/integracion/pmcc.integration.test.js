@@ -15,10 +15,10 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import config from '../../src/config/config.js';
-import PMCC from '../../src/api/v1/models/pmcc.js';
+import PMCC from '../../src/api/v2/models/pmcc.js';
 import { TOKEN } from './ayuda.js';
 
-const api = 'http://localhost:3020/api/v1';
+const api = 'http://localhost:3020/api/v2';
 const base = `${api}/estrategias/pmcc`;
 
 // Fechas relativas a hoy: así las pruebas no caducan (analizar rechaza un corto vencido).

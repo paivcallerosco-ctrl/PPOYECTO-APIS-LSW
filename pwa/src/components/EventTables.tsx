@@ -1,16 +1,20 @@
 // FIC: Tablas de abajo: actividad inusual de opciones (volumen contra open interest, de Alpaca) y noticias (sincronizadas
 // con las marcas de la gráfica: al pasar el mouse se resaltan).
 // FIC: Unusual options activity and news tables (news linked to chart markers).
-import type { Analisis } from '../types/screener';
+import type { Analisis, Noticia } from '../types/screener';
 import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
 import { nombreBroker } from '../broker/broker';
+import { ordenarNoticias } from '../lib/noticiasOrden';
 
-interface Props { a: Analisis; resaltado: Resaltado | null; onResaltar: (r: Resaltado | null) => void }
+interface Props { a: Analisis; noticiasOriginales?: Omit<Noticia, 'idx'>[]; errorNoticias?: string | null; resaltado: Resaltado | null; onResaltar: (r: Resaltado | null) => void }
 
-export default function EventTables({ a, resaltado, onResaltar }: Props) {
-  const noticias = [...a.noticias].reverse();
+export default function EventTables({ a, noticiasOriginales, errorNoticias, resaltado, onResaltar }: Props) {
+  // Noticias posteriores al último cierre y de fines de semana no tienen vela asociada, pero sí deben mostrarse.
+  const noticias = noticiasOriginales
+    ? ordenarNoticias(noticiasOriginales.map((n) => ({ ...n, idx: a.noticias.find((m) => m.fecha === n.fecha && m.titular === n.titular)?.idx ?? -1 })))
+    : [...a.noticias].reverse();
   const ac = a.actividad;
   const broker = nombreBroker();
   return (
@@ -47,18 +51,18 @@ export default function EventTables({ a, resaltado, onResaltar }: Props) {
             )}
       </section>
       <section className="panel news" aria-label="Noticias">
-        <div className="panel-h"><h2>Noticias</h2><span className="sp" /><span className="muted" style={{ fontSize: 12 }}>{broker === 'Alpaca' ? 'Benzinga, vía Alpaca · últimos 7 días' : `${broker} · sin datos de noticias`}</span></div>
+        <div className="panel-h"><h2>Noticias</h2><span className="sp" /><span className="muted" style={{ fontSize: 12 }}>Vía Alpaca · últimos 7 días · fuente original en cada titular{broker !== 'Alpaca' ? ` · broker operativo: ${broker}` : ''}</span></div>
         {!noticias.length
-          ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>{broker === 'Alpaca' ? 'No hay noticias de esta empresa en los últimos 7 días.' : `Sin datos: ${broker} no entrega noticias.`}</p>
+          ? <p className={errorNoticias ? 'down' : 'muted'} style={{ margin: '8px 12px 12px', fontSize: 12 }}>{errorNoticias ? `No se pudieron consultar las noticias de Alpaca: ${errorNoticias}` : 'No hay noticias de Alpaca para esta empresa en los últimos 7 días.'}</p>
           : (
             <div className="scroll-x">
               <table className="tbl">
                 <thead><tr><th>Fecha</th><th>Titular</th><th>Tipo</th><th>Tono</th><th>Impacto</th></tr></thead>
                 <tbody>
                   {noticias.map((e, k) => (
-                    <tr key={`${k}-${e.fecha}-${e.titular}`} className={resaltado?.tipo === 'news' && resaltado.idx === e.idx ? 'hl' : ''} onMouseEnter={() => onResaltar({ tipo: 'news', idx: e.idx })} onMouseLeave={() => onResaltar(null)}>
+                    <tr key={`${k}-${e.fecha}-${e.titular}`} className={e.idx >= 0 && resaltado?.tipo === 'news' && resaltado.idx === e.idx ? 'hl' : ''} onMouseEnter={() => { if (e.idx >= 0) onResaltar({ tipo: 'news', idx: e.idx }); }} onMouseLeave={() => onResaltar(null)}>
                       <td className="num muted">{fechaCorta(e.fecha)}</td>
-                      <td className="t">{e.titular}</td>
+                      <td className="t">{e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer">{e.titular}</a> : e.titular}<div className="muted" style={{ fontSize: 11 }}>{e.fuente}</div></td>
                       <td className="muted">{e.tipo.toLowerCase()}</td>
                       <td className={e.tono === 'POSITIVO' ? 'up' : e.tono === 'NEGATIVO' ? 'down' : 'muted'}>{e.tono.toLowerCase()}</td>
                       <td className="num">{e.impacto}</td>

@@ -12,6 +12,7 @@ import './config/database.config.js';
 
 //FIC: imports Routes
 import routeAPI from "./api/v1/routes/index.js";
+import routeAPIv2 from "./api/v2/routes/index.js"; // v2: todo lo actual. v1 queda solo con health y auth
 
 //Swagger
 import swaggerUi from 'swagger-ui-express';
@@ -83,8 +84,9 @@ app.get(`${api}`, (req,res)=>{
     );
 });
 
-// Montamos las rutas
+// Montamos las rutas: v1 (anterior: health y auth) y v2 (todo lo actual)
 routeAPI(app);
+routeAPIv2(app);
 
 // 404 en JSON
 app.use((req, res) => {
@@ -96,7 +98,13 @@ app.use((err, req, res, next) => {
   let status = 500;
   let message = 'Error interno del servidor.';
 
-  if (err.isBoom) {
+  // MongoDB caído (sin internet o sin DNS): 503 con el motivo, en vez de un 500 genérico que la PWA reintenta
+  const mongoCaido = /^Mongo(ose)?(ServerSelection|Network)Error$/.test(err.name || '')
+    || /buffering timed out|before initial connection/i.test(err.message || '');
+  if (mongoCaido) {
+    status = 503;
+    message = 'La base de datos (MongoDB) no está conectada. Revisa tu internet o el DNS; la API se vuelve a conectar sola.';
+  } else if (err.isBoom) {
     status = err.output.statusCode;
     message = err.output.payload.message;
   } else if (err.type === 'entity.parse.failed') {

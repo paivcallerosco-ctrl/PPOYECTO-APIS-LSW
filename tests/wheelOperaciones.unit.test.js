@@ -6,10 +6,10 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
-import Posicion from '../src/api/v1/models/Posicion.js';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
-import * as wheel from '../src/api/v1/services/wheel.service.js';
-import { construirOCC } from '../src/api/v1/utils/occ.js';
+import Posicion from '../src/api/v2/models/Posicion.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
+import * as wheel from '../src/api/v2/services/wheel.service.js';
+import { construirOCC } from '../src/api/v2/utils/occ.js';
 
 const enDias = (d) => new Date(Date.now() + d * 864e5);
 const iso = (d) => d.toISOString().slice(0, 10);

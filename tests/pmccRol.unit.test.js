@@ -4,10 +4,10 @@
 // Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
-import PMCC from '../src/api/v1/models/pmcc.js';
-import { construirOCC } from '../src/api/v1/utils/occ.js';
-import { rolar, seguimiento } from '../src/api/v1/services/pmcc.service.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
+import PMCC from '../src/api/v2/models/pmcc.js';
+import { construirOCC } from '../src/api/v2/utils/occ.js';
+import { rolar, seguimiento } from '../src/api/v2/services/pmcc.service.js';
 
 const ID = '6af33c2ff9f2bf7755f1b000';
 const enDias = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
