@@ -1,3 +1,14 @@
+// ====================================================================================================
+// ARCHIVO: routes/coberturas.routes.js  →  RUTAS DE COBERTURAS (PROTECTIVE PUT Y COLLAR)
+// DIRECCIÓN BASE: /api/v2/ (se monta en la raíz)  (se "monta" en routes/index.js; aquí solo va lo que sigue después de esa base)
+// QUÉ HACE UN ARCHIVO DE RUTAS: es el "menú" de la API. Cada línea router.get/post/put/delete(ruta, función) dice:
+//   "cuando llegue este MÉTODO a esta RUTA, llama a esta función del controlador".
+//   GET = leer, POST = crear o calcular, PUT = actualizar, DELETE = borrar.
+//   :id, :ticker... = pedazo variable de la URL; el controlador lo lee en req.params.id, req.params.ticker...
+// POR QUÉ SEPARADO: la ruta no hace cuentas ni toca la base; solo conecta URL → controlador → service.
+// LOS BLOQUES /** @openapi ... */: no son código, son la documentación que lee swagger-jsdoc (docs/swagger.js)
+//   para armar la página /api/v2/api-docs. Ahí se ve cada ruta, qué recibe y qué contesta.
+// ====================================================================================================
 import { Router } from 'express';
 import * as CoberturasController from '../controllers/coberturas.controller.js';
 
@@ -78,6 +89,9 @@ const router = Router();
  *     responses:
  *       201: { description: "Cobertura en BORRADOR" }
  */
+// analizar(TIPO) y crear(TIPO) son "fábricas": regresan un controlador ya configurado para ese tipo.
+//   Así PROTECTIVE_PUT y COLLAR comparten el mismo código y solo cambia la etiqueta.
+//   /analizar = solo calcula (no guarda); sin /analizar = guarda la cobertura en BORRADOR.
 router.post('/protective-put/analizar', CoberturasController.analizar('PROTECTIVE_PUT'));
 router.post('/protective-put', CoberturasController.crear('PROTECTIVE_PUT'));
 router.post('/collar-spread/analizar', CoberturasController.analizar('COLLAR'));
@@ -145,6 +159,7 @@ router.post('/collar-spread', CoberturasController.crear('COLLAR'));
  *       200: { description: Estado de la orden }
  *       400: { description: No tiene orden enviada }
  */
+// Ciclo de vida: listar, ver una, borrar, ejecutar (manda la orden al broker) y seguimiento (P/L actual).
 router.get('/coberturas', CoberturasController.listar);
 router.get('/coberturas/:id', CoberturasController.obtener);
 router.delete('/coberturas/:id', CoberturasController.eliminar);

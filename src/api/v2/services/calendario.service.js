@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/calendario.service.js  →  CALENDARIO DE EVENTOS DE UNA EMPRESA
+// QUÉ HACE: junta las fechas que mueven el precio de las opciones: ex-dividendo, vencimientos mensuales,
+//   juntas de la Fed (FOMC) y reportes de resultados (solo si hay llave de Finnhub).
+// POR QUÉ: antes de vender o comprar opciones conviene saber si viene un evento que dispare la volatilidad.
+// =====================================================================================================
 // Calendario de eventos de una empresa, solo con fechas reales o de regla fija:
 //   - ex-dividendo: Alpaca Corporate Actions (cash_dividend)
 //   - vencimientos mensuales de opciones (OpEx): tercer viernes de cada mes (regla del mercado)
@@ -9,6 +15,7 @@ import * as datos from './brokers/alpaca.datos.js';
 import { etiquetaBroker, getBroker } from './brokers/index.js';
 
 const TICKER_VALIDO = /^[A-Za-z][A-Za-z.]{0,9}$/;
+// DIA = 86,400,000 ms = un día (24 × 60 × 60 × 1000).
 const DIA = 86400000;
 
 // Calendario oficial de juntas del FOMC 2026 (día del anuncio de tasa = segundo día de la junta).
@@ -18,6 +25,10 @@ export const FOMC = ['2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17', '20
 const iso = (d) => d.toISOString().slice(0, 10);
 
 /** Tercer viernes del mes (mes 0–11) en ISO. */
+// tercerViernes [regla del mercado]: las opciones mensuales de EE.UU. vencen el 3.er viernes de cada mes.
+// FÓRMULA: primer viernes = 1 + ((5 − día de la semana del día 1 + 7) mod 7)   (5 = viernes; domingo = 0)
+//          tercer viernes = primer viernes + 14 días (dos semanas después).
+// EJEMPLO: dic-2026 empieza en martes (2) → 1 + ((5 − 2 + 7) mod 7) = 1 + 3 = día 4 → 4 + 14 = 18 de diciembre.
 export const tercerViernes = (anio, mes) => {
     const d = new Date(Date.UTC(anio, mes, 1));
     const primerViernes = 1 + ((5 - d.getUTCDay() + 7) % 7);
@@ -25,6 +36,8 @@ export const tercerViernes = (anio, mes) => {
 };
 
 /** Los próximos n vencimientos mensuales (tercer viernes) a partir de hoy (incluye hoy si es vencimiento). */
+// proximosOpex: recorre mes por mes (máximo 24 meses para no ciclarse) hasta juntar n fechas que no hayan pasado.
+//   (mes + k) / 12 → cuántos años brincar; (mes + k) mod 12 → qué mes (0 = enero ... 11 = diciembre).
 export const proximosOpex = (hoy, n = 3) => {
     const d = new Date(`${hoy}T00:00:00Z`);
     const out = [];
@@ -36,6 +49,7 @@ export const proximosOpex = (hoy, n = 3) => {
 };
 
 /** Juntas FOMC dentro de los próximos `dias` días. */
+// proximasFomc: juntas de la Fed entre hoy y hoy + 120 días (≈ 4 meses, el horizonte típico de las opciones que analizamos).
 export const proximasFomc = (hoy, dias = 120) => {
     const limite = iso(new Date(Date.parse(`${hoy}T00:00:00Z`) + dias * DIA));
     return FOMC.filter((f) => f >= hoy && f <= limite);
@@ -54,6 +68,7 @@ export const resumirDividendos = (lista, hoy) => {
 };
 
 /** Próxima fecha de resultados con Finnhub (opcional). null si no hay llave o no hay fecha. */
+// proximosResultados: Finnhub es OPCIONAL. Sin FINNHUB_API_KEY regresa null (no inventamos fechas).
 const proximosResultados = async (ticker, hoy) => {
     const llave = process.env.FINNHUB_API_KEY;
     if (!llave) return null;
@@ -71,6 +86,8 @@ const proximosResultados = async (ticker, hoy) => {
 };
 
 // GET /calendario?ticker=WMT
+// obtenerCalendario: ventana de dividendos = 400 días hacia atrás (para ver el último pagado, > 1 año)
+//   y 120 días hacia adelante (para el próximo).
 export const obtenerCalendario = async (query = {}, ahora = new Date()) => {
     const ticker = String(query.ticker ?? '').trim().toUpperCase();
     if (!ticker) throw boom.badRequest('ticker es obligatorio (ej. ?ticker=WMT).');

@@ -1,12 +1,22 @@
+// =====================================================================================================
+// ARCHIVO: services/valuar.service.js  →  VALUAR UNA OPCIÓN (BLACK-SCHOLES + BINOMIAL)
+// QUÉ HACE: con S, K, T, r, σ y q calcula el precio teórico con [Black-Scholes] y con el árbol [Binomial CRR],
+//   más las griegas; guarda el detalle en Mongo y un resumen en Supabase (resultados_valuacion).
+// POR QUÉ DOS MODELOS: Black-Scholes es exacto para opciones europeas; el binomial también sirve para americanas
+//   (que se pueden ejercer antes). Si los dos se parecen, el cálculo está bien.
+// =====================================================================================================
 import boom from '@hapi/boom';
 import Valuacion from '../models/Valuacion.js';
 import { precioBS, griegas, precioBinomial } from '../quant/valuar.js';
 import resultadosService from './resultadosValuacion.service.js';
 
 const redondear = (n, d = 6) => (Number.isFinite(n) ? Number(n.toFixed(d)) : n);
+// MS_POR_ANIO = 365 × 24 × 60 × 60 × 1000 (para pasar fechas a años).
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 
 // Valida y normaliza las entradas
+// VARIABLES: S = precio del subyacente, K = strike, r = tasa libre de riesgo, q = dividendos (0 si no mandan),
+//   pasos = ramas del árbol (200 por defecto, entre 10 y 2000), americana = true si se puede ejercer antes, T = años.
 const prepararEntradas = (body = {}) => {
     const tipo = String(body.tipo || '').toUpperCase();
     if (!['CALL', 'PUT'].includes(tipo)) {
@@ -45,6 +55,7 @@ const prepararEntradas = (body = {}) => {
 
 // Guarda el resumen en resultados_valuacion (Supabase) para que la PWA lo lea: una fila por modelo.
 // Si Supabase falla NO se pierde la valuación (ya está en Mongo): se responde 201 con el motivo.
+// guardarResumenEnSupabase: 2 filas (una por modelo). Si Supabase falla NO se pierde nada: la valuación ya está en Mongo.
 const guardarResumenEnSupabase = async (body, e, sigma, bs, bin, g) => {
     if (!e.ticker) {
         return { guardado: false, motivo: 'No se guardó en resultados_valuacion: falta el ticker.' };
@@ -89,6 +100,7 @@ export const valuar = async (body) => {
     const sigma = Number(body.volatilidad);
     if (!(sigma > 0)) throw boom.badRequest('volatilidad debe ser un número mayor a 0 (ej. 0.25).');
 
+    // bs = precio Black-Scholes; bin = precio binomial; g = griegas (delta, gamma, theta, vega, rho). diferencia = bin − bs.
     const bs = precioBS(e.tipo, e.S, e.K, e.T, e.r, sigma, e.q);
     let bin;
     try {

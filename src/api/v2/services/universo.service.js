@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/universo.service.js  →  UNIVERSO AUTOMÁTICO (LAS 500 ACCIONES QUE SE REVISAN)
+// QUÉ HACE: arma sola la lista de empresas que revisan las estrategias, como un embudo:
+//   todas las de Alpaca con opciones → quita OTC, fondos y tickers raros → quita precio < $5 → top 500 por volumen en dólares.
+// POR QUÉ: antes era una lista fija de 30; así siempre están las más negociadas (más líquidas = spreads más chicos).
+// =====================================================================================================
 // Universo automático de las recomendaciones: las empresas que revisan las 4 estrategias.
 // Antes era una lista fija (utils/sp500.js, 30 empresas). Ahora se arma sola con un embudo:
 //   1. Alpaca regresa TODAS las acciones activas con opciones (miles).
@@ -11,15 +17,19 @@ import Etiqueta from '../models/Etiqueta.js';
 import * as alpacaUniverso from './brokers/alpaca.universo.js';
 import { limpiarNombre } from './empresas.service.js';
 
+// NÚMEROS [Equipo]: 500 empresas (≈ el tamaño del S&P 500); precio mínimo $5 (las "penny stocks" tienen opciones sin mercado);
+//   se rearma cada 24 h; si falla, no se reintenta antes de 30 min.
 export const TAMANO_UNIVERSO = 500;           // empresas que revisan las estrategias
 export const CLAVE_ETIQUETA = 'universo_auto';
 const CLAVE_NOMBRES = 'universo_auto_nombres';
 const PRECIO_MINIMO = 5;                      // las acciones de centavos tienen opciones casi sin mercado
 const VIGENCIA_MS = 24 * 60 * 60 * 1000;      // la lista se arma una vez al día
 const REINTENTO_MS = 30 * 60 * 1000;          // si falló, no se vuelve a intentar antes de 30 minutos
+// BOLSAS: solo bolsas grandes de EE.UU. (sin OTC). TICKER_VALIDO: 1 a 5 letras y opcional ".B" (fuera warrants y units).
 const BOLSAS = new Set(['NYSE', 'NASDAQ', 'ARCA', 'AMEX', 'BATS']); // sin OTC
 const TICKER_VALIDO = /^[A-Z]{1,5}(\.[A-Z])?$/;                    // AAPL, BRK.B (fuera warrants, units, etc.)
 // ETFs y fondos: no son empresas (y los apalancados tienen un comportamiento muy distinto)
+// ES_FONDO: si el nombre dice ETF, Fund, iShares, 2X, 3X... es un fondo, no una empresa → se quita.
 const ES_FONDO = /\b(ETFs?|ETNs?|ETPs?|Fund|Index|Trust Units?)\b|iShares|ProShares|Direxion|SPDR|Invesco QQQ|Vanguard|GraniteShares|Leveraged|2X|3X/i;
 
 let memoria = null;   // { tickers, nombres: { TICKER: nombre }, actualizado_en (ms), revisadas, fuente }
@@ -27,6 +37,7 @@ let enCurso = null;   // promesa del armado en curso (para no armarlo dos veces 
 let ultimoFallo = 0;
 
 /** Pasos 2 a 4 del embudo con datos ya descargados (función pura, se prueba sin Alpaca). */
+// elegirEmpresas (función pura): filtra → ordena por volumen en dólares de mayor a menor → toma los primeros 500.
 export const elegirEmpresas = (activos, volumenes, tamano = TAMANO_UNIVERSO) => {
     const candidatas = (activos ?? []).filter((a) => a.tradable
         && BOLSAS.has(a.exchange)
@@ -47,6 +58,7 @@ const armar = async () => {
     const volumenes = await alpacaUniverso.obtenerVolumenes(candidatas.map((a) => a.symbol));
     const tickers = elegirEmpresas(candidatas, volumenes);
     // Si Alpaca regresó casi nada (respuesta rara), no se reemplaza la lista buena que ya había
+    // Si Alpaca regresó menos de 50 útiles, algo raro pasó: se conserva la lista buena anterior.
     if (tickers.length < 50) throw new Error(`Alpaca solo regresó ${tickers.length} empresas útiles.`);
     const nombreDe = new Map(candidatas.map((a) => [a.symbol, limpiarNombre(a.name)]));
     const nombres = Object.fromEntries(tickers.map((t) => [t, nombreDe.get(t) || t]));
@@ -109,6 +121,7 @@ const rearmar = () => {
  * - Lista vieja: se regresa la vieja y se rearma en segundo plano (no hace esperar a nadie).
  * - Sin lista: se espera el primer armado (solo pasa la primera vez).
  */
+// obtenerUniversoAuto: lista vigente → al instante; lista vieja → la regresa y rearma en segundo plano; sin lista → espera la primera.
 export const obtenerUniversoAuto = async () => {
     memoria ??= await leerGuardada();
     const puedeReintentar = Date.now() - ultimoFallo >= REINTENTO_MS;

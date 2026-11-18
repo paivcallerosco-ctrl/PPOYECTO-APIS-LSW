@@ -1,3 +1,14 @@
+// =====================================================================================================
+// ARCHIVO: quant/multipierna.js  →  MOTOR PARA POSICIONES DE VARIAS OPCIONES ("PIERNAS")
+// QUÉ: recibe varias opciones juntas (ej. compro 1 call 100 y vendo 2 calls 110) y calcula cuánto ganas o
+//      pierdes según el precio final, los puntos de equilibrio (breakevens), la ganancia y pérdida máximas,
+//      las griegas de toda la posición, la curva de P/L y escenarios.
+// POR QUÉ: Ratio Spread, Backspread, PMCC, Wheel y Gamma son combinaciones de piernas; este motor sirve a todas.
+// P/L = "profit and loss" = ganancia o pérdida. Todo va POR ACCIÓN; "por_contrato" = × 100.
+// FÓRMULA BASE: P/L = Σ signo × cantidad × (valor de la pierna − prima pagada)
+//   signo +1 = la compraste; −1 = la vendiste.
+//   EJEMPLO: compro call 100 a $5 y el precio termina en 112 → +1 × 1 × (12 − 5) = +7 por acción = +$700.
+// =====================================================================================================
 // Motor multi-pierna (Fase 1): matemáticas puras, sin Express, sin base de datos y sin boom.
 // Los errores de entrada se lanzan como RangeError; los services los convierten en boom.badRequest.
 //
@@ -12,6 +23,12 @@
 //   ese día valen su intrínseco y las demás se valúan con Black-Scholes con el tiempo que les resta.
 import { precioBS, griegas } from './valuar.js';
 
+// MS_POR_ANIO = milisegundos en un año (365 días × 24 h × 60 min × 60 s × 1000 ms) para pasar fechas a años.
+// MULTIPLICADOR = 100 acciones por contrato (regla de la OCC).
+// EPS_T = 0.000000001 años: dos vencimientos que difieren menos que eso son el mismo.
+// EPS_PL = 0.000000000001: diferencia de P/L tan chica que se toma como igual (evita errores de redondeo).
+// PUNTOS_REJILLA = 4000 precios para barrer la curva [Equipo]: suficientes para encontrar máximos y mínimos
+//   con precisión de centavos sin tardar.
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 const MULTIPLICADOR = 100; // 1 contrato = 100 acciones
 const EPS_T = 1e-9; // dos T que difieren menos que esto se consideran el mismo vencimiento
@@ -21,6 +38,9 @@ const PUNTOS_REJILLA = 4000;
 // ---------- Validación ----------
 
 // Valida y normaliza las piernas (estructura, sin mercado). Devuelve una copia normalizada.
+// validarPiernas: revisa que cada pierna venga bien (COMPRA/VENTA, CALL/PUT, strike > 0, cantidad entera ≥ 1,
+//   prima ≥ 0, iv > 0, T > 0). Si algo está mal lanza RangeError con el campo exacto ("piernas[1].strike ...").
+//   Regresa una copia limpia con "signo" (+1 compra, −1 venta). "et" = etiqueta para el mensaje de error.
 export const validarPiernas = (piernas) => {
     if (!Array.isArray(piernas) || piernas.length === 0) {
         throw new RangeError('piernas debe ser un arreglo con al menos una pierna.');
@@ -84,6 +104,8 @@ export const validarPiernas = (piernas) => {
 };
 
 // Valida y normaliza el mercado.
+// validarMercado: revisa los datos del mercado: precio de la acción (S > 0), tasa libre de riesgo (r),
+//   dividendos (q, 0 si no vienen), volatilidad (> 0), T y la fecha de referencia ("hoy", por defecto ahora).
 const validarMercado = (mercado) => {
     if (mercado === null || typeof mercado !== 'object') {
         throw new RangeError('mercado debe ser un objeto.');
@@ -122,6 +144,7 @@ const validarMercado = (mercado) => {
     return { S, r, q, volatilidad, T, fecha_vencimiento: mercado.fecha_vencimiento ?? null, referencia };
 };
 
+// aniosHasta: cuántos años faltan para una fecha. EJEMPLO: 30 días → 30 × 86,400,000 ms / MS_POR_ANIO ≈ 0.082.
 const aniosHasta = (fecha, referencia, etiqueta) => {
     const f = new Date(fecha);
     if (isNaN(f)) throw new RangeError(`${etiqueta} no es una fecha válida.`);
@@ -129,6 +152,8 @@ const aniosHasta = (fecha, referencia, etiqueta) => {
 };
 
 // T de una pierna: su T > su fecha_vencimiento > mercado.T > mercado.fecha_vencimiento
+// tiempoPierna: de dónde sale el T de cada pierna, en este orden de prioridad:
+//   T de la pierna → su fecha de vencimiento → T del mercado → fecha del mercado. Si no hay ninguno, error.
 const tiempoPierna = (pierna, mercado, i) => {
     let T;
     if (pierna.T !== null) T = pierna.T;
@@ -143,6 +168,10 @@ const tiempoPierna = (pierna, mercado, i) => {
 // ---------- Valuación ----------
 
 // Valor de una opción por acción con t años restantes (t = 0 → valor intrínseco).
+// valorPata: cuánto vale UNA opción por acción.
+//   Ya vencida (t ≈ 0) → valor intrínseco: CALL máx(S − K, 0), PUT máx(K − S, 0).
+//   Acción en 0 → CALL vale 0; PUT vale K traído a hoy (no se puede sacar logaritmo de 0).
+//   Si no → Black-Scholes.
 const valorPata = (tipo, S, K, t, r, sigma, q) => {
     if (t <= EPS_T) return tipo === 'CALL' ? Math.max(S - K, 0) : Math.max(K - S, 0);
     if (S <= 0) return tipo === 'CALL' ? 0 : K * Math.exp(-r * t); // log(0) no existe
@@ -150,11 +179,14 @@ const valorPata = (tipo, S, K, t, r, sigma, q) => {
 };
 
 // Completa cada pierna con T, volatilidad, prima (mercado o modelo) y griegas.
+// valuarPiernas: completa cada pierna con su T, volatilidad, prima y griegas (lo usan los services).
 export const valuarPiernas = (piernas, mercado) => {
     const m = validarMercado(mercado);
     return valuarInterno(validarPiernas(piernas), m);
 };
 
+// valuarInterno: si la pierna trae prima del mercado se usa ("MERCADO"); si no, la de Black-Scholes ("MODELO").
+//   sigma = la IV de la pierna o, si no trae, la volatilidad del mercado.
 const valuarInterno = (piernasValidas, m) =>
     piernasValidas.map((p, i) => {
         const T = tiempoPierna(p, m, i);
@@ -175,6 +207,7 @@ const valuarInterno = (piernasValidas, m) =>
     });
 
 // Deja lista la entrada: piernas valuadas + mercado normalizado.
+// preparar: valida mercado y piernas y las valúa; lo usan todas las funciones públicas de abajo.
 const preparar = (piernas, mercado) => {
     const m = validarMercado(mercado);
     return { legs: valuarInterno(validarPiernas(piernas), m), m };
@@ -182,9 +215,12 @@ const preparar = (piernas, mercado) => {
 
 // ---------- P/L ----------
 
+// menorT: el vencimiento más cercano de todas las piernas (ahí se mide "al vencimiento").
 const menorT = (legs) => Math.min(...legs.map((p) => p.T));
 
 // P/L por acción al vencimiento más cercano para un precio final S.
+// plVencimiento: P/L si el precio termina en S el día del vencimiento más cercano.
+//   Las piernas que vencen después se valúan con Black-Scholes con el tiempo que les queda ("restante").
 const plVencimiento = (legs, m, S, Tmin) => {
     let total = 0;
     for (const p of legs) {
@@ -195,6 +231,7 @@ const plVencimiento = (legs, m, S, Tmin) => {
 };
 
 // P/L por acción de hoy (mark-to-market con el tiempo completo de cada pata).
+// plHoy: P/L si HOY el precio fuera S (todas con su tiempo completo).
 const plHoy = (legs, m, S) => {
     let total = 0;
     for (const p of legs) {
@@ -203,6 +240,7 @@ const plHoy = (legs, m, S) => {
     return total;
 };
 
+// validarPrecio: el precio final debe ser número ≥ 0.
 const validarPrecio = (precio) => {
     const S = Number(precio);
     if (!Number.isFinite(S) || S < 0) throw new RangeError('precioFinal debe ser un número mayor o igual a 0.');
@@ -224,6 +262,8 @@ export const pagoHoy = (piernas, mercado, precioFinal) => {
 // ---------- Análisis ----------
 
 // Rejilla ordenada de precios: uniforme en [0, hi] más 0, S y todos los strikes.
+// construirRejilla: lista de precios a revisar: 4000 parejos de 0 a "hi", más 0, el precio actual y cada strike
+//   (en los strikes es donde la curva dobla, por eso se agregan exactos). Set = sin repetidos.
 const construirRejilla = (legs, m, hi) => {
     const set = new Set([0, m.S, hi, ...legs.map((p) => p.strike)]);
     for (let i = 0; i <= PUNTOS_REJILLA; i++) set.add((hi * i) / PUNTOS_REJILLA);
@@ -231,6 +271,8 @@ const construirRejilla = (legs, m, hi) => {
 };
 
 // Raíz de f en [a, b] por bisección (f(a) y f(b) de signo contrario).
+// biseccion: encuentra dónde f vale 0 entre a y b partiendo el intervalo a la mitad 100 veces
+//   (100 mitades = precisión de sobra). Se usa para afinar los breakevens.
 const biseccion = (f, a, b) => {
     let fa = f(a);
     for (let i = 0; i < 100; i++) {
@@ -242,10 +284,16 @@ const biseccion = (f, a, b) => {
     return (a + b) / 2;
 };
 
+// sumaPor: suma una griega de todas las piernas: Σ signo × cantidad × griega.
 const sumaPor = (legs, campo) => legs.reduce((acc, p) => acc + p.signo * p.cantidad * p.griegas[campo], 0);
 
 // Análisis completo de la posición: crédito neto, breakevens, ganancia/pérdida máxima (o ilimitada),
 // griegas netas y totales por contrato (×100).
+// analizarPosicion: el análisis completo de la posición.
+//   creditoNeto = primas que cobras − primas que pagas (positivo = te pagan al abrir).
+//     EJEMPLO ratio 1×2: compras 1 call a $5 y vendes 2 a $3 → −5 + 6 = +1 de crédito.
+//   pendienteFinal = Σ signo × cantidad de los CALLS: si el precio sube sin fin, el P/L sube (>0) o baja (<0)
+//     sin límite. Los puts no cuentan porque el precio no baja de 0.
 export const analizarPosicion = (piernas, mercado) => {
     const { legs, m } = preparar(piernas, mercado);
     const Tmin = menorT(legs);
@@ -260,6 +308,7 @@ export const analizarPosicion = (piernas, mercado) => {
     const perdidaIlimitada = pendienteFinal < 0;
 
     // Barrido del P/L al vencimiento
+    // hi = 3 × el mayor entre el precio y los strikes: hasta dónde se barre la curva [Equipo]; más allá ya es recta.
     const hi = Math.max(m.S, ...legs.map((p) => p.strike)) * 3;
     const rejilla = construirRejilla(legs, m, hi);
     const valores = rejilla.map(f);
@@ -272,6 +321,8 @@ export const analizarPosicion = (piernas, mercado) => {
     }
 
     // Breakevens: ceros de la curva (cruces de signo entre nodos, refinados por bisección)
+    // Breakevens (P/L = 0): donde la curva cambia de signo entre dos precios de la rejilla, se afina con bisección.
+    //   "agregar" evita repetir puntos a menos de 0.000001 de distancia.
     const breakevens = [];
     const agregar = (x) => {
         if (!breakevens.some((b) => Math.abs(b - x) < 1e-6)) breakevens.push(x);
@@ -284,6 +335,8 @@ export const analizarPosicion = (piernas, mercado) => {
         }
     }
     // Cola lineal: si la curva aún no cruza el cero en `hi` y la pendiente lo lleva a cruzarlo después
+    // Si al final la curva todavía no cruzó el 0 pero va hacia él, se calcula el cruce con la recta:
+    //   x = hi − P/L(hi) / pendiente.
     const fHi = valores[valores.length - 1];
     if (pendienteFinal !== 0 && fHi * pendienteFinal < 0) agregar(hi - fHi / pendienteFinal);
     breakevens.sort((a, b) => a - b);
@@ -301,6 +354,8 @@ export const analizarPosicion = (piernas, mercado) => {
     };
 
     // Avisos
+    // Avisos para el usuario: vencimientos distintos (resultados aproximados), pérdida ilimitada, piernas vendidas
+    //   sin cubrir (Alpaca puede rechazar la orden) y primas que salieron del modelo y no del mercado.
     const avisos = [];
     const distintos = legs.some((p) => Math.abs(p.T - Tmin) > EPS_T);
     if (distintos) {
@@ -347,6 +402,8 @@ export const analizarPosicion = (piernas, mercado) => {
 // ---------- Curva y escenarios ----------
 
 // Curva de P/L (por acción) con precios de 60% a 140% de S: al vencimiento y de hoy.
+// curvaPL: puntos para dibujar la curva de P/L, de 60% a 140% del precio actual en 41 puntos [Equipo]
+//   (41 = cada 2%). Da el P/L al vencimiento y el de hoy. Límite de 2 a 1000 puntos.
 export const curvaPL = (piernas, mercado, { desde = 0.6, hasta = 1.4, puntos = 41 } = {}) => {
     if (!(desde > 0) || !(hasta > desde)) throw new RangeError('desde y hasta deben cumplir 0 < desde < hasta.');
     if (!Number.isInteger(puntos) || puntos < 2 || puntos > 1000) {
@@ -368,6 +425,8 @@ export const curvaPL = (piernas, mercado, { desde = 0.6, hasta = 1.4, puntos = 4
 
 // Escenarios: precio −10%, −5%, 0, +5%, +10% y volatilidad +20 y −10 puntos (P/L por acción).
 // En los de volatilidad las primas pagadas/cobradas NO cambian; solo se revalúan las patas.
+// escenarios: ¿qué pasa si...? Precio −10%, −5%, igual, +5%, +10%; y volatilidad +20 puntos y −10 puntos [Equipo].
+//   0.01 = volatilidad mínima (1%) para que nunca sea 0 o negativa.
 export const escenarios = (piernas, mercado) => {
     const { legs, m } = preparar(piernas, mercado);
     const Tmin = menorT(legs);
@@ -400,6 +459,11 @@ export const escenarios = (piernas, mercado) => {
 //   valúa con el tiempo que le resta (la última columna coincide con el P/L al vencimiento).
 // eje 'VOLATILIDAD': columnas = cambios de volatilidad (en puntos decimales, ej. 0.10 = +10 puntos) con
 //   P/L de hoy; piso de 0.01 en la volatilidad aplicada. Las primas pagadas/cobradas no cambian.
+// matrizPL: tabla de P/L para graficar como mapa de calor.
+//   eje 'DIAS': filas = precios, columnas = días que pasan (de hoy al vencimiento). Muestra el desgaste por tiempo.
+//   eje 'VOLATILIDAD': columnas = cambios de volatilidad (−10, −5, 0, +10, +20 puntos por defecto).
+//   Límites: 2 a 201 precios, 2 a 60 columnas de días, 1 a 30 cambios de volatilidad [Equipo, para no saturar].
+//   dias de cada columna = años transcurridos × 365.
 export const matrizPL = (
     piernas,
     mercado,
@@ -464,6 +528,11 @@ export const matrizPL = (
 // Traduce variante, tipo, K1, K2 y ratio a piernas.
 // RATIO: COMPRA `corto` en K1 y VENTA `largo` en K2. BACKSPREAD: VENTA `corto` en K1 y COMPRA `largo` en K2.
 // Calls: K1 < K2. Puts: K1 > K2. Ratio por defecto 1:2, enteros ≥ 1 y distintos.
+// construirPiernasRatio: arma las 2 piernas de un Ratio Spread o un Backspread.
+//   RATIO: COMPRAS 1 en K1 y VENDES 2 en K2 (apuestas a que el precio llegue cerca de K2 sin pasarse mucho).
+//   BACKSPREAD: al revés, VENDES 1 en K1 y COMPRAS 2 en K2 (apuestas a un movimiento grande).
+//   Calls: K1 < K2. Puts: K1 > K2. Ratio por defecto 1:2 (el más común); deben ser enteros distintos.
+//   EJEMPLO: RATIO CALL K1 = 100, K2 = 110 → compra 1 call 100 y vende 2 calls 110.
 export const construirPiernasRatio = ({ variante, tipo, k1, k2, ratio = { corto: 1, largo: 2 }, fecha_vencimiento } = {}) => {
     const v = String(variante ?? '').trim().toUpperCase();
     if (!['RATIO', 'BACKSPREAD'].includes(v)) throw new RangeError('variante debe ser RATIO o BACKSPREAD.');

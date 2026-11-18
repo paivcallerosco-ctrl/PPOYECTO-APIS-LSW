@@ -1,3 +1,7 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/webullSimulado.js  →  WEBULL DE MENTIRA PARA PROBAR SIN CUENTA
+// TODO LO DE AQUÍ ES INVENTADO: precios, velas, opciones y órdenes. Solo sirve para probar x-broker: webull.
+// =====================================================================================================
 // Webull SIMULADO dentro del backend: si en el .env NO hay WEBULL_APP_KEY / WEBULL_APP_SECRET, al arrancar el servidor
 // se levanta un "Webull de mentira" en http://127.0.0.1:5399 y el adaptador de Webull se apunta a él.
 // Así x-broker: webull funciona SIN cuenta ni llaves (precios, velas, opciones, cuenta y órdenes inventados).
@@ -10,16 +14,21 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import config from '../../../../config/config.js';
 
+// PUERTO 5399 [Equipo]: un puerto libre cualquiera. SEG_PARA_LLENAR 5: las órdenes se "llenan" a los 5 segundos.
 const PUERTO = Number(process.env.WEBULL_SIMULADO_PUERTO) || 5399;
 
 const CUENTA = 'WB-SIMULADO-1';
 const SEG_PARA_LLENAR = 5;
 
 // ---------- Precios inventados, siempre los mismos para el mismo ticker ----------
+// semilla: convierte el ticker en un número (hash × 31, como en Java) para que el mismo ticker dé siempre los mismos precios.
+// aleatorio: generador "congruencial lineal" [Estándar, Numerical Recipes]: s = s × 1664525 + 1013904223; ÷ 2^32 → 0 a 1.
 const semilla = (t) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const aleatorio = (s) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
 const DIA = 86400e3;
 const memoriaBarras = new Map();
+// barrasDe: ~520 días de velas sin sábados ni domingos. Precio inicial entre $20 y $400; cada día cambia hasta ±1.75 %
+//   ((r − 0.49) × 0.035, con un pequeño sesgo hacia arriba). Volumen entre 2 y 10 millones.
 const barrasDe = (ticker) => {
   const hoy = new Date().toISOString().slice(0, 10);
   const guardado = memoriaBarras.get(ticker);
@@ -43,6 +52,7 @@ const barrasDe = (ticker) => {
 const precio = (t) => barrasDe(t).at(-1).close;
 
 // ---------- Opciones: Black-Scholes con IV fija por ticker ----------
+// fn: la misma aproximación de la normal acumulada (Abramowitz y Stegun) que usa cadenaCompleta.js. bs: Black-Scholes con r = 4 %.
 const fn = (x) => { const t = 1 / (1 + 0.2316419 * Math.abs(x)); const d = 0.3989423 * Math.exp(-x * x / 2);
   const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; };
 const bs = (S, K, años, iv, call) => {
@@ -53,12 +63,16 @@ const bs = (S, K, años, iv, call) => {
   return { precio: Math.max(pr, 0.01), delta: call ? fn(d1) : fn(d1) - 1, gamma: pdf / (S * v), vega: S * pdf * Math.sqrt(T) / 100,
     theta: (-(S * pdf * iv) / (2 * Math.sqrt(T)) - (call ? 1 : -1) * r * K * Math.exp(-r * T) * fn(call ? d2 : -d2)) / 365 };
 };
+// ivDe: IV inventada fija por ticker, entre 22 % y 61 % (0.22 + 0 a 0.39).
 const ivDe = (t) => 0.22 + (semilla(t) % 40) / 100;
 const occ = (t, fecha, tipo, k) => `${t}${fecha.slice(2, 4)}${fecha.slice(5, 7)}${fecha.slice(8, 10)}${tipo[0]}${String(Math.round(k * 1000)).padStart(8, '0')}`;
 const leerOcc = (s) => { const m = /^([A-Z.]+)(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/.exec(s); if (!m) return null;
   return { t: m[1], fecha: `20${m[2]}-${m[3]}-${m[4]}`, tipo: m[5] === 'C' ? 'CALL' : 'PUT', k: Number(m[6]) / 1000 }; };
+// viernes: los próximos 10 viernes (los vencimientos semanales inventados).
 const viernes = () => { const out = []; const d = new Date(); d.setUTCHours(0, 0, 0, 0);
   while (out.length < 10) { d.setUTCDate(d.getUTCDate() + 1); if (d.getUTCDay() === 5) out.push(d.toISOString().slice(0, 10)); } return out; };
+// contratos: separación entre strikes según el precio: < $25 → 0.50, < $100 → 1, < $250 → 2.50, si no → 5.
+//   Strikes del 70 % al 130 % del precio.
 const contratos = (t, q) => {
   const S = precio(t); const paso = S < 25 ? 0.5 : S < 100 ? 1 : S < 250 ? 2.5 : 5;
   const out = [];
@@ -73,6 +87,7 @@ const contratos = (t, q) => {
   }
   return out;
 };
+// snapOpcion: bid/ask = precio ± 4 % (mínimo 1 centavo).
 const snapOpcion = (s) => {
   const o = leerOcc(s); if (!o) return null;
   const S = precio(o.t); const años = (new Date(`${o.fecha}T20:00:00Z`) - Date.now()) / (365 * DIA);

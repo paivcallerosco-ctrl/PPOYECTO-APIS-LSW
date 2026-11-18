@@ -1,3 +1,8 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/webull.adapter.js  →  CONEXIÓN CON WEBULL (OPENAPI)
+// GLOSARIO: App Key / App Secret = las "llaves" de Webull; firma (HMAC-SHA256) = un código que prueba que la petición la
+//   mandaste tú; nonce = número que se usa una sola vez; sandbox = cuenta de práctica.
+// =====================================================================================================
 // Adaptador de Webull (Fase 7) con la MISMA interfaz que alpaca.adapter.js: con x-broker: webull cualquier ruta usa
 // Webull sin cambiar los servicios. Recibe y regresa los datos con la forma de Alpaca y por dentro los traduce.
 //
@@ -53,6 +58,8 @@ export const esSandbox = () => /sandbox/i.test(new URL(urlApi()).hostname);
 const codificar = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 // Regresa los headers firmados. ahora y nonce se pueden fijar (pruebas con las firmas del SDK oficial).
+// firmar: 1) junta cabeceras + host + parámetros en orden alfabético, 2) si hay cuerpo le agrega su hash SHA-256,
+//   3) firma ese texto con HMAC-SHA256 usando "AppSecret&" como llave y lo pasa a base64 [Webull, SDK oficial].
 export const firmar = ({ host, ruta, query = {}, cuerpo = null, appKey, appSecret, ahora = new Date(), nonce = crypto.randomUUID() }) => {
     const headers = {
         'x-app-key': appKey,
@@ -150,6 +157,7 @@ const pedirCrudoUnico = async (metodo, base, ruta, { query, body, version = 'v3'
 // Cada reintento se vuelve a firmar (nuevo timestamp/nonce). Solo se reintentan lecturas (GET).
 let enCurso = 0;
 const cola = [];
+// tomarCupo: máximo 3 peticiones a Webull al mismo tiempo (WEBULL_CONCURRENCIA); las demás esperan en la cola.
 const tomarCupo = async () => {
     const max = Number(config.WEBULL_CONCURRENCIA) > 0 ? Number(config.WEBULL_CONCURRENCIA) : 3;
     if (enCurso >= max) await new Promise((r) => cola.push(r));
@@ -160,6 +168,8 @@ const soltarCupo = () => {
     if (siguiente) siguiente(); // el cupo pasa directo al siguiente en espera
     else enCurso -= 1;
 };
+// pedirCrudo: si Webull responde 429 (demasiadas peticiones) se espera 1500 × 2^intento ms (máx. 8 s) y se reintenta,
+//   hasta 5 veces y solo en lecturas (GET). Esto se llama "espera exponencial" (exponential backoff) [Práctica].
 const pedirCrudo = async (metodo, base, ruta, opciones = {}) => {
     const reintentos = metodo === 'GET' ? 5 : 0;
     for (let intento = 0; ; intento += 1) {
@@ -196,6 +206,7 @@ const asegurarToken = async () => {
 // Los datos de Webull ya llegan con 15 min de retraso, así que 30 s no cambian nada. Cuentas/órdenes nunca se cachean.
 const cacheDatos = new Map();
 export const limpiarCacheWebull = () => cacheDatos.clear();
+// pedirDatosConCache: guarda la respuesta 30,000 ms = 30 s; si piden lo mismo en ese tiempo se reutiliza.
 const pedirDatosConCache = (ruta, opciones) => {
     const ttl = config.WEBULL_CACHE_MS !== undefined && config.WEBULL_CACHE_MS !== '' ? Number(config.WEBULL_CACHE_MS) : 30000;
     const ejecutar = () => pedirCrudo('GET', urlDatos(), ruta, opciones);
@@ -584,6 +595,7 @@ export const obtenerSpot = async (tickers) => {
 // Barras diarias → { AAPL: [{ t, o, h, l, c, v }] }.
 // Doc oficial (POST /market-data/stocks/bars/list): máximo 20 símbolos por petición, count entero hasta 1200,
 // respuesta { result: [{ symbol, result: [{ time, open, high, low, close, volume }] }] } con números en texto.
+// 20 símbolos por petición: es el máximo que acepta Webull.
 const MAX_SIMBOLOS_BARRAS = 20;
 export const obtenerBars = async ({ symbols, limit = 25 } = {}) => {
     llaves();

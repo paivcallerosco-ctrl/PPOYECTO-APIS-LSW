@@ -1,3 +1,8 @@
+// =====================================================================================================
+// ARCHIVO: services/mapaMercado.service.js  →  MAPA DE CALOR DEL MERCADO (ESTILO FINVIZ)
+// QUÉ HACE: para ~150 empresas calcula precio, cambio de 1 día / 1 semana / 1 mes y volumen en dólares, y las agrupa por sector.
+// POR QUÉ: de un vistazo se ve qué sectores suben (verde) y cuáles bajan (rojo); el tamaño del cuadro = cuánto dinero se mueve.
+// =====================================================================================================
 // GET /mercado/mapa: "cómo va el mercado" para el mapa de calor de la PWA (estilo Finviz).
 // Universo: las TAMANO_MAPA acciones con opciones más negociadas en Alpaca (el mismo universo automático de las
 // recomendaciones, ver universo.service.js) + las empresas dadas de alta en la base (underlyings).
@@ -17,9 +22,12 @@ import { obtenerUniversoAuto } from './universo.service.js';
 import { sectoresDe, SECTOR_OTROS } from './sectores.service.js';
 
 // Cuántas empresas del universo automático se dibujan (con más, los cuadros chicos ya no se leen)
+// TAMANO_MAPA = 150 [Equipo]: con más empresas los cuadros quedan tan chicos que ya no se leen.
 export const TAMANO_MAPA = 150;
 
 // [ticker, nombre, sector] — lista de respaldo y fuente de nombres y sectores de las empresas conocidas
+// UNIVERSO_MAPA: lista fija [ticker, nombre, sector] de empresas grandes del S&P 500 (11 sectores estándar GICS, traducidos).
+//   Se usa como respaldo si no hay universo automático, y para dar nombre y sector bonitos a las conocidas.
 export const UNIVERSO_MAPA = [
     ['AAPL', 'Apple', 'Tecnología'], ['MSFT', 'Microsoft', 'Tecnología'], ['NVDA', 'NVIDIA', 'Tecnología'], ['AVGO', 'Broadcom', 'Tecnología'],
     ['ORCL', 'Oracle', 'Tecnología'], ['CRM', 'Salesforce', 'Tecnología'], ['ADBE', 'Adobe', 'Tecnología'], ['AMD', 'AMD', 'Tecnología'],
@@ -54,13 +62,17 @@ export const UNIVERSO_MAPA = [
     ['NEE', 'NextEra Energy', 'Servicios públicos'], ['DUK', 'Duke Energy', 'Servicios públicos'], ['SO', 'Southern Co.', 'Servicios públicos'],
 ];
 
+// VIGENCIA_MS = 5 × 60 × 1000 = 5 minutos [Equipo]: el mapa se recalcula como máximo cada 5 min (no hay que pedirlo en cada clic).
 const VIGENCIA_MS = 5 * 60 * 1000;
 const memoria = new Map(); // broker → { hasta, promesa }
 
+// r4 = redondea a 4 decimales. cambio(c, atras) = último cierre / cierre de hace "atras" velas − 1.
+//   EJEMPLO: cierre hoy 105, hace 5 velas 100 → 105/100 − 1 = 0.05 = +5 % en la semana.
 const r4 = (x) => (Number.isFinite(x) ? Math.round(x * 10000) / 10000 : null);
 const cambio = (c, atras) => (c.length > atras && c[c.length - 1 - atras] > 0 ? r4(c[c.length - 1] / c[c.length - 1 - atras] - 1) : null);
 
 // Empresas dadas de alta en la base que no estén en el universo (si Mongo no responde, se sigue sin ellas)
+// empresasDeLaBase: agrega las empresas dadas de alta en Mongo (underlyings). maxTimeMS(3000) = si Mongo tarda más de 3 s, se sigue sin ellas.
 const empresasDeLaBase = async () => {
     if (mongoose.connection.readyState !== 1) return [];
     try {
@@ -72,6 +84,7 @@ const empresasDeLaBase = async () => {
 const CONOCIDAS = new Map(UNIVERSO_MAPA.map(([t, nombre, sector]) => [t, { nombre, sector }]));
 
 // Empresas del mapa: las más negociadas de Alpaca (universo automático) o, si no hay, la lista fija
+// empresasDelMapa: las 150 más negociadas de Alpaca (universo automático) o, si no hay, la lista fija.
 const empresasDelMapa = async () => {
     const auto = await obtenerUniversoAuto().catch(() => null);
     if (!auto?.tickers?.length) return { lista: UNIVERSO_MAPA, fuente_lista: 'lista_fija' };
@@ -85,6 +98,7 @@ const empresasDelMapa = async () => {
     return { lista, fuente_lista: 'alpaca' };
 };
 
+// calcular: junta las listas sin repetir y pide las velas de TODAS en una sola petición (30 velas, 50 días naturales ≈ 1.5 meses).
 const calcular = async () => {
     const [{ lista: base, fuente_lista: fuenteLista }, extra] = await Promise.all([empresasDelMapa(), empresasDeLaBase()]);
     const vistos = new Set();
@@ -99,10 +113,13 @@ const calcular = async () => {
         if (b.length < 2) continue;
         const c = b.map((x) => Number(x.c));
         const ult = b.slice(-20);
+        // volumen en dólares (promedio 20 días) = suma de (cierre × volumen) de las últimas 20 velas / 20.
+        //   20 velas ≈ 1 mes bursátil. Es el tamaño del cuadro en el mapa.
         const volumenUsd = ult.reduce((s, x) => s + Number(x.c) * Number(x.v || 0), 0) / ult.length;
         empresas.push({
             ticker, nombre, sector,
             precio: c[c.length - 1],
+            // 1 vela = 1 día, 5 velas = 1 semana (5 días hábiles), 21 velas = 1 mes (≈ 21 días hábiles).
             cambio_1d: cambio(c, 1),
             cambio_1s: cambio(c, 5),
             cambio_1m: cambio(c, 21),
@@ -116,6 +133,8 @@ const calcular = async () => {
     }
 
     // Resumen por sector: cambio promedio ponderado por volumen en dólares
+    // Cambio del sector = promedio PONDERADO por volumen en dólares: Σ(cambio × volumen) / Σ(volumen).
+    //   Así una empresa enorme pesa más que una chica (igual que un índice).
     const sectores = {};
     for (const e of empresas) {
         const s = (sectores[e.sector] ??= { sector: e.sector, empresas: 0, peso: 0, suma_1d: 0, suben: 0, bajan: 0 });
@@ -148,6 +167,8 @@ const calcular = async () => {
     };
 };
 
+// obtenerMapa: guarda la PROMESA (no el resultado) 5 minutos por broker; si llegan 10 peticiones juntas, se calcula una sola vez.
+//   ?refrescar=true obliga a recalcular. Si el cálculo falla, se borra de la memoria para no guardar el error.
 export const obtenerMapa = async (query = {}) => {
     const clave = nombreBroker('alpaca'); // caché independiente para Alpaca y Webull
     const m = memoria.get(clave);

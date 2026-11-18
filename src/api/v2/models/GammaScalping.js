@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARCHIVO: models/GammaScalping.js  →  COLECCIÓN gamma_scalpings
+// QUÉ: guarda cada posición de Gamma Scalping: sus opciones, reglas de cobertura, órdenes, ajustes y cierre.
+// POR QUÉ: la estrategia se vive día a día (rebalanceos); aquí queda el historial completo para calcular el P/L.
+// CÓMO SE LEE UN MODELO DE MONGOOSE:
+//   Schema = el "molde" de cada documento que se guarda en MongoDB (qué campos tiene y de qué tipo).
+//   type = tipo de dato (String, Number, Date, Boolean); required = obligatorio; min/max = límites;
+//   enum = solo se aceptan esos valores; uppercase = lo pasa a mayúsculas; trim = quita espacios de las orillas;
+//   default = valor si no lo mandan; unique = no se puede repetir.
+//   timestamps: true = Mongo agrega solo createdAt (creado) y updatedAt (actualizado).
+//   versionKey: false = no agrega el campo interno __v.
+//   mongoose.model(nombre, schema, colección) = conecta el molde con la colección (la "tabla") de Mongo.
+// =====================================================================================================
 import mongoose from 'mongoose';
 
 // Pierna de la posición (tal como la valuó el motor al crear la posición)
@@ -44,6 +57,8 @@ const gammaScalpingSchema = new mongoose.Schema(
         },
 
         // Reglas de cobertura
+        // Valores por defecto [Equipo], los mismos de quant/gammaScalping.js: rebalancear al pasar de 10 acciones de
+        // delta, costo 0.005 dólares por acción y 0.65 dólares por contrato.
         umbral_delta_acciones: { type: Number, default: 10, min: 0 }, // se rebalancea si |delta total| supera estas acciones
         costo_por_accion: { type: Number, default: 0.005, min: 0 },   // comisión + deslizamiento por acción operada (USD)
         costo_por_contrato: { type: Number, default: 0.65, min: 0 },  // comisión por contrato (USD)

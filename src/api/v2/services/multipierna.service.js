@@ -1,3 +1,8 @@
+// =====================================================================================================
+// ARCHIVO: services/multipierna.service.js  →  MÉTRICAS Y MATRIZ DE POSICIONES CON VARIAS PIERNAS
+// QUÉ HACE: lee las piernas (de la URL o del JSON), se las pasa al motor quant/multipierna.js y da formato a la respuesta.
+// POR QUÉ: las cuentas viven en quant/; aquí solo se traduce la entrada y se redondea la salida.
+// =====================================================================================================
 import boom from '@hapi/boom';
 import {
     analizarPosicion,
@@ -7,9 +12,11 @@ import {
 // ---------- Utilidades compartidas (las usa también ratioSpread.service.js) ----------
 
 // Redondeo que respeta null (ganancia/pérdida ilimitada) y valores no numéricos
+// redondear: a d decimales (4 por defecto). Si es null (ganancia o pérdida ILIMITADA) lo deja como null.
 export const redondear = (n, d = 4) => (typeof n === 'number' && Number.isFinite(n) ? Number(n.toFixed(d)) : n);
 
 // Los RangeError del motor se convierten en 400; cualquier otro error se relanza
+// conMotor: el motor lanza RangeError cuando un dato está fuera de rango (ej. strike negativo) → se convierte en 400.
 export const conMotor = (fn) => {
     try {
         return fn();
@@ -38,6 +45,7 @@ export const formatearPiernas = (piernas) =>
     }));
 
 // Resultado de analizarPosicion → bloque `analisis` (el mismo en /analizar y en /metrics)
+// por_contrato: lo mismo pero × 100 (un contrato = 100 acciones), redondeado a centavos.
 export const formatearAnalisis = (a) => ({
     credito_neto: redondear(a.credito_neto),
     breakevens: a.breakevens.map((b) => redondear(b)),
@@ -59,6 +67,7 @@ export const formatearAnalisis = (a) => ({
 
 // ---------- Lectura de la entrada (query o body) ----------
 
+// CAMPOS_MERCADO: lo que describe el mercado: S (precio_subyacente), T o fecha de vencimiento, r, σ y dividendos.
 const CAMPOS_MERCADO = [
     'precio_subyacente', 'T', 'fecha_vencimiento', 'fecha_referencia',
     'tasa_libre_riesgo', 'volatilidad', 'dividendos',
@@ -66,6 +75,8 @@ const CAMPOS_MERCADO = [
 
 // "ACCION:TIPO:STRIKE:CANTIDAD[:PRIMA[:VENCIMIENTO]]", ej. "VENTA:CALL:100:1" o "COMPRA:CALL:80:1::2027-01-15".
 // VENCIMIENTO puede ser una fecha (AAAA-MM-DD) o T en años (ej. 0.25).
+// parsearPierna: "VENTA:CALL:100:1" → { accion: VENTA, tipo: CALL, strike: 100, cantidad: 1 }.
+//   Si el 6.º pedazo es número (0.25) es T en años; si no, es una fecha de vencimiento.
 const parsearPierna = (texto, i) => {
     const partes = String(texto).trim().split(':').map((s) => s.trim());
     if (partes.length < 4 || partes.length > 6) {
@@ -84,6 +95,7 @@ const parsearPierna = (texto, i) => {
 };
 
 // piernas por query: "VENTA:CALL:100:1,COMPRA:CALL:110:2", repetido (?piernas=..&piernas=..) o un JSON "[{...}]"
+// parsearPiernasQuery: acepta "a,b", el parámetro repetido (?piernas=a&piernas=b) o un JSON "[{...}]".
 const parsearPiernasQuery = (valor) => {
     if (valor === undefined || valor === '') {
         throw boom.badRequest('Falta el parámetro piernas (ej. piernas=VENTA:CALL:100:1,COMPRA:CALL:110:2).');
@@ -155,6 +167,7 @@ export const entradaDesdeBody = (body) => {
 // ---------- Servicios ----------
 
 // [G] /metrics: breakevens, ganancia y pérdida máximas, delta neta (mismos números que /analizar)
+// calcularMetricas: breakevens, ganancia y pérdida máximas y griegas netas (mismos números que /analizar).
 export const calcularMetricas = ({ piernas, mercado }) =>
     conMotor(() => {
         const a = analizarPosicion(piernas, mercado);
@@ -171,6 +184,7 @@ export const calcularMetricas = ({ piernas, mercado }) =>
     });
 
 // [G] /payoff-matrix: matriz de P/L por acción (precios × días o precios × volatilidad)
+// calcularMatrizPayoff: tabla de P/L por acción. Filas = precios del subyacente; columnas = días o cambios de volatilidad.
 export const calcularMatrizPayoff = ({ piernas, mercado, opciones }) =>
     conMotor(() => {
         const mx = matrizPL(piernas, mercado, opciones);

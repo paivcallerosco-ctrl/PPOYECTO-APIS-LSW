@@ -1,11 +1,28 @@
+// =====================================================================================================
+// ARCHIVO: models/Posicion.js  →  COLECCIÓN posiciones (THE WHEEL)
+// QUÉ: cada pieza del Wheel: vender put (CASH_SECURED_PUT), comprar acciones si te asignan (ACCIONES) y vender call (COVERED_CALL).
+// POR QUÉ: el Wheel es un ciclo; ciclo_id junta las piezas y costo_base_ajustado dice a cuánto te salen las acciones.
+// CÓMO SE LEE UN MODELO DE MONGOOSE:
+//   Schema = el "molde" de cada documento que se guarda en MongoDB (qué campos tiene y de qué tipo).
+//   type = tipo de dato (String, Number, Date, Boolean); required = obligatorio; min/max = límites;
+//   enum = solo se aceptan esos valores; uppercase = lo pasa a mayúsculas; trim = quita espacios de las orillas;
+//   default = valor si no lo mandan; unique = no se puede repetir.
+//   timestamps: true = Mongo agrega solo createdAt (creado) y updatedAt (actualizado).
+//   versionKey: false = no agrega el campo interno __v.
+//   mongoose.model(nombre, schema, colección) = conecta el molde con la colección (la "tabla") de Mongo.
+// =====================================================================================================
 import mongoose from 'mongoose';
 
+// Funciones para "required" condicional: un campo es obligatorio solo en ciertos casos.
+//   esOpcion = no es ACCIONES; esAcciones = sí es ACCIONES; recomprada = estado RECOMPRADA;
+//   opcionConPrima = opción que ya no está en BORRADOR (en borrador la prima puede faltar).
 function esOpcion() { return this.tipo_operacion !== 'ACCIONES'; }
 function esAcciones() { return this.tipo_operacion === 'ACCIONES'; }
 function recomprada() { return this.estado === 'RECOMPRADA'; }
 // En BORRADOR la prima puede faltar: /ejecutar la toma de la cadena (bid o mid) si no la mandaron
 function opcionConPrima() { return this.tipo_operacion !== 'ACCIONES' && this.estado !== 'BORRADOR'; }
 
+// operacionSchema = cerrar antes de tiempo (CERRAR) o cambiar a otro vencimiento/strike (ROLAR) una opción abierta.
 const operacionSchema = new mongoose.Schema({
     tipo             : { type: String, enum: ['CERRAR', 'ROLAR'], required: true },
     estado           : { type: String, enum: ['PENDIENTE', 'APLICADA', 'CANCELADA'], default: 'PENDIENTE' },
@@ -50,6 +67,7 @@ const posicionSchema = new mongoose.Schema(
         primas_totales: { type: Number, default: 0 },
 
         // Costo base por acción del ciclo: K del put − Σ primas cobradas (put + calls). null si no aplica.
+        // EJEMPLO costo base: vendes put 100 por $2 y luego call por $1.50 → 100 − 2 − 1.50 = 96.50 por acción.
         costo_base_ajustado: { type: Number, default: null },
 
         cadena_id: { type: mongoose.Schema.Types.ObjectId, ref: 'cadenas_opciones' },
@@ -83,6 +101,7 @@ const posicionSchema = new mongoose.Schema(
 );
 
 // Consultas del ciclo (crear call cubierta, avanzar, resumen y estado en vivo) y listados por ticker/estado
+// Índices = como el índice de un libro: hacen rápidas las búsquedas por ciclo, por ticker/estado y por estrategia.
 posicionSchema.index({ ciclo_id: 1, tipo_operacion: 1, estado: 1 });
 posicionSchema.index({ ticker: 1, estado: 1 });
 posicionSchema.index({ estrategia_id: 1 });

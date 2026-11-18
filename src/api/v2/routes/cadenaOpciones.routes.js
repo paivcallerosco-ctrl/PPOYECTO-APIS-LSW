@@ -1,3 +1,16 @@
+// ====================================================================================================
+// ARCHIVO: routes/cadenaOpciones.routes.js  →  RUTAS DE CADENAS DE OPCIONES
+// DIRECCIÓN BASE: /api/v2/cadenas-opciones  (se "monta" en routes/index.js; aquí solo va lo que sigue después de esa base)
+// QUÉ HACE UN ARCHIVO DE RUTAS: es el "menú" de la API. Cada línea router.get/post/put/delete(ruta, función) dice:
+//   "cuando llegue este MÉTODO a esta RUTA, llama a esta función del controlador".
+//   GET = leer, POST = crear o calcular, PUT = actualizar, DELETE = borrar.
+//   :id, :ticker... = pedazo variable de la URL; el controlador lo lee en req.params.id, req.params.ticker...
+// POR QUÉ SEPARADO: la ruta no hace cuentas ni toca la base; solo conecta URL → controlador → service.
+// LOS BLOQUES /** @openapi ... */: no son código, son la documentación que lee swagger-jsdoc (docs/swagger.js)
+//   para armar la página /api/v2/api-docs. Ahí se ve cada ruta, qué recibe y qué contesta.
+// EL ORDEN IMPORTA: Express revisa las rutas de arriba hacia abajo y usa la PRIMERA que coincide;
+//   por eso las rutas fijas (ej. /sincronizar) van antes que las variables (/:id), si no "sincronizar" se tomaría como id.
+// ====================================================================================================
 import { Router } from 'express';
 import * as CadenaOpcionesController from '../controllers/cadenaOpciones.controller.js';
 import * as CadenaVivoController from '../controllers/cadenaVivo.controller.js';
@@ -23,6 +36,7 @@ const router = Router();
  *       400: { description: ticker inválido o broker no soportado }
  *       502: { description: Alpaca no respondió }
  */
+// /:ticker/vivo va primero: cadena en vivo desde el broker (no de la base). Si fuera después, /:id la "taparía".
 router.get('/:ticker/vivo', CadenaVivoController.getCadenaVivo);
 
 /**
@@ -34,6 +48,7 @@ router.get('/:ticker/vivo', CadenaVivoController.getCadenaVivo);
  *     responses:
  *       200: { description: OK }
  */
+// De aquí para abajo: CRUD de cadenas GUARDADAS en Mongo (listar, una, crear, actualizar, borrar).
 router.get('/', CadenaOpcionesController.getCadenasList);
 
 /**

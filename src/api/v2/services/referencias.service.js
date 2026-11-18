@@ -1,7 +1,13 @@
+// =====================================================================================================
+// ARCHIVO: services/referencias.service.js  →  VALIDAR IDS Y REFERENCIAS
+// QUÉ HACE: revisa que un id tenga el formato correcto y que lo que apunta exista de verdad.
+// POR QUÉ: usamos dos bases: Supabase (Postgres) usa UUID y Mongo usa ObjectId; cada uno tiene su forma.
+// =====================================================================================================
 import boom from '@hapi/boom';
 import { getSupabase } from '../../../config/supabase.config.js';
 import CadenaOpciones from '../models/CadenaOpciones.js';
 
+// UUID = 8-4-4-4-12 caracteres hexadecimales (ej. 3f2a1b9c-....). OBJECT_ID de Mongo = 24 hexadecimales.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 
@@ -30,6 +36,7 @@ const existeEnSupabase = async (tabla, id) => {
 //  - usuario_id    (UUID) → tabla usuarios (Supabase)
 //  - cadena_id     (ObjectId) → colección cadenas_opciones (Mongo)
 // No existe → 400. Supabase sin configurar → 503.
+// Primero se revisa el formato (no cuesta nada) y solo después se pregunta a las bases (eso sí cuesta).
 export const validarReferencias = async ({ estrategia_id, cadena_id, usuario_id } = {}) => {
     // 1) formatos (barato, sin tocar bases de datos)
     if (presente(estrategia_id)) validarUuid(estrategia_id, 'estrategia_id');

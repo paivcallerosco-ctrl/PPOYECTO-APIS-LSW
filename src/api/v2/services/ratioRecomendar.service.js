@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARCHIVO: services/ratioRecomendar.service.js  →  RECOMENDAR RATIO SPREAD O BACKSPREAD
+// IDEA EN UNA LÍNEA: comparar 3 volatilidades para saber si conviene COMPRAR o VENDER volatilidad:
+//   HV5  = qué tanto se movió la última semana   HV20 = qué tanto se movió el último mes   IV = lo que el mercado cobra.
+//   IV < HV20 y HV5 > HV20 → volatilidad barata y subiendo → BACKSPREAD (comprar volatilidad).
+//   IV > HV20 y HV5 < HV20 → volatilidad cara y bajando   → RATIO (vender volatilidad).
+// =====================================================================================================
 // Recomendación de Ratio Spread / Backspread de CALLs para GET /recomendaciones.
 //
 // Dos variantes con criterio opuesto (una acción cae en una sola o se descarta):
@@ -19,6 +26,9 @@ import { getBrokerDatos as getBroker } from './brokers/index.js'; // cadena comp
 import { leerOCC } from '../utils/occ.js';
 import { efectoEnEstrategia } from './noticias.service.js';
 
+// NÚMEROS [Equipo]: HV_MIN 0.10 = 10 % anual (acciones que casi no se mueven no sirven); 30 finalistas; 5 cadenas a la vez;
+//   TOP 5 por variante; 21 cierres = 20 rendimientos; 1e-6 = 0.000001 (diferencia tan chica que se toma como empate);
+//   IV del call ATM a 30-60 días (objetivo 45); cadena solo ±10 % del precio (alcanza para ATM y K2 ≈ +5 %).
 const HV_MIN = 0.10;              // HV20 mínima (decimal) para considerar la acción
 const FINALISTAS = 30;            // acciones que pasan a la etapa 2 (1 petición de cadena por cada una)
 const CONCURRENCIA = 5;           // cadenas pedidas a la vez
@@ -29,6 +39,7 @@ const VENTANA_IV = { desde: 30, hasta: 60, objetivo: 45 }; // vencimiento del ca
 const MARGEN_STRIKE = 0.10;       // la cadena se pide solo ±10% alrededor del spot (basta para el ATM y K2 ≈ +5%)
 const VARIANTES = ['BACKSPREAD', 'RATIO']; // valores que acepta construirPiernasRatio (quant/multipierna.js)
 
+// MS_POR_DIA = 24 × 60 × 60 × 1000. enPct = × 100 (0.3512 → 35.12); pts = diferencia en puntos porcentuales.
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const dosDigitos = (n) => String(n).padStart(2, '0');
 const r2 = (x) => Number(Number(x).toFixed(2));
@@ -45,6 +56,7 @@ const diasHasta = (fecha) => {
 };
 
 // Tercer viernes (vencimiento mensual estándar) de un mes, en UTC
+// tercerViernes: primer viernes = 1 + ((5 − día de la semana del día 1 + 7) mod 7); tercero = primero + 14 (ver calendario.service.js).
 const tercerViernes = (anio, mes) => {
     const diaSemanaDel1 = new Date(Date.UTC(anio, mes, 1)).getUTCDay(); // 0 = domingo … 5 = viernes
     const primerViernes = 1 + ((5 - diaSemanaDel1 + 7) % 7);
@@ -94,6 +106,8 @@ const enLotes = async (items, limite, fn) => {
 
 // Devuelve { ticker, spot, hv5, hv20, candidata, tendencia } si califica a alguna variante,
 // o { ticker, razon } si se descarta. tendencia = |HV5 − HV20| / HV20.
+// evaluarVolatilidad (etapa 1, sin internet): HV5 y HV20 con quant/volatilidad.js (desv. estándar × √252).
+//   tendencia = |HV5 − HV20| / HV20 = qué tan marcado es el cambio. EJ: HV5 30 %, HV20 20 % → 0.10 / 0.20 = 50 %.
 export const evaluarVolatilidad = (ticker, spot, barrasTicker) => {
     if (!(Number(spot) > 0)) return { ticker, razon: 'sin precio spot' };
     if (!Array.isArray(barrasTicker)) return { ticker, razon: 'datos insuficientes: sin barras diarias' };
@@ -126,6 +140,7 @@ export const evaluarVolatilidad = (ticker, spot, barrasTicker) => {
 
 // Elige las finalistas: cupos balanceados por variante (la mitad para cada una); si una variante no llena su cupo,
 // el sobrante pasa a la otra. Dentro de cada variante, mayor tendencia |HV5 − HV20| / HV20 primero.
+// elegirFinalistas: la mitad de lugares para cada variante (15 y 15); si una no llena, el sobrante va a la otra.
 export const elegirFinalistas = (pasan, total = FINALISTAS) => {
     const porVariante = Object.fromEntries(
         VARIANTES.map((v) => [v, pasan.filter((a) => a.candidata === v).sort((a, b) => b.tendencia - a.tendencia)])
@@ -150,6 +165,7 @@ export const elegirFinalistas = (pasan, total = FINALISTAS) => {
 // De los snapshots de la cadena, elige el vencimiento entre 30 y 60 días más cercano a 45 cuyo call ATM
 // (strike más cercano al spot) tenga IV > 0. Devuelve { iv, strike, fecha_vencimiento, occ, strikes } o null,
 // donde `strikes` son los strikes de CALL que existen en la cadena para ese vencimiento (ordenados).
+// ivCallATM: ATM ("at the money") = el strike más cercano al precio actual. Se escoge el vencimiento más cercano a 45 días.
 export const ivCallATM = (crudo, spot) => {
     const snapshots = crudo?.snapshots ?? crudo ?? {};
     const porFecha = {};
@@ -188,6 +204,7 @@ export const ivCallATM = (crudo, spot) => {
     return { iv, strike, fecha_vencimiento, occ, strikes };
 };
 
+// Rango de strikes = precio × 0.90 a precio × 1.10 (± MARGEN_STRIKE).
 const pedirIV = async (a, broker) => {
     const crudo = await getBroker(broker).obtenerCadena(a.ticker, {
         vencimiento_desde: fechaEnDias(VENTANA_IV.desde),
@@ -216,6 +233,8 @@ const razonSiNoConfirma = (a) => {
 // para ese vencimiento: K1 = el más cercano al spot, K2 = el más cercano a spot·1.05 por encima de K1.
 // Respaldo PROVISIONAL si la cadena no tiene un strike por encima de K1: floor(spot·1.05), al menos floor(K1) + 1.
 // (La selección fina de strikes por delta/liquidez es una corrección posterior.)
+// elegirStrikes [Equipo]: K1 = strike más cercano al precio; K2 = el más cercano a precio × 1.05 (5 % arriba) y mayor que K1.
+//   EJ: precio 100 → K1 100, K2 105.
 export const elegirStrikes = (spot, strikes = []) => {
     const lista = strikes.filter((k) => Number.isFinite(k) && k > 0);
     const masCercano = (objetivo, xs) =>
@@ -227,6 +246,8 @@ export const elegirStrikes = (spot, strikes = []) => {
     return { k1, k2, desde_cadena: lista.includes(k1) && lista.includes(k2) };
 };
 
+// armarEmpresa: diferencia = HV20 − IV (positiva en BACKSPREAD = IV barata; negativa en RATIO = IV cara).
+//   Ratio 1:2 y tasa 5 % [Equipo] en el body listo para guardar.
 const armarEmpresa = (a) => {
     const { ticker, spot, hv5, hv20, iv, candidata: variante } = a;
     const diferencia = hv20 - iv.iv; // con signo: + en BACKSPREAD, − en RATIO
@@ -268,6 +289,8 @@ const armarEmpresa = (a) => {
     };
 };
 
+// recomendarRatio: etapa 1 (velas) → noticias (RATIO vende volatilidad: se descarta con noticias fuertes) → etapa 2 (IV real)
+//   → dentro de cada variante, primero las de mayor |HV20 − IV| (más "error de precio" de la volatilidad).
 export const recomendarRatio = async (datos) => {
     const { universo = [], spots = {}, barras = {}, noticias } = datos ?? {};
     const broker = datos?.broker ?? 'alpaca';

@@ -1,3 +1,6 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/alpaca.datos.js  →  DIVIDENDOS Y OPEN INTEREST DESDE ALPACA
+// =====================================================================================================
 // Datos de mercado de Alpaca que el adaptador principal (alpaca.adapter.js, de Luis) todavía no trae:
 //   - dividendos en efectivo (Corporate Actions, Data API /v1)
 //   - contratos de opciones con open interest (Trading API /v2/options/contracts)
@@ -6,12 +9,14 @@
 import boom from '@hapi/boom';
 import config from '../../../../config/config.js';
 
+// llaves: sin ALPACA_KEY_ID o ALPACA_SECRET_KEY en el .env → 503 (el servidor no puede atender esto).
 const llaves = () => {
     if (!config.ALPACA_KEY_ID || !config.ALPACA_SECRET_KEY) {
         throw boom.serverUnavailable('Alpaca no está configurado: faltan ALPACA_KEY_ID o ALPACA_SECRET_KEY.');
     }
 };
 
+// fetchJson: pide la URL con las llaves en las cabeceras y un tiempo máximo (ALPACA_TIMEOUT_MS). Error de Alpaca → 502.
 const fetchJson = async (url) => {
     let res;
     try {
@@ -31,6 +36,7 @@ const fetchJson = async (url) => {
     return body;
 };
 
+// MAX_PAGINAS 10 [Equipo]: tope de páginas (de 1000 registros cada una) para no quedar en un ciclo infinito.
 const MAX_PAGINAS = 10;
 
 /** Dividendos en efectivo de una acción entre dos fechas (ISO). Regresa [{ ex_date, payable_date, record_date, rate }]. */

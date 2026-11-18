@@ -1,8 +1,13 @@
+// =====================================================================================================
+// ARCHIVO: services/underlyings.service.js  →  EMPRESAS DEL SCREENER (SUBYACENTES, MONGO)
+// QUÉ HACE: CRUD de las empresas dadas de alta (ticker, nombre, sector, activo) y carga masiva.
+// =====================================================================================================
 import mongoose from 'mongoose';
 import boom from '@hapi/boom';
 import Underlying from '../models/Underlying.js';
 import { getBroker } from './brokers/index.js';
 
+// normalizar: ticker en MAYÚSCULAS y sin espacios; solo acepta ticker, nombre, sector y activo.
 const normalizar = (body = {}) => {
     const out = {};
     if (body.ticker !== undefined) out.ticker = String(body.ticker).trim().toUpperCase();
@@ -21,6 +26,7 @@ const validarId = (id) => {
     if (!mongoose.isValidObjectId(id)) throw boom.badRequest('El id proporcionado no es un ObjectId válido.');
 };
 
+// listar: filtros opcionales; con ?spot=true agrega el precio actual de cada una (si el broker falla, spot = null).
 export const listar = async (query = {}) => {
     try {
         const filtro = {};
@@ -63,6 +69,7 @@ export const crear = async (body) => {
     }
 };
 
+// crearVarios: insertMany con ordered:false = si una falla, las demás sí se guardan (aunque la respuesta sea error). 11000 = ticker repetido → 409.
 export const crearVarios = async (body) => {
     if (!Array.isArray(body) || body.length === 0) {
         throw boom.badRequest('El cuerpo debe ser un arreglo no vacío de underlyings.');

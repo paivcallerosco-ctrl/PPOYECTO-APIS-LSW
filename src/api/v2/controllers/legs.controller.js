@@ -1,7 +1,19 @@
+// =====================================================================================================
+// ARCHIVO: controllers/legs.controller.js  →  CONTROLADOR DE PATAS (PIERNAS) DE UN RATIO SPREAD
+// QUÉ HACE UN CONTROLADOR: recibe la petición HTTP (req), le pasa los datos al service que hace el trabajo y responde (res).
+//   req.query  = lo que viene en la URL después del "?" (ej. ?ticker=AAPL)
+//   req.params = partes variables de la ruta (ej. /:id)
+//   req.body   = el JSON que se manda en POST o PUT
+//   res.status(200).json(OK(mensaje, datos)) = responde 200 con la forma estándar { success, message, data }
+//   next(error) = si algo falla, el error se va al manejador central (app.js), que responde 400, 404, 500... con su mensaje.
+// POR QUÉ SEPARADO: el controlador solo "atiende la ventanilla"; las cuentas viven en los services
+//   (así se pueden probar sin levantar el servidor).
+// =====================================================================================================
 import * as PosicionesServices from '../services/ratioSpreadPosiciones.service.js';
 import { OK } from '../../../middlewares/resp.handler.js';
 
 //GET - patas de una posición (?posicion_id=)
+// GET /legs?posicion_id=: las patas de una posición.
 export const getLegsList = async (req, res, next) => {
   try {
     const piernas = await PosicionesServices.listarLegs(req.query);
@@ -12,6 +24,7 @@ export const getLegsList = async (req, res, next) => {
 };
 
 //GET - una pata por id
+// GET /legs/:id: una pata.
 export const getLegItem = async (req, res, next) => {
   try {
     const pierna = await PosicionesServices.obtenerLeg(req.params.id);
@@ -22,6 +35,7 @@ export const getLegItem = async (req, res, next) => {
 };
 
 //POST - agregar una pata a una posición y recalcular
+// POST /legs: agrega una pata y recalcula el análisis de la posición.
 export const createLeg = async (req, res, next) => {
   try {
     const resultado = await PosicionesServices.crearLeg(req.body);
@@ -32,6 +46,7 @@ export const createLeg = async (req, res, next) => {
 };
 
 //PUT - modificar una pata y recalcular
+// PUT /legs/:id: cambia una pata y recalcula.
 export const updateLeg = async (req, res, next) => {
   try {
     const resultado = await PosicionesServices.actualizarLeg(req.params.id, req.body);
@@ -42,6 +57,7 @@ export const updateLeg = async (req, res, next) => {
 };
 
 //DELETE - eliminar una pata y recalcular
+// DELETE /legs/:id: quita una pata y recalcula.
 export const deleteLeg = async (req, res, next) => {
   try {
     const resultado = await PosicionesServices.eliminarLeg(req.params.id, req.query);

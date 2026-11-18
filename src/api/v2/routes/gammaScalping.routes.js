@@ -1,3 +1,17 @@
+// ====================================================================================================
+// ARCHIVO: routes/gammaScalping.routes.js  →  RUTAS DE GAMMA SCALPING
+// DIRECCIÓN BASE: /api/v2/estrategias/gamma-scalping  (se "monta" en routes/index.js; aquí solo va lo que sigue después de esa base)
+// QUÉ HACE UN ARCHIVO DE RUTAS: es el "menú" de la API. Cada línea router.get/post/put/delete(ruta, función) dice:
+//   "cuando llegue este MÉTODO a esta RUTA, llama a esta función del controlador".
+//   GET = leer, POST = crear o calcular, PUT = actualizar, DELETE = borrar.
+//   :id, :ticker... = pedazo variable de la URL; el controlador lo lee en req.params.id, req.params.ticker...
+// POR QUÉ SEPARADO: la ruta no hace cuentas ni toca la base; solo conecta URL → controlador → service.
+// LOS BLOQUES /** @openapi ... */: no son código, son la documentación que lee swagger-jsdoc (docs/swagger.js)
+//   para armar la página /api/v2/api-docs. Ahí se ve cada ruta, qué recibe y qué contesta.
+// EL ORDEN IMPORTA: Express revisa las rutas de arriba hacia abajo y usa la PRIMERA que coincide;
+//   por eso las rutas fijas (ej. /sincronizar) van antes que las variables (/:id), si no "sincronizar" se tomaría como id.
+// FLUJO: analizar → crear (BORRADOR) → ejecutar (orden al broker) → seguimiento / ajustar delta → cerrar.
+// ====================================================================================================
 import { Router } from 'express';
 import * as GammaController from '../controllers/gammaScalping.controller.js';
 

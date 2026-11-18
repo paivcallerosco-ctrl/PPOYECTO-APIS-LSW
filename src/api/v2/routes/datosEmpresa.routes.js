@@ -1,3 +1,15 @@
+// ====================================================================================================
+// ARCHIVO: routes/datosEmpresa.routes.js  →  RUTAS DE DATOS DE EMPRESA DEL SCREENER
+// DIRECCIÓN BASE: /api/v2/calendario, /opciones, /financiero y /volatilidad  (se "monta" en routes/index.js; aquí solo va lo que sigue después de esa base)
+// QUÉ HACE UN ARCHIVO DE RUTAS: es el "menú" de la API. Cada línea router.get/post/put/delete(ruta, función) dice:
+//   "cuando llegue este MÉTODO a esta RUTA, llama a esta función del controlador".
+//   GET = leer, POST = crear o calcular, PUT = actualizar, DELETE = borrar.
+//   :id, :ticker... = pedazo variable de la URL; el controlador lo lee en req.params.id, req.params.ticker...
+// POR QUÉ SEPARADO: la ruta no hace cuentas ni toca la base; solo conecta URL → controlador → service.
+// LOS BLOQUES /** @openapi ... */: no son código, son la documentación que lee swagger-jsdoc (docs/swagger.js)
+//   para armar la página /api/v2/api-docs. Ahí se ve cada ruta, qué recibe y qué contesta.
+// AQUÍ HAY 4 ROUTERS en un solo archivo (uno por base). index.js importa los 4 por nombre y monta cada uno.
+// ====================================================================================================
 // Rutas de datos de empresa para el screener (todas de lectura salvo POST /volatilidad/registrar, que pide token).
 // Se montan en routes/index.js: /calendario, /opciones, /financiero y /volatilidad.
 import { Router } from 'express';
@@ -22,6 +34,7 @@ export const volatilidadRouter = Router();
  *       502: { description: Alpaca no respondió }
  *       503: { description: Faltan las llaves de Alpaca }
  */
+// Calendario: ex-dividendo, vencimientos mensuales (OPEX), juntas de la Fed (FOMC) y, si hay llave de Finnhub, reportes de resultados.
 calendarioRouter.get('/', C.getCalendario);
 
 /**
@@ -38,6 +51,7 @@ calendarioRouter.get('/', C.getCalendario);
  *       400: { description: ticker o dias inválidos }
  *       502: { description: Alpaca no respondió }
  */
+// Actividad inusual: contratos con volumen ≥ 100 y volumen/OI ≥ 1 (hoy se negoció más que todo lo abierto: alguien apostó fuerte).
 opcionesRouter.get('/actividad-inusual', C.getActividadInusual);
 
 /**
@@ -56,6 +70,7 @@ opcionesRouter.get('/actividad-inusual', C.getActividadInusual);
  *       502: { description: La SEC no respondió }
  *       503: { description: Falta SEC_USER_AGENT en el .env }
  */
+// Financiero: fundamentales de los reportes 10-K de la SEC (EDGAR) + precio de Alpaca; se guardan 24 h en Mongo para no pedirlos cada vez.
 financieroRouter.get('/', C.getFinanciero);
 
 /**
@@ -95,6 +110,9 @@ financieroRouter.get('/', C.getFinanciero);
  *       400: { description: tickers vacío, con más de 50 o con un ticker inválido }
  *       401: { description: Falta el token }
  */
+// Volatilidad: IV real en el dinero (vencimiento mensual más cercano a 30 días); guarda la del día y, con 20+ días guardados, da IV Rank.
+//   /iv-rank = solo con lo guardado (no llama a Alpaca): dónde está la IV de hoy entre su mínimo (0) y su máximo (100).
+//   /registrar (POST, con token) guarda la IV de hoy de varias empresas en Mongo (iv_historial); se corre una vez al día.
 volatilidadRouter.get('/', C.getVolatilidad);
 volatilidadRouter.get('/iv-rank', C.getIvRank);
 volatilidadRouter.post('/registrar', C.postRegistrarIv);

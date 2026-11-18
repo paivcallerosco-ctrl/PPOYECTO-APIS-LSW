@@ -1,3 +1,8 @@
+// =====================================================================================================
+// ARCHIVO: services/usuarios.service.js  →  CRUD DE USUARIOS EN SUPABASE
+// QUÉ HACE: listar, ver, crear, actualizar y borrar usuarios. La contraseña se guarda como hash bcrypt (costo 10).
+// SEGURIDAD: COLUMNAS nunca incluye password_hash, así el hash jamás sale en una respuesta.
+// =====================================================================================================
 import { getSupabase } from '../../../config/supabase.config.js';
 import bcrypt from 'bcryptjs';
 import boom from '@hapi/boom';

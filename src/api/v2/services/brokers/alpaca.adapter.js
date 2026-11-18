@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/alpaca.adapter.js  →  CONEXIÓN CON ALPACA (TRADING API Y DATA API)
+// QUÉ HACE: todas las llamadas a Alpaca: cuenta, posiciones, órdenes, cadena de opciones, precios, velas y noticias.
+// DOS APIs: Trading API (paper-api.alpaca.markets/v2) para la cuenta y las órdenes;
+//   Data API (data.alpaca.markets) para precios: /v2/stocks para acciones y /v1beta1 para opciones y noticias.
+// =====================================================================================================
 // Adaptador de Alpaca (paper trading por defecto).
 // Contrato: sin llaves → boom.serverUnavailable (503); error del broker o sin respuesta a tiempo → boom.badGateway (502).
 // config.ALPACA_TRADING_URL y config.ALPACA_DATA_URL son URLs base SIN versión: aquí se agrega /v2 o /v1beta1.
@@ -10,6 +16,7 @@ const llaves = () => {
     }
 };
 
+// headers: Alpaca identifica al usuario con 2 cabeceras: APCA-API-KEY-ID y APCA-API-SECRET-KEY.
 const headers = () => ({
     'APCA-API-KEY-ID': config.ALPACA_KEY_ID,
     'APCA-API-SECRET-KEY': config.ALPACA_SECRET_KEY,
@@ -121,6 +128,7 @@ export const cancelarOrden = async (id) => {
 
 // ---------- Data API ----------
 
+// MAX_PAGINAS 20 [Equipo]: tope de páginas por consulta (cada página trae hasta 10,000 velas o cientos de contratos).
 const MAX_PAGINAS = 20;
 
 // Snapshots de la cadena: greeks, IV, bid/ask, último trade.
@@ -195,6 +203,9 @@ export const obtenerSpot = async (tickers) => {
 };
 
 // Histórico de barras en batch (5d, 20d, etc.). Usado por /analisis/preseleccion y /recomendaciones.
+// obtenerBars: VARIABLES: symbols = tickers, timeframe = tamaño de la vela ('1Day' = diaria), limit = cuántas velas,
+//   feed 'iex' = datos gratuitos, adjustment 'split' = precios ajustados por splits, dias = cuántos días hacia atrás.
+//   end = ahora − 15 minutos: el plan gratuito no deja pedir los últimos 15 minutos. Se pide de 100 en 100 tickers.
 export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, feed = 'iex', adjustment = 'split', dias = 40 } = {}) => {
     llaves();
     const lista = (Array.isArray(symbols) ? symbols : [symbols])

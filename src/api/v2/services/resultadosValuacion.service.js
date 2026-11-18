@@ -1,3 +1,7 @@
+// =====================================================================================================
+// ARCHIVO: services/resultadosValuacion.service.js  →  RESULTADOS DE VALUACIÓN (SUPABASE)
+// QUÉ HACE: CRUD de precios teóricos ya calculados (Black-Scholes, Binomial, Monte Carlo) con sus griegas.
+// =====================================================================================================
 import { getSupabase } from '../../../config/supabase.config.js';
 import boom from '@hapi/boom';
 import { validarUuid } from './referencias.service.js';
@@ -5,6 +9,7 @@ import { validarUuid } from './referencias.service.js';
 const TABLA = 'resultados_valuacion';
 
 // Solo estas columnas se aceptan al crear
+// CAMPOS = lista blanca de columnas; NUMERICOS = las que deben ser número; OBLIGATORIOS = sin ellas → 400.
 const CAMPOS = [
     'ticker', 'tipo', 'modelo', 'precio_subyacente', 'strike', 'fecha_vencimiento',
     'tasa_libre_riesgo', 'volatilidad', 'precio_teorico',
@@ -23,6 +28,7 @@ const filtrarCampos = (body = {}) =>
     Object.fromEntries(Object.entries(body).filter(([clave]) => CAMPOS.includes(clave)));
 
 // Validaciones y normalización compartidas por POST y PUT
+// prepararDatos: filtra, revisa obligatorios y números, y pone ticker/tipo/modelo en MAYÚSCULAS.
 const prepararDatos = (body) => {
     const datos = filtrarCampos(body ?? {});
 

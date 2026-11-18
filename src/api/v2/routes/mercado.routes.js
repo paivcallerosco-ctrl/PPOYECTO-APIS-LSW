@@ -1,3 +1,14 @@
+// ====================================================================================================
+// ARCHIVO: routes/mercado.routes.js  →  RUTAS DE DATOS DE MERCADO
+// DIRECCIÓN BASE: /api/v2/mercado  (se "monta" en routes/index.js; aquí solo va lo que sigue después de esa base)
+// QUÉ HACE UN ARCHIVO DE RUTAS: es el "menú" de la API. Cada línea router.get/post/put/delete(ruta, función) dice:
+//   "cuando llegue este MÉTODO a esta RUTA, llama a esta función del controlador".
+//   GET = leer, POST = crear o calcular, PUT = actualizar, DELETE = borrar.
+//   :id, :ticker... = pedazo variable de la URL; el controlador lo lee en req.params.id, req.params.ticker...
+// POR QUÉ SEPARADO: la ruta no hace cuentas ni toca la base; solo conecta URL → controlador → service.
+// LOS BLOQUES /** @openapi ... */: no son código, son la documentación que lee swagger-jsdoc (docs/swagger.js)
+//   para armar la página /api/v2/api-docs. Ahí se ve cada ruta, qué recibe y qué contesta.
+// ====================================================================================================
 import { Router } from 'express';
 import * as MercadoController from '../controllers/mercado.controller.js';
 
@@ -25,6 +36,7 @@ const router = Router();
  *       503:
  *         description: Faltan las llaves del broker en el .env
  */
+// Velas diarias OHLCV (apertura, máximo, mínimo, cierre, volumen) para la gráfica de la PWA.
 router.get('/barras', MercadoController.getBarras);
 
 /**
@@ -45,6 +57,7 @@ router.get('/barras', MercadoController.getBarras);
  *       503:
  *         description: Faltan las llaves del broker en el .env
  */
+// Mapa del mercado estilo Finviz: ~110 empresas grandes agrupadas por sector, verde si suben y rojo si bajan.
 router.get('/mapa', MercadoController.getMapa);
 
 /**
@@ -64,6 +77,7 @@ router.get('/mapa', MercadoController.getMapa);
  *       200:
  *         description: "{ broker, ticker, resultado, pasos: [{ paso, ok, ms, error?, ... }] }"
  */
+// Diagnóstico: revisa paso por paso si el broker entrega lo que necesitan las recomendaciones (y cuánto tarda cada paso).
 router.get('/diagnostico', MercadoController.getDiagnostico);
 
 export default router;

@@ -1,12 +1,21 @@
+// =====================================================================================================
+// ARCHIVO: services/iv.service.js  →  CALCULAR LA VOLATILIDAD IMPLÍCITA (IV)
+// QUÉ HACE: con el precio de mercado de una opción despeja la IV (la σ que hace que Black-Scholes dé ese precio),
+//   y la compara contra el modelo Binomial. Guarda el resultado en Mongo (resultados_iv).
+// POR QUÉ: la IV no se ve directo en el mercado; se "despeja" del precio. [Newton-Raphson] [Black-Scholes] [CRR]
+// =====================================================================================================
 import boom from '@hapi/boom';
 import { precioBS, precioBinomial } from '../quant/valuar.js';
 import { ivNewtonRaphson, ivBinomial, limitesPrecio } from '../quant/iv.js';
 import ResultadoIV from '../models/Iv.js';
 
 const redondear = (n, d = 6) => (Number.isFinite(n) ? Number(n.toFixed(d)) : n);
+// MS_POR_ANIO = 365 × 24 × 60 × 60 × 1000 ms (para pasar una fecha de vencimiento a años).
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 
 // Valida y normaliza las entradas
+// prepararEntradas — VARIABLES: S = precio del subyacente, K = strike, r = tasa libre de riesgo (ej. 0.045 = 4.5 %),
+//   q = dividendos (rendimiento anual, 0 si no manda), pasos = ramas del árbol binomial (200 por defecto), T = años.
 const prepararEntradas = (body = {}) => {
     const tipo = String(body.tipo || '').toUpperCase();
     if (!['CALL', 'PUT'].includes(tipo)) {
@@ -24,6 +33,7 @@ const prepararEntradas = (body = {}) => {
     if (!(K > 0)) throw boom.badRequest('strike debe ser un número mayor a 0.');
     if (!Number.isFinite(r)) throw boom.badRequest('tasa_libre_riesgo debe ser numérica (ej. 0.045).');
     if (!Number.isFinite(q)) throw boom.badRequest('dividendos debe ser numérico.');
+    // pasos entre 10 y 2000 [Equipo]: con menos de 10 el binomial es muy burdo; con más de 2000 tarda demasiado.
     if (!Number.isInteger(pasos) || pasos < 10 || pasos > 2000) {
         throw boom.badRequest('pasos debe ser un entero entre 10 y 2000.');
     }
@@ -34,6 +44,7 @@ const prepararEntradas = (body = {}) => {
     if (!Number.isFinite(T) && body.fecha_vencimiento) {
         fechaVenc = new Date(body.fecha_vencimiento);
         if (isNaN(fechaVenc)) throw boom.badRequest('fecha_vencimiento no es una fecha válida.');
+        // T = (vencimiento − ahora) / ms por año. Ej. 164 días → 164/365 = 0.449 años.
         T = (fechaVenc.getTime() - Date.now()) / MS_POR_ANIO;
     }
     if (!(T > 0)) {
@@ -50,6 +61,8 @@ export const calcularIV = async (body) => {
     if (!(precioMercado > 0)) throw boom.badRequest('precio_mercado debe ser un número mayor a 0.');
 
     // Si el precio está fuera de estos límites, no existe volatilidad implícita
+    // Límites sin arbitraje: una opción no puede valer menos que su valor intrínseco descontado ni más que S (call) o K·e^(−rT) (put).
+    //   Fuera de eso no hay ninguna σ que dé ese precio → 400.
     const { minimo, maximo } = limitesPrecio(e.tipo, e.S, e.K, e.T, e.r, e.q);
     if (precioMercado <= minimo || precioMercado >= maximo) {
         throw boom.badRequest(
@@ -58,9 +71,11 @@ export const calcularIV = async (body) => {
     }
 
     // 1) Newton-Raphson sobre Black-Scholes
+    // 1) Newton-Raphson: σ_nueva = σ − (precioBS(σ) − precio_mercado) / vega(σ), hasta que el error sea casi 0.
     const nr = ivNewtonRaphson(e.tipo, precioMercado, e.S, e.K, e.T, e.r, e.q);
 
     // 2) Comparación contra Binomial
+    // 2) Con esa IV se valúa en Black-Scholes y en Binomial; si dan casi lo mismo, el cálculo está bien.
     const precioBSconIV = precioBS(e.tipo, e.S, e.K, e.T, e.r, nr.iv, e.q);
     let precioBinConIV;
     try {
@@ -83,6 +98,7 @@ export const calcularIV = async (body) => {
         },
         newton_raphson: {
             iv: redondear(nr.iv),
+            // × 100 para mostrarla en porcentaje (0.2534 → 25.34 %).
             iv_porcentaje: redondear(nr.iv * 100, 4),
             iteraciones: nr.iteraciones,
             convergio: nr.convergio,

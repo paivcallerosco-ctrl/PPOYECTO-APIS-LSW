@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/cadenaOpciones.service.js  →  CRUD DE CADENAS DE OPCIONES GUARDADAS (MONGO)
+// QUÉ HACE: listar, ver una, crear, reemplazar y borrar cadenas guardadas en la colección de Mongo.
+// POR QUÉ: guardar una "foto" de la cadena permite repetir cálculos con los mismos datos.
+// ERRORES: boom.badRequest = 400 (dato mal), boom.conflict = 409 (está en uso), boom.internal = 500 (falla inesperada).
+// =====================================================================================================
 //Options
 import CadenaOpciones from '../models/CadenaOpciones.js';
 import Posicion from '../models/Posicion.js';
@@ -16,6 +22,7 @@ export const getCadenasList = async () => {
 };
 
 //GET CADENA POR ID
+// isValidObjectId: un id de Mongo son 24 caracteres hexadecimales; si no lo es, 400 antes de ir a la base.
 export const getCadenaItem = async (id) => {
   if (!mongoose.isValidObjectId(id)) {
     throw boom.badRequest('El id proporcionado no es un ObjectId válido.');
@@ -49,6 +56,7 @@ export const updateCadena = async (id, body) => {
   try {
     const cadena = await CadenaOpciones.findById(id);
     if (!cadena) return null;
+    // overwrite reemplaza TODO el documento (por eso es PUT y no PATCH) y save() vuelve a correr las validaciones del modelo.
     cadena.overwrite(body);
     return await cadena.save();
   } catch (error) {
@@ -65,6 +73,7 @@ export const deleteCadena = async (id) => {
   try {
     const cadena = await CadenaOpciones.findById(id);
     if (!cadena) return null;
+    // Antes de borrar se revisa si alguna posición o ratio spread usa esta cadena (las dos consultas van en paralelo).
     const [enPosiciones, enRatioSpreads] = await Promise.all([
       Posicion.exists({ cadena_id: id }),
       RatioSpread.exists({ cadena_id: id }),

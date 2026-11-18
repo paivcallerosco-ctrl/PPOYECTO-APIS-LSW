@@ -1,3 +1,7 @@
+// =====================================================================================================
+// ARCHIVO: docs/rutas-generales.openapi.js  →  DOCUMENTACIÓN SWAGGER DE LAS RUTAS QUE NO LA TENÍAN
+// (Los bloques /** @openapi ... */ están en formato YAML: no se les agregan comentarios porque romperían la documentación.)
+// =====================================================================================================
 // Documentación OpenAPI de las rutas generales que no tenían comentarios @openapi.
 // Este archivo no ejecuta nada: swagger-jsdoc solo lee los comentarios (ver docs/swagger.js).
 

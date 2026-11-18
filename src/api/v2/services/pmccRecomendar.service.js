@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/pmccRecomendar.service.js  →  TOP 5 EMPRESAS PARA PMCC
+// QUÉ HACE: 3 etapas (de barato a caro en llamadas a Alpaca):
+//   1) tendencia y liquidez con velas de 3 meses → 2) historia de 2 años (el plazo del LEAPS) → 3) optimizador con la cadena real.
+// POR QUÉ: el PMCC es una apuesta ALCISTA de largo plazo; si la acción bajó en 2 años o se desplomó, el LEAPS pierde.
+// =====================================================================================================
 // Recomendación PMCC para GET /recomendaciones: las 5 mejores empresas para un PMCC, cada una con su
 // LEAPS y su call corto ya escogidos, sin que el usuario mande nada.
 // Funciona en tres etapas para gastar pocas llamadas a Alpaca:
@@ -11,12 +17,16 @@ import { volatilidadRealizada } from '../quant/volatilidad.js';
 import { optimizar } from './pmccOptimizar.service.js';
 import { r2, r4 } from '../utils/pmcc.utils.js';
 
+// NÚMEROS [Equipo / Práctica]: TOP 5 se muestran; FINALISTAS 8 pasan al optimizador; CONCURRENCIA 4 a la vez;
+//   MIN_BARRAS 50 = para el promedio de 50 días (SMA50).
 const TOP = 5;
 const FINALISTAS = 8;
 const CONCURRENCIA = 4;     // optimizaciones a la vez (cada una pide 2 cadenas a Alpaca)
 const MIN_BARRAS = 50;      // para el promedio de 50 días
 
 // Historial de 2 años (etapa 2)
+// Historia de 2 años: 504 velas ≈ 252 días hábiles × 2; se piden 760 días naturales (≈ 2 años + margen por feriados);
+//   mínimo 400 velas. Viable si subió en 2 años (> 0 %) y su peor caída no pasó de −50 %.
 const REVISAR_2A = 16;           // cuántas de la etapa 1 se revisan con 2 años (de ahí salen las 8 finalistas)
 const DIAS_2A = 760;             // días de calendario que se piden a Alpaca (~2 años + margen)
 const BARRAS_2A = 504;           // ~2 años de días hábiles
@@ -24,6 +34,8 @@ const MIN_BARRAS_2A = 400;       // con menos, la empresa no tiene 2 años de hi
 const RENDIMIENTO_2A_MIN = 0;    // en 2 años el precio debe haber subido
 const CAIDA_MAX_PERMITIDA = -0.50; // la peor caída desde un máximo no puede pasar de -50%
 
+// PESOS [Equipo] (suman 1.00): 35 % la mejor pareja LEAPS+corta, 25 % historia de 2 años, 15 % tendencia,
+//   15 % LEAPS barato (volatilidad real > IV del LEAPS), 10 % liquidez. Se explica al profe como suma ponderada (MCDA).
 const PESOS = {
     combinacion: 0.35,  // la mejor combinación LEAPS + corto: rendimiento mensual, retorno máximo y colchón
     historia_2a: 0.25,  // 2 años: rendimiento, peor caída y % de días sobre su promedio de 200 días
@@ -39,6 +51,7 @@ const usd = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 
 
 // Volatilidad histórica anualizada de los últimos `n` rendimientos (core quant/volatilidad.js).
 // Igual que antes: exige al menos 40 rendimientos.
+// HV = desviación estándar de rendimientos diarios × √252 (ver quant/volatilidad.js); pide mínimo 40 rendimientos.
 const volatilidadHistorica = (cierres, n = 60) => volatilidadRealizada(cierres, n, 40);
 
 // Etapa 2: comportamiento de los últimos 2 años. null si no hay historial suficiente.
@@ -48,6 +61,7 @@ export const metricasHistoria = (barras, spot) => {
     if (cierres.length < MIN_BARRAS_2A || !(spot > 0)) return null;
 
     // Peor caída: la mayor baja desde el máximo anterior (por ejemplo -0.35 = cayó 35%)
+    // Peor caída (drawdown máximo) = el menor valor de (precio / máximo anterior − 1). EJ: máximo 200, baja a 130 → 130/200 − 1 = −35 %.
     let maximo = cierres[0];
     let caidaMax = 0;
 
@@ -57,6 +71,8 @@ export const metricasHistoria = (barras, spot) => {
     }
 
     // % de días con el cierre arriba de su promedio de 200 días
+    // SMA200 "deslizante": se suma 1 cierre nuevo y se resta el de hace 200 (no se recalcula todo cada día).
+    //   dias_sobre_sma200 = días con cierre arriba de su promedio de 200 días / días revisados.
     let suma = cierres.slice(0, 200).reduce((a, b) => a + b, 0);
     let arriba = 0;
 
@@ -66,6 +82,7 @@ export const metricasHistoria = (barras, spot) => {
     }
 
     return {
+        // rendimiento de 2 años = precio de hoy / precio de hace 2 años − 1. EJ: 150 / 100 − 1 = +50 %.
         rendimiento_2a: spot / cierres[0] - 1,
         caida_max_2a: caidaMax,
         dias_sobre_sma200: arriba / (cierres.length - 200),
@@ -92,6 +109,10 @@ const metricasAccion = (ticker, barras, spot) => {
     const volumenes = barras.map((b) => b.v).filter(Number.isFinite);
 
     if (cierres.length < MIN_BARRAS || volumenes.length < 20) return null;
+    // SMA20 y SMA50 = promedio simple de los últimos 20 y 50 cierres.
+    //   alcista = precio > SMA20 > SMA50 (el precio va arriba y el promedio corto arriba del largo) [Práctica].
+    //   tendencia = precio / SMA50 − 1. EJ: precio 110, SMA50 100 → +10 %.
+    //   volumen en dólares 20 días = promedio de volumen × precio.
     const sma20 = promedio(cierres.slice(-20));
     const sma50 = promedio(cierres.slice(-50));
 
@@ -108,6 +129,7 @@ const metricasAccion = (ticker, barras, spot) => {
 };
 
 // Lugar relativo 0..1 dentro del grupo (1 = el mejor). Los valores nulos quedan al final.
+// rango: lugar relativo de 0 a 1 dentro del grupo (1 = el mejor): 1 − posición / (n − 1). Los null quedan al final.
 const rango = (items, valor, menosEsMejor = false) => {
     const conValor = items.filter((x) => valor(x) != null);
     const orden = [...conValor].sort((a, b) => (menosEsMejor ? valor(a) - valor(b) : valor(b) - valor(a)));
@@ -172,6 +194,7 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
     const rTend = rango(alcistas, (a) => a.tendencia);
     const rLiq = rango(alcistas, (a) => a.volumen_dolar_20d);
 
+    // Orden de la etapa 1 [Equipo]: 70 % tendencia + 30 % liquidez.
     const ordenadas = [...alcistas]
         .sort((a, b) =>
             Number(b.alcista) - Number(a.alcista) ||
@@ -219,6 +242,7 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
         }
     });
 
+    // Se quitan las parejas cuyo débito (costo del PMCC por contrato) no cabe en tu poder de compra.
     const candidatas = resultados.filter(Boolean).filter(({ a, mejor }) => {
         if (poder_compra != null && mejor.debito_por_contrato > poder_compra) {
             descartadas.push({
@@ -234,6 +258,7 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
 
     // Puntaje 0..100 comparando a las candidatas entre sí
     const ivLeaps = (c) => c.mejor.iv_alpaca?.leaps ?? c.mejor.body_para_guardar.volatilidad;
+    // LEAPS barato = HV de 2 años − IV del LEAPS. Positivo = el mercado cobra menos volatilidad de la que la acción de verdad tiene.
     const barato = (c) => (c.a.h.hv_2a != null && ivLeaps(c) != null ? c.a.h.hv_2a - ivLeaps(c) : null);
     const rRend = rango(candidatas, (c) => c.mejor.metricas.rendimiento_mensual);
     const rRet = rango(candidatas, (c) => c.mejor.metricas.retorno_max);
@@ -249,6 +274,8 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
     const empresas = candidatas
         .map((c) => ({
             c,
+            // Puntaje 0..100 = 100 × [0.35·promedio(rendimiento, retorno, colchón) + 0.25·promedio(rend. 2a, caída 2a, días > SMA200)
+            //   + 0.15·tendencia + 0.15·LEAPS barato + 0.10·promedio(volumen, spread)].
             puntaje: r2(100 * (
                 PESOS.combinacion * (rRend(c) + rRet(c) + rCol(c)) / 3 +
                 PESOS.historia_2a * (rRend2a(c) + rCaida2a(c) + rSma200(c)) / 3 +

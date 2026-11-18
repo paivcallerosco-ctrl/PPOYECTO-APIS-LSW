@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/gammaScalpingRecomendar.service.js  →  TOP 5 EMPRESAS PARA GAMMA SCALPING
+// (Este archivo ya traía comentarios línea por línea; aquí solo se agrega el resumen y el origen de los números.)
+// EN UNA FRASE: compras un straddle (call + put en el dinero) y vas comprando/vendiendo acciones para quedar neutral;
+//   ganas si la acción se mueve MÁS (HV) de lo que pagaste en volatilidad (IV).
+// =====================================================================================================
 // Recomendación de Gamma Scalping para GET /recomendaciones: las 5 mejores empresas para comprar un straddle
 // en el dinero y cubrirlo con acciones, ya con el contrato y la cobertura inicial escogidos, sin que el usuario mande nada.
 //
@@ -35,6 +41,13 @@ import { volatilidadRealizada, volatilidadParkinson } from '../quant/volatilidad
 import { getBrokerDatos as getBroker } from './brokers/index.js'; // cadena completa (precio teórico si falta cotización)
 import { leerOCC } from '../utils/occ.js';
 
+// NÚMEROS [Práctica / Equipo]:
+//   VENTANA 21-50 días (objetivo 30): straddle de ~1 mes (gamma alta sin que el theta lo destruya tan rápido).
+//   SPREAD_MAX 20 %: gamma scalping opera muchas veces; con spreads grandes cada rebalanceo cuesta demasiado.
+//   UMBRAL_DELTA 10 acciones: se rebalancea cuando la delta se mueve ±10 acciones (no en cada centavo).
+//   BACKTEST_DIAS 15 hábiles ≈ 3 semanas reales; Monte Carlo 400 caminos de 10 días (suficiente para percentiles 5 y 95).
+//   MARGEN_PRECIO ±7 %: strikes cerca del dinero; COSTO_MIN_STRADDLE 4 %: un straddle ATM cuesta ≈ 0.8 × σ × √T × precio [Brenner-Subrahmanyam 1988],
+//     que a 30 días y σ ≈ 25 % da 0.8 × 0.25 × 0.287 ≈ 5.7 %; 4 % es un piso barato para filtrar por capital.
 const TOP = 5;
 const FINALISTAS = 10;
 const CONCURRENCIA = 4;          // cadenas pedidas a la vez
@@ -49,6 +62,7 @@ const MC_DIAS = 10;
 const MARGEN_PRECIO = 0.07;      // la cadena se pide solo ±7% alrededor del precio (strikes cerca del dinero)
 const COSTO_MIN_STRADDLE = 0.04; // un straddle cuesta al menos ~4% del precio: filtro barato por poder de compra
 
+// PESOS [Equipo] (suman 1.00): 35 % ventaja HV/IV, 25 % backtest, 15 % spread, 15 % tendencia de volatilidad, 10 % liquidez.
 const PESOS = {
     ventaja_vol: 0.35,    // HV de referencia contra la IV pagada: positivo = opciones baratas
     backtest: 0.25,       // qué habría dado la cobertura con los movimientos reales de los últimos días
@@ -67,6 +81,7 @@ const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_D
 const fechaEnDias = (dias) => new Date(Date.now() + dias * MS_POR_DIA).toISOString().slice(0, 10);
 const conPrecio = (c) => c && c.bid > 0 && c.ask > 0 && c.ask >= c.bid;
 const mid = (c) => (c.bid + c.ask) / 2;
+// spreadRel = (ask − bid) / mid. EJ: bid 1.90, ask 2.10 → 0.20 / 2.00 = 10 %.
 const spreadRel = (c) => (c.ask - c.bid) / mid(c);
 
 // Lugar relativo 0..1 dentro del grupo (1 = el mejor). Los valores nulos quedan al final.
@@ -358,6 +373,7 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
 
     // PASO 5b · Regla obligatoria de Gamma Scalping: solo recomendar si la HV supera la IV que
     // se pagaría por el straddle. Las empresas sin ventaja se explican en descartadas.
+    // ventaja de volatilidad = HV de referencia / IV del straddle − 1. EJ: HV 30 %, IV 25 % → 30/25 − 1 = +20 % (opciones "baratas").
     const candidatas = candidatasConCapital.filter(({ a, e }) => {
         const ventajaVol = a.hv_ref / e.ivProm - 1;
 

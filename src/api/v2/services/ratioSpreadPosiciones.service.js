@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARCHIVO: services/ratioSpreadPosiciones.service.js  →  POSICIONES GUARDADAS DE RATIO SPREAD / BACKSPREAD (MONGO)
+// QUÉ HACE: CRUD de posiciones y de sus piernas; CADA cambio vuelve a correr el motor (quant/multipierna.js) para que
+//   el análisis guardado (P/L, breakevens, griegas) siempre corresponda a las patas actuales.
+// REGLA: solo una posición en BORRADOR se edita o se borra (si ya se mandó al broker → 409).
+// ESTADOS: BORRADOR → ENVIADA → ABIERTA → CERRADA / EXPIRADA / CANCELADA.
+// =====================================================================================================
 import boom from '@hapi/boom';
 import RatioSpread from '../models/ratioSpread.js';
 import { analizarPosicion, construirPiernasRatio, validarPiernas } from '../quant/multipierna.js';
@@ -8,6 +15,7 @@ import { leerOCC } from '../utils/occ.js';
 
 const VARIANTES = ['RATIO', 'BACKSPREAD'];
 const ESTADOS = ['BORRADOR', 'ENVIADA', 'ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA'];
+// CAMPOS_*: listas blancas de lo que se acepta en cada parte (posición, pierna, mercado).
 const CAMPOS_PUT = ['ticker', 'variante', 'tipo', 'k1', 'k2', 'ratio', 'mercado', 'primas', 'simbolos_occ', 'cadena_id', 'estrategia_id', 'usuario_id'];
 const CAMPOS_PIERNA = ['accion', 'tipo', 'strike', 'cantidad', 'prima', 'fecha_vencimiento', 'iv', 'simbolo_occ'];
 const CAMPOS_MERCADO = ['precio_subyacente', 'T', 'fecha_vencimiento', 'tasa_libre_riesgo', 'volatilidad', 'dividendos'];
@@ -16,6 +24,7 @@ const presente = (v) => v !== undefined && v !== null && v !== '';
 const plano = (doc) => (doc && typeof doc.toObject === 'function' ? doc.toObject() : doc);
 
 // Ejecuta una operación con Mongo y traduce los errores (los de boom pasan igual)
+// db: corre una operación de Mongo; errores de boom pasan igual; ValidationError o CastError (dato mal formado) → 400; lo demás → 500.
 const db = async (fn) => {
     try {
         return await fn();
@@ -44,6 +53,7 @@ const exigirBorrador = (doc, accion) => {
 
 // ---------- Puente documento ⇄ motor ----------
 
+// "Puente" entre lo guardado en Mongo y lo que espera el motor (nombres de campos y fechas).
 const mercadoParaMotor = (m = {}) => {
     const salida = {};
     for (const c of CAMPOS_MERCADO) if (presente(m[c])) salida[c] = m[c];
@@ -75,6 +85,8 @@ const diaISOSeguro = (f) => {
 // (trim + mayúsculas) o undefined en la pata que no traiga símbolo. Cada símbolo debe ser un OCC válido
 // y coincidir con su pata en tipo y strike; también en fecha si la pata o el mercado tienen fecha_vencimiento,
 // y en el subyacente si se pasa ticker. Cualquier diferencia → 400.
+// validarSimbolosOCC: el símbolo OCC = TICKER + AAMMDD + C/P + strike × 1000 en 8 dígitos (ej. AAPL261218C00110000 = call 110 del 18-dic-2026).
+//   Se revisa que coincida con la pata: tipo, strike (diferencia < 0.000001), fecha y ticker.
 export const validarSimbolosOCC = (piernas, simbolos, fechaMercado, ticker) => {
     const salida = piernas.map(() => undefined);
     if (simbolos === undefined || simbolos === null) return salida;
@@ -113,6 +125,7 @@ export const validarSimbolosOCC = (piernas, simbolos, fechaMercado, ticker) => {
 };
 
 // Ratio/Backspread: todas las patas del mismo tipo que la posición y con el mismo vencimiento
+// verificarCoherencia: en un ratio todas las patas son del mismo tipo (todas CALL o todas PUT) y del mismo vencimiento.
 const verificarCoherencia = (doc) => {
     const o = plano(doc);
     for (const [i, p] of o.piernas.entries()) {
@@ -127,6 +140,7 @@ const verificarCoherencia = (doc) => {
 };
 
 // Recalcula el análisis a partir de las patas y el mercado guardados
+// recalcular: vuelve a analizar con el motor y copia primas, griegas y análisis al documento.
 const recalcular = (doc) => {
     const o = plano(doc);
     const a = conMotor(() => analizarPosicion(piernasParaMotor(o.piernas), mercadoParaMotor(o.mercado)));
@@ -178,6 +192,7 @@ export const listar = (query = {}) =>
 export const obtener = (id) => db(() => cargar(id));
 
 // POST /estrategias/ratio-spread  (crea en BORRADOR con su análisis)
+// crear: variante + tipo + K1 + K2 + ratio → patas → valida OCC → analiza → guarda en BORRADOR.
 export const crear = (body) =>
     db(async () => {
         if (!esObjeto(body)) throw boom.badRequest('El cuerpo debe ser un objeto JSON.');
@@ -320,6 +335,7 @@ export const actualizar = (id, body) =>
     });
 
 // DELETE /estrategias/ratio-spread/:id  (solo BORRADOR)
+// eliminar: solo en BORRADOR.
 export const eliminar = (id) =>
     db(async () => {
         const doc = await cargar(id);
@@ -425,6 +441,7 @@ export const eliminarPierna = (id, piernaId) =>
 
 // ---------- /legs [G]: patas de una posición, localizadas por el id de la pierna ----------
 
+// /legs: las mismas piernas, pero buscadas por el id de la pierna (sin saber de qué posición son).
 const posicionDePierna = async (piernaId) => {
     validarObjectId(piernaId, 'El id de la pierna');
     const doc = await RatioSpread.findOne({ 'piernas._id': piernaId });

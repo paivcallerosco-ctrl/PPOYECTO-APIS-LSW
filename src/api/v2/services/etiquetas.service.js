@@ -1,8 +1,14 @@
+// =====================================================================================================
+// ARCHIVO: services/etiquetas.service.js  →  ETIQUETAS ("CATÁLOGO DE CATÁLOGOS", MONGO)
+// QUÉ HACE: CRUD de configuración NO secreta (ej. listas de tickers, parámetros) guardada como clave → valor.
+// POR QUÉ: cambiar un parámetro sin tocar el código; los secretos se quedan en el .env.
+// =====================================================================================================
 import mongoose from 'mongoose';
 import boom from '@hapi/boom';
 import Etiqueta from '../models/Etiqueta.js';
 
 // Nunca debe contener material sensible
+// PROHIBIDAS: si la clave o el valor menciona password, token, api key, llave... se rechaza con 400.
 const PROHIBIDAS = /(password|passwd|secret|token|api[_-]?key|private[_-]?key|contrase|llave|credencial)/i;
 
 const validarContenido = (clave, valor) => {
@@ -12,6 +18,7 @@ const validarContenido = (clave, valor) => {
     }
 };
 
+// normalizar: solo deja pasar clave, valor y descripcion (quitando espacios a los lados).
 const normalizar = (body = {}) => {
     const out = {};
     if (body.clave !== undefined) out.clave = String(body.clave).trim();
@@ -40,6 +47,7 @@ export const obtenerPorClave = async (clave) => {
     catch (error) { throw boom.internal(error); }
 };
 
+// error.code 11000 = código de Mongo para "valor repetido en un campo único" (la clave ya existe) → 409.
 export const crear = async (body) => {
     const datos = normalizar(body);
     if (!datos.clave) throw boom.badRequest('clave es obligatoria.');

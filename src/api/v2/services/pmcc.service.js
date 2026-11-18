@@ -1,3 +1,11 @@
+// =====================================================================================================
+// ARCHIVO: services/pmcc.service.js  →  PMCC (POOR MAN'S COVERED CALL): ANALIZAR, GUARDAR, EJECUTAR, SEGUIR Y ROLAR
+// QUÉ ES: un "covered call barato". En vez de comprar 100 acciones compras una call LEAPS muy en el dinero (delta ≥ 0.80,
+//   > 1 año) y vendes cada mes una call corta fuera del dinero (delta ≈ 0.30, 30-45 días) para cobrar prima.
+// FLUJO: analizar (no guarda) → crear (BORRADOR) → ejecutar (orden mleg) → seguimiento → rolar la call corta.
+// CONSTANTES (vienen de utils/pmcc.utils.js): tasa 5 %, volatilidad por defecto 30 %, dividendos 0, LEAPS delta ≥ 0.80,
+//   corta delta 0.15-0.40 (objetivo 0.30) a 30-45 días (objetivo 35).
+// =====================================================================================================
 import boom from '@hapi/boom';
 import PMCC from '../models/pmcc.js';
 import { construirOCC } from '../utils/occ.js';
@@ -11,6 +19,7 @@ import {
 } from '../utils/pmcc.utils.js';
 
 // Estados en los que la orden ya no cambia: seguimiento no vuelve a consultar Alpaca
+// Estados en los que ya no hay nada que preguntarle al broker sobre la orden de apertura.
 const ESTADOS_TERMINALES = ['ABIERTA', 'CERRADA', 'EXPIRADA', 'CANCELADA', 'RECHAZADA'];
 
 // Estado de la orden en Alpaca → estado del PMCC
@@ -32,6 +41,7 @@ const cargar = async (id) => {
 };
 
 /* ---------- Valuación (motor F0: quant/valuar.js) ---------- */
+// bsCall: precio [Black-Scholes] de una call. Si T ≤ 0 (ya venció) vale su valor intrínseco: máx(S − K, 0).
 const bsCall = (S, K, T, r, v, q = 0) =>
     T <= 0 ? Math.max(S - K, 0) : precioBS('CALL', S, K, T, r, v, q);
 
@@ -41,6 +51,7 @@ const redondearObj = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) =>
 const fechaISO = (fecha) => new Date(fecha).toISOString().slice(0, 10);
 
 // Orden de varias patas (mleg) de Alpaca. limit positivo = débito, negativo = crédito.
+// ordenMleg: las 2 patas en una sola orden límite. limit positivo = pagas (débito); negativo = cobras (crédito).
 const ordenMleg = (limit, legs) => ({
     order_class: 'mleg',
     qty: '1',
@@ -77,6 +88,7 @@ const resolverSpot = async ({ body, doc, ticker, broker }) => {
 
 /* ---------- Fechas ---------- */
 // Respaldo si no mandan fecha: 3er viernes del mes (vencimiento mensual estándar)
+// 3.er viernes: offset al primer viernes = (5 − día de la semana del día 1 + 7) mod 7; luego + 14 días.
 const tercerViernes = (f) => {
     const primero = new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth(), 1));
     const offset = (5 - primero.getUTCDay() + 7) % 7;
@@ -120,6 +132,11 @@ const numeroMercado = (valor, porDefecto, nombre, { min, max, minIncluido = fals
 
 /* ---------- P/L al vencimiento de la pata corta, con la LEAPS aún viva ---------- */
 // Lo usan analizar (al abrir) y rolar (con el débito acumulado).
+// analisisPMCC — FÓRMULA del P/L cuando vence la corta (la LEAPS sigue viva con Tr = T_LEAPS − T_corta años):
+//   P/L(S) = BS_call(S, K_LEAPS, Tr) − máx(S − K_corta, 0) − débito
+//   La ganancia más alta teórica está justo en S = K_corta (arriba, la corta te quita lo que gana la LEAPS).
+//   El breakeven se busca por BISECCIÓN entre 0 y K_corta: 70 vueltas partiendo el intervalo a la mitad
+//   (2^70 es tan grande que el error queda en millonésimas de centavo).
 const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito, griegasLargo, griegasCorto }) => {
     const Tr = Tleaps - Tshort;
     const pl = (S) => bsCall(S, kLeaps, Tr, r, vol, q) - Math.max(S - kShort, 0) - debito;
@@ -145,6 +162,7 @@ const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito, g
         breakeven = (inferior + superior) / 2;
     }
 
+    // ancho = K_corta − K_LEAPS. griegas netas = griegas de la LEAPS − griegas de la corta (porque la corta está vendida).
     const ancho = kShort - kLeaps;
     const griegasNetas = {};
 
@@ -168,6 +186,7 @@ const analisisPMCC = ({ S0, kLeaps, kShort, Tleaps, Tshort, r, vol, q, debito, g
         margen_ancho_debito: r2(ancho - debito),
         griegas_netas: griegasNetas,
         por_contrato: {
+            // × 100 = de "por acción" a "por contrato" (1 contrato = 100 acciones).
             debito_neto: r2(debito * 100),
             max_ganancia: r2(maxG * 100), // alias de ganancia_pico_teorica (no garantizada)
             ganancia_pico_teorica: r2(maxG * 100),
@@ -181,6 +200,7 @@ const rolPendiente = (doc) => (doc.rolls ?? []).find((r) => r.estado === 'PENDIE
 
 // Copia el corto nuevo del rol a la pierna VENTA y recalcula el análisis con el débito acumulado.
 // Se llama solo cuando Alpaca confirma que la orden del rol se llenó.
+// aplicarRol: cuando el broker confirma que el rol se llenó, la pata corta pasa a ser la nueva y se recalcula todo.
 const aplicarRol = (doc, rol, ahora = new Date()) => {
     const pataCorta = doc.piernas.find((p) => p.accion === 'VENTA' && p.tipo === 'CALL');
     const pataLeaps = doc.piernas.find((p) => p.accion === 'COMPRA' && p.tipo === 'CALL');
@@ -229,6 +249,7 @@ const ORDEN_MUERTA = ['canceled', 'rejected', 'expired'];
 
 // Si hay un rol PENDIENTE consulta su orden en Alpaca: llena → lo aplica; cancelada/rechazada/expirada → CANCELADO;
 // otro estado → solo actualiza estado_orden. Guarda el documento y devuelve el resumen del rol (null si no hay).
+// revisarRolPendiente: filled → se aplica; canceled/rejected/expired → CANCELADO; otro → solo se actualiza el estado.
 const revisarRolPendiente = async (doc) => {
     const rol = rolPendiente(doc);
 
@@ -263,6 +284,9 @@ const revisarRolPendiente = async (doc) => {
 };
 
 // 1. Analizar (Stateless)
+// analizar — VARIABLES: S0 = precio de la acción, r = tasa, vol = volatilidad, q = dividendos,
+//   kLeaps / kShort = strikes, vL / vS = vencimientos { fecha, T en años }.
+//   Rangos aceptados: r entre −0.1 y 1, vol entre 0 y 5 (500 %), q entre 0 y 1.
 export const analizar = (body) => {
     if (!body.ticker || !body.k_leaps || !body.k_short) {
         throw boom.badRequest('Se requieren ticker, k_leaps (strike largo) y k_short (strike corto).');
@@ -293,6 +317,7 @@ export const analizar = (body) => {
         throw boom.badRequest('k_leaps debe ser menor que k_short.');
     }
 
+    // armarPierna: si mandan la prima de mercado se usa (prima_origen MERCADO); si no, la de Black-Scholes (MODELO).
     const armarPierna = (accion, strike, v, primaMercado) => {
         const modelo = bsCall(S0, strike, v.T, r, vol, q);
         const hayMercado = primaMercado !== undefined && primaMercado !== null;
@@ -314,6 +339,7 @@ export const analizar = (body) => {
         armarPierna('VENTA', kShort, vS, body.prima_short),
     ];
 
+    // débito neto = prima LEAPS − prima corta (lo que pagas al abrir). EJ: LEAPS 40.00 − corta 2.00 = 38.00 por acción = $3,800.
     const debito = piernas[0].prima - piernas[1].prima;
 
     // Un PMCC se abre por débito neto; un crédito implicaría otra estructura.
@@ -324,6 +350,8 @@ export const analizar = (body) => {
     // Regla de CLAUDE.md: el ancho debe superar el débito
     const ancho = kShort - kLeaps;
 
+    // REGLA DE SEGURIDAD [Práctica]: ancho > débito. Si te ejercen la corta, cobras el ancho; si el ancho es menor que lo que pagaste, pierdes.
+    //   EJ: K_LEAPS 150, K_corta 195 → ancho 45 > débito 38 ✓.
     if (ancho <= debito) {
         throw boom.badData(
             `Estructura inválida: el ancho entre strikes (${r2(ancho)}) debe ser mayor al débito neto (${r2(debito)}).`
@@ -332,6 +360,7 @@ export const analizar = (body) => {
 
     const deltaLeaps = piernas[0].griegas.delta;
 
+    // LEAPS con delta ≥ 0.80 [Práctica]: se mueve casi como 80 acciones; con menos ya no "sustituye" bien a las acciones.
     if (deltaLeaps < DELTA_MIN_LEAPS) {
         throw boom.badData(
             `El LEAPS debe tener delta de ${DELTA_MIN_LEAPS} o más para sustituir a las acciones (este tiene ${r2(deltaLeaps)}). ` +
@@ -397,6 +426,7 @@ export const crear = async (body) => {
 };
 
 // 3. Ejecutar en Alpaca
+// ejecutar: si alguna prima salió del MODELO (no del mercado), se detiene: el precio límite podría estar lejos del real.
 export const ejecutar = async (id) => {
     const doc = await cargar(id);
 
@@ -514,6 +544,7 @@ export const seguimiento = async (id) => {
 };
 
 // 5. Rolar el call corto (buy_to_close + sell_to_open en una sola mleg)
+// rolar: cierra la corta actual (buy_to_close) y vende una nueva (sell_to_open) en UNA sola orden.
 export const rolar = async (id, body = {}) => {
     const doc = await cargar(id);
 
@@ -605,6 +636,8 @@ export const rolar = async (id, body = {}) => {
         debitoBase = primaLeapsOriginal - primaCortoOriginal;
     }
 
+    // débito acumulado = débito anterior + lo que cuesta recomprar la corta − lo que cobras por la nueva.
+    //   EJ: 38.00 + 3.00 − 2.50 = 38.50. La regla ancho > débito se vuelve a revisar con el acumulado.
     const debitoAcumulado = debitoBase + costoRecompra - primaNuevoCorto;
     const ancho = Number(nuevo.strike) - Number(pataLeaps.strike);
 
@@ -686,6 +719,7 @@ export const rolar = async (id, body = {}) => {
 };
 
 // 6. Listar (?ticker=&estado=&limite=&pagina=)
+// listar: 50 por página por defecto, máximo 200; skip = (página − 1) × límite.
 export const listar = async (query = {}) => {
     const filtro = {};
     if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();

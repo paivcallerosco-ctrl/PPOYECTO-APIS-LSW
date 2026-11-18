@@ -1,3 +1,8 @@
+// =====================================================================================================
+// ARCHIVO: services/sectores.service.js  →  SECTOR DE CADA EMPRESA (CÓDIGO SIC DE LA SEC)
+// QUÉ HACE: averigua el sector (Tecnología, Salud...) de empresas que no están en la lista fija del mapa.
+// POR QUÉ: Alpaca no da el sector; la SEC sí da el código SIC (Standard Industrial Classification) de cada empresa.
+// =====================================================================================================
 // Sector de cada empresa para el mapa del Mercado (Alpaca no lo da).
 // Se saca del código de industria (SIC) con el que la empresa está registrada en la SEC:
 //   1. company_tickers.json de la SEC → el CIK (número de registro) de cada ticker (una sola descarga).
@@ -12,6 +17,8 @@ import config from '../../../config/config.js';
 
 export const SECTOR_OTROS = 'Otros';
 const CLAVE_ETIQUETA = 'sectores_empresas';
+// PAUSA_MS = 150 ms entre consultas ≈ 6.6 por segundo, debajo del límite de 10/s de la SEC.
+// REINTENTO_MS = 30 × 60 × 1000 = 30 minutos [Equipo]: si la SEC falló, no se le vuelve a insistir antes.
 const PAUSA_MS = 150;             // la SEC permite ~10 consultas por segundo; vamos más despacio
 const REINTENTO_MS = 30 * 60 * 1000;
 
@@ -25,6 +32,9 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const mongoListo = () => mongoose.connection.readyState === 1;
 
 /** Código SIC de la SEC → sector del mapa. Rangos de la clasificación oficial SIC, agrupados como en el mapa. */
+// sectorDeSic: traduce el código SIC (4 dígitos) a nuestros sectores. Los rangos salen de la tabla oficial SIC;
+//   el orden importa: primero se revisan los casos especiales (ej. 2830-2836 farmacéuticas) y luego los rangos grandes.
+//   EJEMPLO: NVIDIA tiene SIC 3674 (semiconductores) → no cae en 3570-3579 ni 3630-3639 → "< 3700" → Tecnología.
 export const sectorDeSic = (valor) => {
     const s = Number(valor);
     if (!Number.isFinite(s) || s <= 0) return SECTOR_OTROS;
@@ -79,6 +89,7 @@ const pedirSec = async (url) => {
     return res.json();
 };
 
+// cikDe: ticker → CIK (número de registro de la SEC, siempre con 10 dígitos: padStart(10, '0')).
 const cikDe = async (ticker) => {
     if (!mapaCik) {
         const data = await pedirSec('https://www.sec.gov/files/company_tickers.json');
@@ -110,6 +121,7 @@ const guardarEnMongo = async () => {
 };
 
 // Busca en la SEC, una por una, las empresas que faltan
+// buscarFaltantes: corre en SEGUNDO PLANO (nadie espera): una empresa a la vez, con pausa, y al final guarda todo en Mongo.
 const buscarFaltantes = (tickers) => {
     if (enCurso || !String(process.env.SEC_USER_AGENT ?? '').trim() || Date.now() - ultimoFallo < REINTENTO_MS) return;
     enCurso = (async () => {
@@ -134,6 +146,7 @@ const buscarFaltantes = (tickers) => {
 /**
  * Sector de cada ticker que ya se conoce: { TICKER: sector }. Los que falten se buscan en segundo plano.
  */
+// sectoresDe: regresa YA los sectores conocidos; los que faltan se buscan después y aparecen en la siguiente actualización del mapa.
 export const sectoresDe = async (tickers) => {
     await cargarDeMongo();
     const faltan = tickers.filter((t) => !conocidos.has(t));

@@ -1,3 +1,14 @@
+// ====================================================================================================
+// ARCHIVO: routes/estrategia.routes.js  →  RUTAS DE ESTRATEGIAS (CATÁLOGO)
+// DIRECCIÓN BASE: /api/v2/estrategias  (se "monta" en routes/index.js; aquí solo va lo que sigue después de esa base)
+// QUÉ HACE UN ARCHIVO DE RUTAS: es el "menú" de la API. Cada línea router.get/post/put/delete(ruta, función) dice:
+//   "cuando llegue este MÉTODO a esta RUTA, llama a esta función del controlador".
+//   GET = leer, POST = crear o calcular, PUT = actualizar, DELETE = borrar.
+//   :id, :ticker... = pedazo variable de la URL; el controlador lo lee en req.params.id, req.params.ticker...
+// POR QUÉ SEPARADO: la ruta no hace cuentas ni toca la base; solo conecta URL → controlador → service.
+// LOS BLOQUES /** @openapi ... */: no son código, son la documentación que lee swagger-jsdoc (docs/swagger.js)
+//   para armar la página /api/v2/api-docs. Ahí se ve cada ruta, qué recibe y qué contesta.
+// ====================================================================================================
 import { Router } from 'express';
 import * as EstrategiaController from '../controllers/estrategia.controller.js';
 const router = Router();
@@ -11,6 +22,7 @@ const router = Router();
  *     responses:
  *       200: { description: OK }
  */
+// CRUD del catálogo de estrategias. Las estrategias "de verdad" (wheel, pmcc...) tienen sus propias rutas más específicas.
 router.get('/', EstrategiaController.getEstrategiasList);
 
 /**

@@ -1,3 +1,15 @@
+// =====================================================================================================
+// ARCHIVO: services/gammaScalping.service.js  →  GAMMA SCALPING: ANALIZAR, GUARDAR, ABRIR, SEGUIR, REBALANCEAR Y CERRAR
+// QUÉ ES: compras opciones (normalmente un STRADDLE = call + put del mismo strike) y te cubres con acciones para que la
+//   delta total quede en 0. Cuando la acción sube vendes acciones; cuando baja, compras. Así "cosechas" la gamma.
+// CUÁNDO GANA: si la acción se mueve más (volatilidad REAL) de lo que pagaste (volatilidad IMPLÍCITA). Si no, el theta
+//   (lo que pierden las opciones cada día) se come la ganancia.
+// FÓRMULA CLAVE [Estándar, gamma scalping]: P/L por día ≈ ½ × Γ × S² × (σ_real² − σ_imp²) / 252   (por acción)
+//   Γ = gamma neta, S = precio de la acción, σ = volatilidades anuales, 252 = días hábiles en un año.
+// FLUJO: analizar (no guarda) → crear (BORRADOR) → ejecutar (orden al broker) → seguimiento → ajustar (rebalanceo) → cerrar.
+// VARIABLES QUE SE REPITEN: doc = la posición guardada en Mongo; legs / piernas = las opciones; m = { S, r, q };
+//   S = precio de la acción, r = tasa libre de riesgo, q = dividendos.
+// =====================================================================================================
 import boom from '@hapi/boom';
 import GammaScalping from '../models/GammaScalping.js';
 import { analizarPosicion, valuarPiernas } from '../quant/multipierna.js';
@@ -17,17 +29,25 @@ import { getBroker, getBrokerDeOrden, nombreParaGuardar } from './brokers/index.
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
 import { construirOCC } from '../utils/occ.js';
 
+// MS_POR_DIA = 24 h × 60 min × 60 s × 1000 ms = 86,400,000 (milisegundos en un día).
+// COSTOS POR DEFECTO [Práctica]: 0.005 USD por acción y 0.65 USD por contrato son las comisiones típicas de un broker
+//   (por ejemplo las tarifas fijas de Interactive Brokers); Alpaca paper no cobra, pero así el P/L no sale "demasiado bonito".
+// UMBRAL 10 acciones [Equipo]: no se rebalancea en cada centavo, solo cuando la delta se va ±10 acciones.
+// 10 días de simulación y 500 trayectorias (caminos) de Monte Carlo [Equipo]: suficiente para promedios estables sin tardar.
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const UMBRAL_DEFAULT = 10;          // acciones de delta que se toleran antes de rebalancear
 const COSTO_ACCION_DEFAULT = 0.005; // USD por acción operada
 const COSTO_CONTRATO_DEFAULT = 0.65; // USD por contrato
 const DIAS_SIMULACION_DEFAULT = 10;
 const TRAYECTORIAS_ANALISIS = 500;
+// FACTORES_VOL: volatilidad real = implícita × factor. 0.6 = la acción se mueve 40 % menos de lo que pagaste;
+//   1.5 = se mueve 50 % más. EJ: IV 30 % × 1.2 = 36 % real.
 const FACTORES_VOL = [0.6, 0.8, 1, 1.2, 1.5]; // volatilidad realizada / implícita para la tabla de escenarios
 
 const presente = (v) => v !== undefined && v !== null && v !== '';
 
 // Los RangeError del motor son errores de entrada: se convierten en 400
+// conMotor: ejecuta una función del motor matemático; si se queja de un dato (RangeError) responde 400 en vez de 500.
 const conMotor = (fn) => {
     try {
         return fn();
@@ -45,6 +65,7 @@ const redondearObj = (o) => {
     return redondear(o);
 };
 
+// numeroOpcional: si no mandan el dato → null; si lo mandan, debe ser número ≥ min (o > min si estricto).
 const numeroOpcional = (valor, nombre, { min = 0, estricto = false } = {}) => {
     if (!presente(valor)) return null;
     const n = Number(valor);
@@ -68,6 +89,8 @@ const validarCuerpo = (body) => {
 };
 
 // Estructuras: LEG (una pierna, como antes), STRADDLE (call + put en el mismo strike), STRANGLE (strikes distintos)
+// armarPiernas: arma las patas. STRADDLE = call + put del mismo strike; STRANGLE = call y put con strikes distintos
+//   (strike_call / strike_put); LEG = una sola opción. accion_inicial COMPRA (largo gamma) o VENTA.
 const armarPiernas = (body) => {
     const accion = String(body.accion_inicial ?? 'COMPRA').trim().toUpperCase();
 
@@ -116,6 +139,7 @@ const armarPiernas = (body) => {
     throw boom.badRequest('estructura debe ser LEG, STRADDLE o STRANGLE.');
 };
 
+// leerReglas: umbral de rebalanceo y comisiones; si no los mandan se usan los de arriba.
 const leerReglas = (body) => ({
     umbral: numeroOpcional(body.umbral_delta_acciones, 'umbral_delta_acciones') ?? UMBRAL_DEFAULT,
     costoAccion: numeroOpcional(body.costo_por_accion, 'costo_por_accion') ?? COSTO_ACCION_DEFAULT,
@@ -139,9 +163,14 @@ const nucleo = (body) => {
     return { estructura, accion, analisis, legs, m, reglas, contratos: legs.reduce((a, p) => a + p.cantidad, 0) };
 };
 
+// volatilidadPromedio = suma de la IV de cada pata / número de patas. EJ: call 31 %, put 29 % → 30 %.
 const volatilidadPromedio = (legs) => legs.reduce((a, p) => a + p.volatilidad, 0) / legs.length;
 
 // Análisis a partir del núcleo ya armado (así `crear` no arma y simula la posición dos veces)
+// analizarNucleo: junta todo el análisis. Del motor (quant/gammaScalping.js) salen:
+//   acciones de cobertura = −(delta neta por acción × 100), redondeado. EJ: delta +0.12 → vender 12 acciones.
+//   movimiento de equilibrio diario = √(2 × |theta por día hábil| / gamma): lo que la acción debe moverse al día para pagar el theta.
+//   volatilidad de equilibrio = (movimiento de equilibrio / S) × √252.
 const analizarNucleo = (body, n) => {
     const { estructura, accion, analisis, legs, m, reglas, contratos } = n;
     const perfil = perfilGamma(legs, m);
@@ -162,6 +191,7 @@ const analizarNucleo = (body, n) => {
 
     // 3. Monte Carlo: ¿cuánto gana o pierde en los próximos días con distintas volatilidades realizadas?
     const Tmin = Math.min(...legs.map((p) => p.T));
+    // diasMax: no se simulan más días hábiles que los que le quedan a la opción más cercana a vencer (T × 252 − 1).
     const diasMax = Math.ceil(Tmin * DIAS_HABILES_ANIO) - 1;
     const pedidos = numeroOpcional(body.dias_simulacion, 'dias_simulacion', { min: 0, estricto: true });
     const dias = Math.min(pedidos != null ? Math.floor(pedidos) : DIAS_SIMULACION_DEFAULT, diasMax);
@@ -169,6 +199,7 @@ const analizarNucleo = (body, n) => {
 
     if (dias >= 1) {
         const volUsuario = numeroOpcional(body.volatilidad_realizada, 'volatilidad_realizada', { min: 0, estricto: true });
+        // Si mandan la volatilidad real esperada se simula solo esa; si no, 3 escenarios: 80 %, 100 % y 125 % de la IV.
         const factores = volUsuario != null ? [volUsuario / sigmaImp] : [0.8, 1, 1.25];
         const opc = { dias, trayectorias: TRAYECTORIAS_ANALISIS, umbralAcciones: reglas.umbral, costoPorAccion: reglas.costoAccion, costoPorContrato: reglas.costoContrato };
 
@@ -217,6 +248,8 @@ const analizarNucleo = (body, n) => {
         cobertura: redondearObj({
             acciones_requeridas: acciones,
             accion: acciones === 0 ? 'NINGUNA' : comprar ? 'COMPRA' : 'VENTA',
+            // capital de cobertura = |acciones| × precio. EJ: 12 acciones × $200 = $2,400.
+            // costo inicial = contratos × 0.65 + |acciones| × 0.005. EJ: 2 × 0.65 + 12 × 0.005 = $1.36.
             capital_cobertura_usd: Math.abs(acciones) * m.S,
             umbral_delta_acciones: reglas.umbral,
             niveles_rebalanceo: niveles,
@@ -238,6 +271,7 @@ export const analizar = (body) => analizarNucleo(body, nucleo(body));
 
 // ---------- POST /estrategias/gamma-scalping ----------
 
+// crear: guarda la posición en BORRADOR (o ABIERTA si abrir: true, para llevar el libro a mano sin broker).
 export const crear = async (body) => {
     validarCuerpo(body);
     if (!presente(body.ticker)) throw boom.badRequest('ticker es obligatorio.');
@@ -305,6 +339,7 @@ export const crear = async (body) => {
 // ---------- Estado de una posición abierta ----------
 
 // Precio del subyacente: el que manden, o el del broker de la cabecera x-broker (Alpaca por defecto)
+// precioActual: VARIABLES: ticker = símbolo, manual = precio_subyacente que manden (para pruebas o mercado cerrado).
 const precioActual = async (ticker, manual) => {
     if (presente(manual)) {
         const s = Number(manual);
@@ -331,6 +366,11 @@ const precioActual = async (ticker, manual) => {
 };
 
 // Revalúa la posición guardada con el precio S de ahora y el tiempo que lleva abierta.
+// estadoActual — FÓRMULAS DEL RESULTADO (todo en dólares):
+//   P/L opciones = (valor de las opciones hoy − prima pagada) × 100
+//   P/L acciones = caja de acciones + acciones en cartera × precio actual (la caja es lo que entró/salió al comprar y vender)
+//   delta total = delta de opciones × 100 + acciones en cartera. Si |delta total| > umbral → toca rebalancear.
+//   EJ: delta opciones +18, acciones −5 → total +13 > 10 → vender 13 acciones.
 const estadoActual = (doc, S, ahora, volActual = null) => {
     if (doc.piernas.some((p) => new Date(p.fecha_vencimiento).getTime() <= ahora.getTime())) {
         throw boom.conflict('Una pierna de la posición ya venció: ciérrala o abre una nueva.');
@@ -413,8 +453,10 @@ const cargarAbierta = async (id, { conciliar = false } = {}) => {
 // rebalanceo en POST /:id/ajustar.
 
 // Estado de la orden (formato de Alpaca; los adaptadores de Webull e IBKR lo traducen) → estado de la posición
+// ESTADO_POR_ORDEN: traduce el estado de la orden en el broker al estado de la posición.
 const ESTADO_POR_ORDEN = { filled: 'ABIERTA', canceled: 'CANCELADA', expired: 'CANCELADA', rejected: 'RECHAZADA' };
 
+// primaNetaDe: suma de primas con signo (+ si compras, − si vendes) × cantidad = lo que pagas por acción.
 const primaNetaDe = (piernas) => piernas.reduce((a, p) => a + (p.accion === 'COMPRA' ? 1 : -1) * p.cantidad * p.prima, 0);
 
 // Símbolo OCC de una pierna (las posiciones guardadas antes de esta versión no lo traen: se arma aquí)
@@ -423,6 +465,8 @@ const occDe = (doc, p) => p.simbolo_occ
 
 // Orden de Alpaca para abrir (buy_to_open) o cerrar (sell_to_close) todas las piernas.
 // `limite` por acción: positivo = débito, negativo = crédito (convención de las órdenes mleg de Alpaca).
+// armarOrden: 1 pata → orden simple; 2 o más → orden "mleg" (multi-pierna) con ratio 1 por pata.
+//   limit_price con 2 decimales (toFixed(2)) porque el broker solo acepta centavos.
 const armarOrden = (doc, { intent, limite, clientOrderId }) => {
     const abrir = intent === 'buy_to_open';
     const base = { type: 'limit', time_in_force: 'day', client_order_id: clientOrderId };
@@ -513,6 +557,8 @@ const avisoOrdenAcciones = (envio) => (envio.llena
 const ESPERA_LLENADO_MS = 1000;   // cada cuánto se pregunta al broker si ya se llenó
 const INTENTOS_LLENADO = 10;      // máximo ~10 segundos de espera
 
+// cruzaCero: true si la orden te pasa de largo a corto (o al revés). EJ: tienes +5 acciones y vendes 8 → quedas en −3.
+//   Ahí se manda en 2 órdenes (primero cerrar las 5, luego abrir las 3 en corto), porque el broker lo pide así.
 const cruzaCero = (acciones, firmado) => acciones !== 0 && Math.sign(acciones + firmado) === -Math.sign(acciones);
 
 // Pregunta al broker hasta que la orden se llene. Regresa la respuesta del broker si se llenó, o null si se
@@ -554,6 +600,8 @@ const marcarLlena = (envio, r) => {
 // Regresa cuántas órdenes corrigió (si es > 0 hay que volver a leer la posición).
 const ESTADOS_SIN_LLENAR = ['canceled', 'expired', 'rejected'];
 
+// conciliarAcciones: revisa en el broker las órdenes de acciones que quedaron pendientes y corrige caja, acciones y
+//   costos con lo que de verdad se llenó (cantidad y precio reales).
 const conciliarAcciones = async (doc) => {
     const pendientes = (doc.ordenes_acciones ?? []).filter((o) => o.orden_id && !o.conciliada);
 
@@ -577,6 +625,7 @@ const conciliarAcciones = async (doc) => {
             const real = Number.isFinite(precio) && precio > 0 ? precio : o.precio_estimado;
             const sinLlenar = o.cantidad - llenas;
             // El libro anotó: caja −= signo · cantidad · estimado. Lo real fue: caja −= signo · llenas · precio real.
+            // dCaja = signo × (lo que se anotó con el precio estimado − lo que de verdad se pagó). Corrige la caja a lo real.
             const dCaja = signo * (o.cantidad * o.precio_estimado - llenas * real);
             const dAcciones = -signo * sinLlenar;
             const dCostos = -sinLlenar * doc.costo_por_accion;
@@ -627,6 +676,7 @@ const resumenOrdenAcciones = (o) => ({
     orden_id: o.orden_id, estado_orden: o.estado_orden, confirmada: Boolean(o.conciliada),
 });
 
+// ejecutar: manda la orden de apertura. Se detiene si alguna prima salió del MODELO y no del mercado.
 export const ejecutar = async (id, body = {}) => {
     const doc = await cargar(id);
 
@@ -660,6 +710,7 @@ export const ejecutar = async (id, body = {}) => {
 
     const broker = getBroker('alpaca');            // la cabecera x-broker gana; si no viene, Alpaca
     const nombre = nombreParaGuardar('alpaca');    // ALPACA, WEBULL o IBKR: /orden y /cerrar usan este broker
+    // dinero requerido = precio límite × 100 × contratos. EJ: 5.40 × 100 × 2 = $1,080. Se compara con el poder de compra.
     const requerido = limite * MULTIPLICADOR * doc.cantidad_contratos;
 
     // ¿Alcanza el poder de compra? (si el broker no lo reporta, se deja que el broker decida)
@@ -766,6 +817,7 @@ export const ordenEstado = async (id, query = {}) => {
         const primaNeta = primaNetaDe(doc.piernas);
 
         if (pagado > 0 && primaNeta > 0 && Math.abs(pagado - primaNeta) > 1e-9) {
+            // Si el broker llenó a otro precio, se escalan las primas de cada pata. EJ: pagaste 5.50 y el modelo decía 5.00 → × 1.10.
             const factor = pagado / primaNeta;
 
             doc.piernas.forEach((p) => { p.prima = p.prima * factor; });
@@ -845,6 +897,8 @@ export const ordenEstado = async (id, query = {}) => {
 // Calcula el P/L final y deja la posición en CERRADA.
 
 // Valor por acción de las opciones hoy (modelo), o su intrínseco si ya vencieron
+// valorOpcionesHoy: si ya venció alguna pata vale su valor intrínseco (call: S − K; put: K − S; nunca menos de 0);
+//   si no, se valúa con Black-Scholes.
 const valorOpcionesHoy = (doc, S, ahora) => {
     const vencidas = doc.piernas.some((p) => new Date(p.fecha_vencimiento).getTime() <= ahora.getTime());
 
@@ -863,6 +917,7 @@ const valorOpcionesHoy = (doc, S, ahora) => {
     return valorOpciones(legs, S, doc.mercado.tasa_libre_riesgo, doc.mercado.dividendos ?? 0);
 };
 
+// cerrar: vende las opciones (sell_to_close, límite negativo = crédito) y liquida las acciones de cobertura.
 export const cerrar = async (id, body = {}) => {
     const doc = await cargarConciliada(id);
 
@@ -935,6 +990,7 @@ export const cerrar = async (id, body = {}) => {
     const contratos = doc.piernas.reduce((a, p) => a + p.cantidad, 0);
     const plOpciones = (valor - primaNetaDe(doc.piernas)) * MULTIPLICADOR;
     const plAcciones = doc.caja_acciones + doc.posicion_acciones * precioAcciones;   // las acciones se liquidan a este precio
+    // costos de cierre = |acciones| × 0.005 + contratos × 0.65.  P/L final = P/L opciones + P/L acciones − costos.
     const costosCierre = Math.abs(doc.posicion_acciones) * doc.costo_por_accion + contratos * doc.costo_por_contrato;
     const costos = doc.costos_acumulados + costosCierre;
 
@@ -962,6 +1018,7 @@ export const cerrar = async (id, body = {}) => {
 
 // ---------- GET /estrategias/gamma-scalping/:id/seguimiento ----------
 
+// seguimiento: cómo va la posición ahora mismo (no cambia nada en la base).
 export const seguimiento = async (id, query = {}) => {
     const doc = await cargarAbierta(id, { conciliar: true });
     const S = await precioActual(doc.ticker, query.precio_subyacente);
@@ -985,6 +1042,8 @@ export const seguimiento = async (id, query = {}) => {
 // (y solo ajusta si la delta salió del umbral, o si mandan forzar: true). El P/L lo calcula el servidor.
 // Si la posición se abrió en un broker, la compra o venta de acciones se MANDA a ese broker (orden de mercado) y luego
 // se anota en el libro. Con solo_registro: true, o si la posición se abrió a mano, solo se anota.
+// ajustar (rebalanceo): compra o vende las acciones necesarias para volver a delta 0. Si mandan cantidad_acciones
+//   se usa esa; si no, solo opera cuando la delta salió de la banda ±umbral (o forzar: true).
 export const ajustar = async (id, body = {}) => {
     const doc = await cargarAbierta(id, { conciliar: true });
     const ahora = new Date();
@@ -1153,6 +1212,7 @@ export const ajustar = async (id, body = {}) => {
 
 // ---------- GET /estrategias/gamma-scalping (?ticker=&estado=&limite=&pagina=) ----------
 
+// listar: 50 por página por defecto, máximo 200.
 export const listar = async (query = {}) => {
     const filtro = {};
     if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();
@@ -1182,6 +1242,7 @@ export const obtener = async (id) => {
 // ---------- DELETE /estrategias/gamma-scalping/:id (ABIERTA pide ?confirmar=true) ----------
 // Borrar solo quita el registro de MongoDB: NO cancela órdenes ni cierra opciones o acciones en el broker.
 
+// eliminar: si está ABIERTA o ENVIADA pide ?confirmar=true. Borrar aquí NO cancela nada en el broker.
 export const eliminar = async (id, query = {}) => {
     const doc = await obtener(id);
 

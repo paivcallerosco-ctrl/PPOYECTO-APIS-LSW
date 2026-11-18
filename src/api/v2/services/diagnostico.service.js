@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/diagnostico.service.js  →  DIAGNÓSTICO DEL BROKER PASO POR PASO
+// QUÉ HACE: prueba en orden llaves, cuenta, precio, velas, cadena, noticias y recomendador; de cada paso dice si
+//   funcionó, cuántos ms tardó y el error exacto si falló.
+// POR QUÉ: para no adivinar dónde se rompe cuando las recomendaciones salen vacías.
+// =====================================================================================================
 // GET /mercado/diagnostico?ticker=TSLA&broker=webull — revisa, paso por paso, si el broker entrega lo que necesitan las
 // recomendaciones: llaves, cuenta, precio, velas de 2 años, cadena de opciones (con y sin cotización), noticias, y al final
 // el resultado del recomendador para esa empresa. Cada paso dice si funcionó, cuánto tardó y el motivo exacto si no.
@@ -9,6 +15,7 @@ import { obtenerRecomendaciones } from './recomendaciones.service.js';
 
 const BROKERS = ['alpaca', 'webull', 'ibkr'];
 // Una estrategia "no apta" también es una evaluación exitosa. No confundir filtros financieros con un fallo técnico.
+// "Evaluadas" = las 4 estrategias (Wheel, PMCC, Ratio, Gamma) salieron como aptas o no aptas; no apta NO es un error.
 export const recomendacionesEvaluadas = (r) =>
     Array.isArray(r?.estrategias_aptas) && Array.isArray(r?.estrategias_no_aptas)
     && r.estrategias_aptas.length + r.estrategias_no_aptas.length === 4;
@@ -16,6 +23,7 @@ const host = (url) => { try { return new URL(url).host; } catch { return null; }
 const dias = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
 
 // Corre un paso y lo resume: { paso, ok, ms, ...detalle } o { paso, ok: false, ms, error }
+// paso: corre una función, mide cuánto tarda (Date.now() al final − al inicio) y regresa { ok, ms, detalle o error }.
 const paso = async (nombre, fn) => {
     const t0 = Date.now();
     try {
@@ -27,6 +35,7 @@ const paso = async (nombre, fn) => {
     }
 };
 
+// resumenCadena: cuenta cuántos contratos traen bid/ask > 0, delta, IV > 0 y cuántos son estimados.
 const resumenCadena = (snapshots = {}) => {
     const v = Object.values(snapshots);
     const conCot = v.filter((s) => Number(s?.latestQuote?.bp) > 0 && Number(s?.latestQuote?.ap) > 0).length;
@@ -65,14 +74,18 @@ export const diagnosticar = async (query = {}) => {
             const p = (await directo.obtenerSpot([ticker]))?.[ticker];
             return { ok: Number(p) > 0, precio: Number(p) || null };
         }));
+        // 504 velas ≈ 2 años bursátiles (252 días hábiles por año × 2); se piden 760 días naturales para cubrirlos.
+        // Se exigen 400+ velas para considerar que hay "historia de 2 años" suficiente.
         pasos.push(await paso(`velas 2 años de ${ticker} (${broker})`, async () => {
             const b = (await directo.obtenerBars({ symbols: [ticker], timeframe: '1Day', limit: 504, dias: 760, feed: 'iex' }))?.[ticker] ?? [];
             return { ok: b.length >= 400, velas: b.length, desde: b[0]?.t?.slice(0, 10) ?? null, hasta: b.at(-1)?.t?.slice(0, 10) ?? null, nota: b.length < 400 ? 'Se necesitan 400+ para la historia de 2 años.' : undefined };
         }));
+        // Cadena con vencimientos de 20 a 60 días: es el rango que usan las estrategias.
         pasos.push(await paso(`cadena de opciones de ${ticker} (${broker}, sin completar)`, async () => {
             const r = resumenCadena((await directo.obtenerCadena(ticker, { vencimiento_desde: dias(20), vencimiento_hasta: dias(60) }))?.snapshots);
             return { ok: r.contratos > 0, ...r, nota: r.contratos && !r.con_bid_ask ? 'Llegan contratos sin bid/ask: mercado cerrado o plan sin datos de opciones.' : undefined };
         }));
+        // 168 horas = 7 días × 24 h (noticias de la última semana).
         pasos.push(await paso(`noticias de ${ticker} (${broker})`, async () => {
             const n = await directo.obtenerNoticias({ symbols: [ticker], horas: 168 });
             return { noticias: n.length, ultima: n[0]?.titular?.slice(0, 90) ?? null };

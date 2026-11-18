@@ -1,3 +1,16 @@
+// =====================================================================================================
+// ARCHIVO: models/ratioSpread.js  →  COLECCIÓN ratio_spreads
+// QUÉ: cada Ratio Spread o Backspread: sus 2 piernas, el análisis (breakevens, máximos) y el seguimiento diario.
+// POR QUÉ: para comparar el P/L real contra el que se esperaba (seguimiento: pl_real vs pl_previsto).
+// CÓMO SE LEE UN MODELO DE MONGOOSE:
+//   Schema = el "molde" de cada documento que se guarda en MongoDB (qué campos tiene y de qué tipo).
+//   type = tipo de dato (String, Number, Date, Boolean); required = obligatorio; min/max = límites;
+//   enum = solo se aceptan esos valores; uppercase = lo pasa a mayúsculas; trim = quita espacios de las orillas;
+//   default = valor si no lo mandan; unique = no se puede repetir.
+//   timestamps: true = Mongo agrega solo createdAt (creado) y updatedAt (actualizado).
+//   versionKey: false = no agrega el campo interno __v.
+//   mongoose.model(nombre, schema, colección) = conecta el molde con la colección (la "tabla") de Mongo.
+// =====================================================================================================
 import mongoose from 'mongoose';
 
 // Posición de Ratio Spread / Backspread (colección ratio_spreads)
@@ -19,6 +32,7 @@ const piernaSchema = new mongoose.Schema({
     cantidad         : {
         type: Number,
         required: true,
+        // validate = la cantidad tiene que ser número entero (no se puede comprar 1.5 contratos).
         validate: { validator: Number.isInteger, message: 'cantidad debe ser un entero.' },
         min: 1,
     },
@@ -36,6 +50,7 @@ const ratioSpreadSchema = new mongoose.Schema(
         ticker     : { type: String, required: true, uppercase: true, trim: true },
         variante   : { type: String, enum: ['RATIO', 'BACKSPREAD'], required: true },
         tipo_opcion: { type: String, enum: ['CALL', 'PUT'], required: true },
+        // ratio = cuántas de cada pierna (por defecto 1 corto en K1 y 2 largo en K2).
         ratio: {
             corto: { type: Number, required: true, min: 1 }, // cantidad de la pata K1
             largo: { type: Number, required: true, min: 1 }, // cantidad de la pata K2

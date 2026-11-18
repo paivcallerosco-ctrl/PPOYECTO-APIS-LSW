@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARCHIVO: services/estrategias.service.js  →  CATÁLOGO DE ESTRATEGIAS (SUPABASE)
+// QUÉ HACE: CRUD de la tabla "estrategias" de Supabase (Postgres en la nube).
+// CÓMO SE LEE: getSupabase().from(TABLA).select / insert / update / delete ... .eq('id', id)
+//   = "en la tabla X, busca / mete / cambia / borra la fila donde id = ...".
+//   maybeSingle() = regresa una fila o null; single() = exige exactamente una.
+// =====================================================================================================
 import { getSupabase } from '../../../config/supabase.config.js';
 import boom from '@hapi/boom';
 import { validarUuid } from './referencias.service.js';
@@ -5,6 +12,7 @@ import { validarUuid } from './referencias.service.js';
 const TABLA = 'estrategias';
 
 // Solo estas columnas se aceptan al crear (ignora cualquier campo extra del body)
+// CAMPOS: lista blanca. Si alguien manda otro campo (ej. id o created_at) se ignora, para que no lo pueda cambiar.
 const CAMPOS = [
     'nombre',
     'descripcion',

@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARCHIVO: services/recomendaciones.service.js  →  ORQUESTADOR DE RECOMENDACIONES (LAS 4 ESTRATEGIAS)
+// QUÉ HACE: baja UNA vez los datos comunes (universo, precios, velas, poder de compra, noticias, técnico) y se los pasa
+//   a los 4 recomendadores: wheelRecomendar, pmccRecomendar, ratioRecomendar y gammaScalpingRecomendar.
+// POR QUÉ: si cada estrategia bajara sus datos, serían 4 veces más llamadas a Alpaca (y el límite es por minuto).
+// MEMORIA: el resultado se guarda; se responde al instante y se recalcula en segundo plano cuando ya está viejo.
+// =====================================================================================================
 // GET /recomendaciones: las mejores empresas para cada estrategia. Tres modos de uso:
 //   1. LIBRE       (sin parámetros)         → las 5 mejores empresas de cada estrategia.
 //   2. ESTRATEGIA  (?estrategia=wheel)      → las 5 mejores empresas de UNA estrategia (mismo cálculo, filtrado).
@@ -25,9 +32,12 @@ import { noticiasPorTicker, efectoEnEstrategia } from './noticias.service.js';
 import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/resumenTecnico.js';
 import { BARRAS_INDICADORES, DIAS_CALENDARIO_INDICADORES } from '../quant/parametrosIndicadores.js';
 
+// VIGENCIA [Equipo]: con mercado abierto los datos sirven 5 minutos (los precios se mueven); con mercado cerrado, 60 minutos.
 const MINUTO = 60 * 1000;
 const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
 const VIGENCIA_MERCADO_CERRADO = 60 * MINUTO;
+// UNIVERSO_MAX 60 = tope de la lista manual; POR_LOTE 100 = tickers por petición (para que la URL no sea gigante);
+//   noticias de 72 h (3 días); se recuerdan hasta 50 empresas del modo EMPRESA.
 const UNIVERSO_MAX = 60;        // tope de la lista manual (etiqueta "sp500_universo"); el automático trae hasta 500
 const POR_LOTE = 100;           // empresas por llamada de precios y de noticias (para que la URL no sea enorme)
 // Las 4 estrategias reciben el mismo historial que GET /indicadores, evitando EMAs/MACD/ADX diferentes.
@@ -35,6 +45,7 @@ const HORAS_NOTICIAS = 72;      // noticias de los últimos 3 días
 const EMPRESAS_EN_MEMORIA = 50; // resultados del modo EMPRESA que se guardan (los más viejos se borran)
 
 // Cada estrategia agrega aquí su función: recibe la materia prima y regresa sus empresas.
+// ESTRATEGIAS: nombre → función recomendadora. ALIAS: otros nombres que acepta ?estrategia= (ej. "the_wheel" → wheel).
 const ESTRATEGIAS = {
     pmcc: recomendarPMCC,
     gamma_scalping: recomendarGammaScalping,
@@ -55,6 +66,7 @@ const PENDIENTES = [];
 
 // La memoria va POR BROKER (cabecera x-broker): lo calculado con Alpaca no se le muestra a quien pidió Webull.
 const brokerPedido = () => String(obtenerContexto().broker ?? 'alpaca').trim().toLowerCase() || 'alpaca';
+// Una memoria POR BROKER (cabecera x-broker): lo calculado con Alpaca no se le muestra a quien pidió Webull.
 const memorias = new Map(); // broker → { memoria, enCurso, ultimoError }
 const memoriaDe = (broker = brokerPedido()) => {
     if (!memorias.has(broker)) memorias.set(broker, { memoria: null, enCurso: null, ultimoError: null });
@@ -65,6 +77,8 @@ const memoriaEmpresas = new Map(); // ticker → { resultado, expira } del modo 
 const presente = (v) => v !== undefined && v !== null && v !== '';
 
 // Horario regular de la bolsa de Nueva York: lunes a viernes de 9:30 a 16:00 (no considera días festivos)
+// mercadoAbierto: convierte la hora a Nueva York y revisa lunes a viernes, 9:30 (9 × 60 + 30 = 570 min) a 16:00 (960 min).
+//   No considera días festivos.
 export const mercadoAbierto = (ahora = new Date()) => {
     const partes = Object.fromEntries(
         new Intl.DateTimeFormat('en-US', {
@@ -85,6 +99,7 @@ const vigencia = () => (mercadoAbierto() ? VIGENCIA_MERCADO_ABIERTO : VIGENCIA_M
 //   2. si no hay, la etiqueta manual "sp500_universo" (mismo universo que /analisis/preseleccion);
 //   3. si tampoco, la lista fija de respaldo (utils/sp500.js).
 // Regresa { tickers, fuente, actualizado_en }.
+// cargarUniverso: 1) universo automático (500 de Alpaca), 2) etiqueta "sp500_universo", 3) lista fija de utils/sp500.js.
 const cargarUniverso = async () => {
     const auto = await obtenerUniversoAuto();
     if (auto?.tickers?.length) {
@@ -118,6 +133,7 @@ const enLotes = (lista, n = POR_LOTE) => {
 };
 
 // Precios en lotes: un lote que falla se omite; si fallan todos, se lanza el primer error (como antes)
+// precios: de 100 en 100. Si un lote falla se omite; solo si fallan TODOS se lanza el error.
 const precios = async (broker, universo) => {
     const salida = {};
     let primerError = null;
@@ -148,6 +164,8 @@ const noticiasEnLotes = async (universo) => {
 };
 
 // Materia prima común a todas las estrategias, para la lista de tickers que se pida (universo o una empresa)
+// descargarDatos: TODO en paralelo (Promise.all): precios, velas, cuenta y noticias. Luego el técnico de cada empresa
+//   con esas mismas velas (no se vuelven a pedir).
 const descargarDatos = async (universo) => {
     const broker = getBroker('alpaca');
 
@@ -162,6 +180,7 @@ const descargarDatos = async (universo) => {
         noticiasEnLotes(universo),
     ]);
 
+    // poder de compra para opciones (options_buying_power) o, si no viene, el poder de compra general.
     const poderCompra = cuenta ? Number(cuenta.options_buying_power ?? cuenta.buying_power) : null;
     // Indicadores técnicos de cada empresa con las mismas barras (sin llamar otra vez a Alpaca)
     const tecnico = Object.fromEntries(universo.map((t) => [t, analizarTecnico(barras?.[t] ?? [])]));
@@ -204,6 +223,7 @@ const fuenteDatos = (noticias) => {
 };
 
 // Corre un recomendador sin que el error de una estrategia tumbe a las demás
+// correr: si una estrategia truena, las demás siguen (su error se reporta aparte).
 const correr = async (nombre, datos) => {
     try {
         return await ESTRATEGIAS[nombre](datos);
@@ -215,6 +235,7 @@ const correr = async (nombre, datos) => {
 
 // ---------- Modo LIBRE (y ESTRATEGIA, que lo filtra) ----------
 
+// calcular (modo LIBRE): descarga una vez y corre las 4 estrategias; mide cuánto tardó.
 const calcular = async () => {
     const inicio = Date.now();
     const { tickers: universo, fuente: fuenteUniverso, actualizado_en: universoActualizado } = await cargarUniverso();
@@ -265,6 +286,7 @@ const actualizar = () => {
     return m.enCurso;
 };
 
+// obtenerLibre: primera vez o ?refrescar=true → espera el cálculo; si ya hay memoria vencida → responde lo guardado y recalcula atrás.
 const obtenerLibre = async (refrescar) => {
     // Primera vez (o refresco pedido): hay que esperar el cálculo
     const m = memoriaDe();
@@ -305,6 +327,7 @@ const efectoNoticias = (nombre, resumen, detalle, motivos = []) => {
     return efectoEnEstrategia(resumen, varianteRatio(detalle, motivos) === 'BACKSPREAD' ? 'backspread' : 'ratio');
 };
 
+// evaluarEmpresa (modo EMPRESA): los MISMOS recomendadores con un universo de una sola empresa → qué estrategias le quedan y por qué no las otras.
 const evaluarEmpresa = async (ticker, nombres) => {
     const inicio = Date.now();
     const datos = await descargarDatos([ticker]);
@@ -324,6 +347,7 @@ const evaluarEmpresa = async (ticker, nombres) => {
             cotizacion_spot: spot,
             cierre_ultima_barra: tecnico.precio,
             fecha_ultima_barra: tecnico.fecha_ultima_barra,
+            // diferencia % = (precio en vivo / último cierre − 1) × 100. Se muestra aparte para no mezclar el precio en vivo con las velas.
             diferencia_spot_vs_cierre_pct: Number(((spot / cierre - 1) * 100).toFixed(2)),
             nota: 'El spot y el cierre de la última barra diaria pueden corresponder a horas distintas. '
                 + 'Los indicadores usan solo la serie de barras, no el spot.',
@@ -360,6 +384,7 @@ const evaluarEmpresa = async (ticker, nombres) => {
     }
 
     // Primero las estrategias que noticias y técnico favorecen (producto de factores), luego el orden del catálogo
+    // Orden: primero las estrategias que noticias y técnico favorecen (factor = factor noticias × factor técnico).
     const factor = (x) => (x.noticias?.factor ?? 1) * (x.tecnico?.factor ?? 1);
     aptas.sort((a, b) => factor(b) - factor(a));
 
@@ -431,6 +456,7 @@ const normalizarTicker = (valor) => {
     return ticker;
 };
 
+// obtenerRecomendaciones: entrada única de los 3 modos (?ticker= → EMPRESA; ?estrategia= → filtra; nada → LIBRE).
 export const obtenerRecomendaciones = async ({ refrescar = false, estrategia, ticker } = {}) => {
     const nombre = presente(estrategia) ? normalizarEstrategia(estrategia) : null;
 

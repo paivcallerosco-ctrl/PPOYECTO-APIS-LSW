@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/usuarios.factory.js  →  ESCOGER LA BASE DE USUARIOS (FÁBRICA)
+// QUÉ HACE: según la cabecera x-database regresa el servicio de Supabase (por defecto) o el de Mongo.
+// POR QUÉ: los dos tienen las mismas funciones (listar, obtener, crear, actualizar, eliminar), así el controlador no cambia.
+// .select('-password') = trae todo MENOS el campo password.
+// =====================================================================================================
 import usuariosServiceSupabase from './usuarios.service.js';
 import UsuarioMongo from '../models/usuario.js'; // Con U mayúscula
 import bcrypt from 'bcryptjs';

@@ -1,7 +1,21 @@
+// =====================================================================================================
+// ARCHIVO: models/pmcc.js  →  COLECCIÓN pmccs
+// QUÉ: cada PMCC: la LEAPS comprada y la call corta vendida, el análisis, los rolls y la orden.
+// POR QUÉ: para seguir la posición, rolar el corto cada mes y saber cuánto llevas pagado (debito_acumulado).
+// CÓMO SE LEE UN MODELO DE MONGOOSE:
+//   Schema = el "molde" de cada documento que se guarda en MongoDB (qué campos tiene y de qué tipo).
+//   type = tipo de dato (String, Number, Date, Boolean); required = obligatorio; min/max = límites;
+//   enum = solo se aceptan esos valores; uppercase = lo pasa a mayúsculas; trim = quita espacios de las orillas;
+//   default = valor si no lo mandan; unique = no se puede repetir.
+//   timestamps: true = Mongo agrega solo createdAt (creado) y updatedAt (actualizado).
+//   versionKey: false = no agrega el campo interno __v.
+//   mongoose.model(nombre, schema, colección) = conecta el molde con la colección (la "tabla") de Mongo.
+// =====================================================================================================
 import mongoose from 'mongoose';
 
 const numero = { type: Number };
 
+// griegasSchema = delta, gamma, theta, vega y rho (se reusa en piernas y en el análisis).
 const griegasSchema = {
     delta: numero,
     gamma: numero,
@@ -35,6 +49,7 @@ const cortoRolSchema = new mongoose.Schema({
     volatilidad      : numero,
 }, { _id: false });
 
+// rollSchema = un "rol": recomprar la call corta vieja y vender una nueva más adelante.
 const rollSchema = new mongoose.Schema({
     fecha           : { type: Date, default: Date.now },
     // PENDIENTE = orden enviada, la PMCC todavía tiene el corto viejo · APLICADO = se llenó y la pierna VENTA ya es
@@ -63,6 +78,7 @@ const pmccSchema = new mongoose.Schema(
     },
         mercado: {
             precio_subyacente: { type: Number, required: true, min: 0 },
+            // T_leaps y T_short = años al vencimiento de la LEAPS y de la call corta.
             T_leaps: { type: Number, required: true, min: 0 },
             T_short: { type: Number, required: true, min: 0 },
             tasa_libre_riesgo: { type: Number, required: true },
@@ -77,6 +93,8 @@ const pmccSchema = new mongoose.Schema(
             max_perdida: numero,
             precio_max_ganancia: numero,
             breakevens: [Number],
+            // ancho_strikes = strike corto − strike largo; margen_ancho_debito = ancho − débito (si es negativo, la ganancia
+            // máxima nunca cubre lo pagado).
             ancho_strikes: numero,
             margen_ancho_debito: numero,
             griegas_netas: griegasSchema,

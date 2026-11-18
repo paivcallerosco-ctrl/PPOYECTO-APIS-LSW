@@ -1,3 +1,6 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/cadenaCompleta.js  →  RELLENAR LA CADENA DE OPCIONES CON PRECIOS TEÓRICOS
+// =====================================================================================================
 // Cadena de opciones COMPLETA para los recomendadores, sin importar el broker.
 // Problema: fuera de horario, con el plan gratuito de Alpaca o con Webull sin suscripción de datos de opciones, muchos
 // contratos llegan sin bid/ask o sin griegas, y entonces ninguna estrategia pasa sus filtros ("no encontró contratos").
@@ -13,6 +16,8 @@ import { obtenerContexto } from '../../../../middlewares/contexto.middleware.js'
 import * as alpaca from './alpaca.adapter.js';
 import { obtenerContratos } from './alpaca.datos.js';
 
+// OCC: TICKER + AAMMDD + C/P + strike × 1000 en 8 dígitos. EJ: AAPL261218C00110000 = call 110 del 18-dic-2026.
+// DIA_MS = 86400e3 = 86,400,000 milisegundos en un día.
 const OCC = /^([A-Z.]+?)(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/;
 const DIA_MS = 86400e3;
 
@@ -22,6 +27,9 @@ const leerOcc = (s) => {
     return { fecha: `20${m[2]}-${m[3]}-${m[4]}`, call: m[5] === 'C', strike: Number(m[6]) / 1000 };
 };
 
+// N(x): probabilidad acumulada de la normal estándar. Aproximación polinomial de Abramowitz y Stegun (1964, fórmula 26.2.17)
+//   [Estándar]: los números 0.2316419, 0.3193815, −0.3565638, 1.781478, −1.821256 y 1.330274 son las constantes de esa
+//   fórmula; 0.3989423 = 1/√(2π). Error menor a 0.0000001.
 const N = (x) => {
     const k = 1 / (1 + 0.2316419 * Math.abs(x));
     const d = 0.3989423 * Math.exp(-x * x / 2);
@@ -30,6 +38,10 @@ const N = (x) => {
 };
 
 // Black-Scholes (r = 4%): precio y griegas por acción
+// blackScholes [Black-Scholes 1973]: d1 = (ln(S/K) + (r + σ²/2)·T) / (σ·√T);  d2 = d1 − σ·√T
+//   call = S·N(d1) − K·e^(−rT)·N(d2);  put = K·e^(−rT)·N(−d2) − S·N(−d1)
+//   r = 4 % [Equipo] (tasa aproximada); T mínimo = 1 día (1/365) para no dividir entre 0; precio mínimo $0.01.
+//   vega / 100 = por 1 punto de volatilidad; theta / 365 = por día de calendario.
 export const blackScholes = (S, K, anios, iv, call) => {
     const T = Math.max(anios, 1 / 365);
     const r = 0.04;
@@ -54,12 +66,14 @@ const cotizacionValida = (s) => {
 };
 const tieneGriegas = (s) => Number.isFinite(Number(s?.greeks?.delta)) && s?.greeks?.delta !== null;
 
+// mediana: solo IVs entre 3 % y 300 % (las demás son datos basura). EJ: [0.25, 0.30, 0.28] → ordenadas → 0.28.
 const mediana = (xs) => {
     const v = xs.filter((x) => Number.isFinite(x) && x > 0.03 && x < 3).sort((a, b) => a - b);
     return v.length ? v[Math.floor(v.length / 2)] : null;
 };
 
 // Volatilidad histórica anualizada con cierres diarios
+// hvDe [Estándar]: volatilidad histórica = desviación estándar de los rendimientos ln(Cₜ/Cₜ₋₁) × √252. Pide al menos 15 cierres.
 const hvDe = (barras) => {
     const c = (barras ?? []).map((b) => Number(b.c)).filter((x) => x > 0);
     if (c.length < 15) return null;
@@ -72,6 +86,7 @@ const hvDe = (barras) => {
 
 const r2 = (x) => Math.round(x * 100) / 100;
 
+// 800 días hacia adelante ≈ 2.2 años: alcanza para ver las LEAPS más lejanas.
 const contratosAlpaca = async (ticker, filtros) => {
     const hoy = new Date().toISOString().slice(0, 10);
     const desde = filtros.vencimiento ?? filtros.vencimiento_desde ?? hoy;
@@ -125,6 +140,7 @@ export const completarCadena = async (adaptador, nombre, ticker, filtros, crudo)
         if (!cotizacionValida(s)) {
             const ultimo = Number(s?.latestTrade?.p);
             const precio = ultimo > 0 ? ultimo : g.precio;
+            // bid/ask inventado = precio ± 3 % (mínimo 1 centavo). EJ: precio 2.00 → bid 1.94, ask 2.06.
             const medio = Math.max(precio * 0.03, 0.01);
             nuevo.latestQuote = { ...(s?.latestQuote ?? {}), bp: r2(Math.max(precio - medio, 0.01)), ap: r2(precio + medio) };
             if (!(ultimo > 0)) nuevo.latestTrade = { p: r2(precio) };
@@ -154,6 +170,8 @@ const marcarRespaldo = (que) => {
 const simbolosDe = (x) => (Array.isArray(x) ? x : [x]).map((s) => String(s ?? '').trim().toUpperCase()).filter(Boolean);
 
 /** El adaptador con la cadena completada y respaldo de datos de Alpaca (el resto de funciones igual). */
+// conCadenaCompleta: "envuelve" al adaptador: si Webull o IBKR no regresan velas, precios o cadena, se usan los de Alpaca
+//   (solo para ANALIZAR; las órdenes nunca cambian de broker).
 export const conCadenaCompleta = (adaptador, nombre) => {
     const conRespaldo = nombre !== 'alpaca' && alpacaConfigurado();
     const envuelto = {

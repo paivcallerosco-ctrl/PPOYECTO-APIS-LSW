@@ -1,3 +1,8 @@
+// =====================================================================================================
+// ARCHIVO: services/ratioSpread.service.js  →  ANALIZAR UN RATIO SPREAD / BACKSPREAD (SIN GUARDAR)
+// QUÉ HACE: con variante, tipo, K1, K2 y ratio arma las 2 patas y calcula P/L, breakevens, curva y escenarios.
+// QUÉ ES: Ratio spread = compras 1 y vendes 2 (más vendidas); Backspread = vendes 1 y compras 2 (más compradas).
+// =====================================================================================================
 import boom from '@hapi/boom';
 import { analizarPosicion, curvaPL, escenarios, construirPiernasRatio } from '../quant/multipierna.js';
 import { conMotor, redondear, formatearAnalisis, formatearPiernas } from './multipierna.service.js';
@@ -5,6 +10,7 @@ import { conMotor, redondear, formatearAnalisis, formatearPiernas } from './mult
 export const esObjeto = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 // primas de mercado opcionales: { k1, k2 } (por acción); lo que no venga se calcula con el F0
+// aplicarPrimas: si mandan primas reales { k1, k2 } (por acción) se usan; si no, el motor las calcula con Black-Scholes (F0).
 export const aplicarPrimas = (piernas, primas) => {
     if (primas === undefined || primas === null) return;
     if (!esObjeto(primas)) throw boom.badRequest('primas debe ser null o un objeto { k1, k2 }.');
@@ -32,6 +38,7 @@ export const analizar = (body) => {
 
     return conMotor(() => {
         // 1) variante + tipo + K1 + K2 + ratio → patas (reglas de CLAUDE.md)
+        // construirPiernasRatio (quant/multipierna.js) traduce la variante a patas: piernas[0] = corta, piernas[1] = larga.
         const piernas = construirPiernasRatio({
             variante: body.variante,
             tipo: body.tipo,
@@ -59,11 +66,13 @@ export const analizar = (body) => {
             },
             piernas: formatearPiernas(a.piernas),
             analisis: formatearAnalisis(a),
+            // curva = P/L para muchos precios del subyacente: al vencimiento y hoy (con el tiempo que le queda).
             curva: curvaPL(piernas, m).map((c) => ({
                 precio: redondear(c.precio, 2),
                 pl_vencimiento: redondear(c.pl_vencimiento),
                 pl_hoy: redondear(c.pl_hoy),
             })),
+            // escenarios = qué pasa si el precio sube/baja X % o si la volatilidad sube/baja X puntos.
             escenarios: (() => {
                 const e = escenarios(piernas, m);
                 return {

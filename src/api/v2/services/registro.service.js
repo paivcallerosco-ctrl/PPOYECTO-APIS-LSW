@@ -1,3 +1,7 @@
+// =====================================================================================================
+// ARCHIVO: services/registro.service.js  →  CREAR CUENTA DESDE LA PWA
+// QUÉ HACE: valida nombre/correo/contraseña, cifra la contraseña con bcrypt, guarda en Supabase o Mongo y regresa un token.
+// =====================================================================================================
 // POST /registro: crea una cuenta nueva desde la PWA (sin token) en Supabase o en MongoDB, según x-database.
 // Mismas reglas que POST /usuarios; la contraseña se guarda cifrada con bcrypt (nunca en texto plano).
 // Al terminar regresa un token, igual que POST /auth, para que la persona quede con sesión iniciada.
@@ -7,6 +11,7 @@ import { getSupabase } from '../../../config/supabase.config.js';
 import UsuarioMongo from '../models/usuario.js';
 import { firmar } from './auth.service.js';
 
+// Reglas [Equipo]: nombre de 2+ letras, correo con forma algo@algo.algo, contraseña de 6+ caracteres.
 const validar = ({ nombre, email, password }) => {
     const n = String(nombre ?? '').trim();
     const e = String(email ?? '').trim().toLowerCase();
@@ -17,6 +22,7 @@ const validar = ({ nombre, email, password }) => {
     return { nombre: n, email: e, password: p };
 };
 
+// 42501 = código de Postgres "sin permiso" (RLS = Row Level Security). Pasa si en el .env está la llave anon en vez de service_role.
 const enSupabase = async ({ nombre, email, hash }) => {
     const db = getSupabase();
     const { data: existe, error: e1 } = await db.from('usuarios').select('id').eq('email', email).maybeSingle();
@@ -44,6 +50,7 @@ const enMongo = async ({ nombre, email, hash }) => {
     }
 };
 
+// bcrypt.hash(password, 10): 10 = costo (2^10 rondas). Se guarda el hash, nunca la contraseña.
 export const registrar = async (body = {}, baseDatos = 'supabase') => {
     const datos = validar(body);
     const hash = await bcrypt.hash(datos.password, 10);

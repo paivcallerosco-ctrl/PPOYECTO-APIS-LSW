@@ -1,3 +1,6 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/alpaca.universo.js  →  LISTA DE EMPRESAS CON OPCIONES, SUS VOLÚMENES Y SUS NOMBRES
+// =====================================================================================================
 // Datos de Alpaca para armar el universo automático de las recomendaciones (ver services/universo.service.js)
 // y para el nombre de las empresas (ver services/empresas.service.js):
 //   - la lista de acciones activas que tienen opciones (Trading API /v2/assets con attributes=has_options)
@@ -60,6 +63,7 @@ export const obtenerActivosConOpciones = async () => {
  * Un lote que falla se omite; si fallan todos, se lanza el primer error.
  * Regresa { TICKER: { precio, volumen_usd } }.
  */
+// EJ volumen en dólares: cierre $150 × 2,000,000 acciones = $300,000,000. Sirve para quedarse con las más líquidas.
 export const obtenerVolumenes = async (tickers) => {
     llaves();
     const lista = [...new Set((tickers ?? []).map((t) => String(t).trim().toUpperCase()).filter(Boolean))];

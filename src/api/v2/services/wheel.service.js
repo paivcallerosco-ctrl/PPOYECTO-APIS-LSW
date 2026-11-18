@@ -1,3 +1,14 @@
+// =====================================================================================================
+// ARCHIVO: services/wheel.service.js  →  THE WHEEL ("LA RUEDA"): ANALIZAR, GUARDAR, EJECUTAR, AVANZAR, CERRAR Y ROLAR
+// QUÉ ES: una estrategia en ciclo para cobrar primas:
+//   1) Vendes un PUT con el dinero apartado (CASH_SECURED_PUT). Cobras prima.
+//   2) Si al vencer la acción quedó abajo del strike te ASIGNAN: compras 100 acciones por contrato al precio del strike.
+//   3) Con esas acciones vendes una CALL cubierta (COVERED_CALL). Cobras otra prima.
+//   4) Si te EJERCEN la call, vendes las acciones y el ciclo vuelve a empezar con otro put.
+// POR QUÉ: cada prima cobrada baja tu "costo base" (lo que en realidad te costó cada acción).
+// VARIABLES QUE SE REPITEN: S = precio de la acción, K = strike, T = años que faltan para vencer, sigma = volatilidad,
+//   r = tasa libre de riesgo, cant / contratos = número de contratos, doc = la posición guardada en Mongo, ciclo_id = la rueda.
+// =====================================================================================================
 import boom from '@hapi/boom';
 import mongoose from 'mongoose';
 import Posicion from '../models/Posicion.js';
@@ -7,6 +18,9 @@ import { etiquetaBroker, getBroker, getBrokerDeOrden, nombreParaGuardar } from '
 import { construirOCC, leerOCC } from '../utils/occ.js';
 import { apartar as apartarOrden, liberar as liberarOrden, enviarSinDuplicar } from './ordenSegura.service.js';
 
+// MS_POR_ANIO = 365 días × 24 h × 60 min × 60 s × 1000 ms. Sirve para pasar de milisegundos a años (T).
+// TASA 5 % [Equipo]: tasa libre de riesgo aproximada (bonos del Tesoro de EE. UU. a corto plazo).
+// VOLATILIDAD 30 % [Práctica]: valor típico de una acción grande cuando no mandan la volatilidad.
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 const MULTIPLICADOR = 100; // 1 contrato = 100 acciones
 const TIPOS_OPCION = ['CASH_SECURED_PUT', 'COVERED_CALL'];
@@ -25,8 +39,12 @@ const LIMITE_POR_DEFECTO = 50;
 const LIMITE_MAX = 200;
 
 // Regla del 50%: con la mitad de la prima ya ganada conviene recomprar y liberar el capital
+// META_CIERRE 0.5 [Práctica]: la "regla del 50 %" de los operadores de opciones: si ya ganaste la mitad de la prima,
+//   recompras y liberas el dinero en vez de esperar el resto. EJ: cobraste $2.00, la opción ya vale $1.00 → cerrar.
 const META_CIERRE = 0.5;
 // Contrato nuevo al rolar: delta ≈ 0.30, 30-45 días, spread aceptable (igual que la recomendación del Wheel)
+// ROL_DELTA y ROL_VENTANA [Práctica]: delta ≈ 0.30 ≈ 30 % de probabilidad de terminar en el dinero, a 30-45 días
+//   (objetivo 35), donde el theta cobra rápido. ROL_SPREAD_MAX 20 % = spread (ask − bid) / mid máximo aceptado.
 const ROL_DELTA = { min: 0.15, max: 0.40, objetivo: 0.30 };
 const ROL_VENTANA = { desde: 30, hasta: 45, objetivo: 35 };
 const ROL_SPREAD_MAX = 0.20;
@@ -34,9 +52,11 @@ const MS_POR_DIA = 24 * 60 * 60 * 1000;
 // Estados de una orden de Alpaca con los que ya no se va a llenar
 const ORDEN_MUERTA = ['canceled', 'expired', 'rejected'];
 
+// r2: redondea a 2 decimales (centavos).
 const r2 = (x) => Number(Number(x).toFixed(2));
 const presente = (v) => v !== undefined && v !== null && v !== '';
 
+// calcularT: T = (fecha de vencimiento − ahora) / milisegundos de un año. EJ: faltan 73 días → 73 / 365 = 0.20 años.
 const calcularT = (fecha) => {
     const d = new Date(fecha);
     if (isNaN(d)) return null;
@@ -55,8 +75,10 @@ const numeroEnRango = (valor, nombre, { min, max, porDefecto, minIncluido = fals
 };
 
 const esOpcion = (p) => p.tipo_operacion !== 'ACCIONES';
+// primaTotal = prima por acción × 100 × contratos. EJ: 1.50 × 100 × 2 = $300.
 const primaTotal = (p) => (Number(p.prima_cobrada) || 0) * MULTIPLICADOR * (Number(p.contratos) || 0);
 // Prima que se quedó por acción: lo cobrado menos lo que costó recomprarla (0 si no se recompró)
+// primaNeta = prima cobrada − lo que costó recomprarla (solo si se recompró). EJ: cobraste 2.00, recompraste a 0.80 → 1.20.
 const primaNeta = (p) => (Number(p.prima_cobrada) || 0) - (p.estado === 'RECOMPRADA' ? Number(p.prima_recompra) || 0 : 0);
 // Ganancia realizada de una opción terminada (USD)
 const realizadoOpcion = (p) => primaNeta(p) * MULTIPLICADOR * (Number(p.contratos) || 0);
@@ -67,6 +89,7 @@ const putAsignadoDe = (posiciones) =>
 // Ciclos viejos sin put asignado: precio_entrada (que entonces ya traía descontada la prima del put).
 // Las calls recompradas cuentan con su prima neta; los puts rolados (recomprados antes del put asignado) también bajan
 // el costo base con lo que dejaron.
+// EJ costo base: put strike 100 con prima 2.00, luego call con prima 1.50 → 100 − 2.00 − 1.50 = $96.50 por acción.
 const costoBaseCiclo = (posiciones) => {
     const primasCalls = posiciones
         .filter((p) => p.tipo_operacion === 'COVERED_CALL' && PRIMA_COBRADA.includes(p.estado))
@@ -96,6 +119,7 @@ const actualizarCostoBaseAcciones = async (ciclo_id) => {
 };
 
 // 1. ANÁLISIS (sin guardar)
+// analizar: no guarda nada. Rangos aceptados: volatilidad 0 a 5 (500 %), tasa −0.1 a 1.
 export const analizar = (body = {}) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, precio_subyacente } = body;
 
@@ -128,6 +152,10 @@ export const analizar = (body = {}) => {
     const tipoOpcion = tipo_operacion === 'CASH_SECURED_PUT' ? 'PUT' : 'CALL';
     const g = griegas(tipoOpcion, S, K, T, r, sigma, 0);
 
+    // capital asegurado: PUT = K × 100 × contratos (el dinero que apartas por si te asignan); CALL = S × 100 × contratos
+    //   (lo que valen tus acciones). EJ put: K 100 × 100 × 1 = $10,000.
+    // rendimiento del periodo = prima total / capital. EJ: $200 / $10,000 = 2 %.
+    // rendimiento anualizado = rendimiento del periodo / T (interés simple). EJ: 2 % / 0.10 años = 20 % al año.
     const capital_asegurado = tipo_operacion === 'CASH_SECURED_PUT' ? K * MULTIPLICADOR * cant : S * MULTIPLICADOR * cant;
     const rendimientoPeriodo = (prima * MULTIPLICADOR * cant) / capital_asegurado;
     const rendimiento_anualizado = rendimientoPeriodo / T;
@@ -142,6 +170,8 @@ export const analizar = (body = {}) => {
             capital_asegurado: r2(capital_asegurado),
             ingreso_prima_total: r2(prima * MULTIPLICADOR * cant),
             rendimiento_anualizado: r2(rendimiento_anualizado * 100),
+            // probabilidad de asignación ≈ |delta| × 100 [Práctica]: la delta se usa como aproximación de la probabilidad de terminar
+            //   en el dinero. EJ: delta −0.30 → ≈ 30 %.
             probabilidad_asignacion: r2(Math.abs(g.delta) * 100),
             punto_equilibrio: r2(punto_equilibrio),
         },
@@ -152,6 +182,7 @@ export const analizar = (body = {}) => {
 // 2. CREAR (put en efectivo o call cubierta sobre las acciones del ciclo)
 // Por defecto queda en BORRADOR: así no existe como ABIERTA hasta que Alpaca la llene (/ejecutar → /seguimiento).
 // Con simulacion: true queda ABIERTA sin pasar por Alpaca (para probar el ciclo completo con /avanzar).
+// crear: guarda en BORRADOR (o ABIERTA con simulacion: true). La call solo se crea si el ciclo ya tiene las acciones.
 export const crear = async (body = {}) => {
     const { ticker, tipo_operacion, strike, fecha_vencimiento, prima_cobrada, contratos, fecha_apertura, ciclo_id, estrategia_id } = body;
     const simulacion = body.simulacion === true;
@@ -260,6 +291,8 @@ export const crear = async (body = {}) => {
 };
 
 // 3. AVANZAR (ASIGNAR el put, EJERCER la call o EXPIRAR cualquiera de las dos)
+// avanzar: ASIGNAR el put (compras acciones al strike), EJERCER la call (vendes las acciones) o EXPIRAR (vence sin valor).
+//   Usa una "sesión" de Mongo para guardar todo junto: o se guardan todos los cambios o ninguno.
 export const avanzar = async (id, body = {}) => {
     validarObjectId(id);
     const accion = String(body?.accion ?? '').trim().toUpperCase();
@@ -365,6 +398,8 @@ export const avanzar = async (id, body = {}) => {
 // P/L realizado = primas de las opciones que ya terminaron + (K de la call − K del put) × 100 × contratos
 // si las acciones se vendieron. Antes se sumaba la prima del put dos veces (ya venía dentro de precio_entrada)
 // y un put expirado reportaba P/L 0.
+// EJ P/L realizado: put 100 (prima 2.00) asignado, call 105 (prima 1.50) ejercida, 1 contrato
+//   → (2.00 + 1.50) × 100 + (105 − 100) × 100 = 350 + 500 = $850.
 export const resumenCiclo = async (ciclo_id) => {
     const id = String(ciclo_id ?? '').trim();
     if (!id) throw boom.badRequest('ciclo_id es obligatorio.');
@@ -407,6 +442,7 @@ export const resumenCiclo = async (ciclo_id) => {
 };
 
 // 5. LISTAR (?ticker=&estado=&ciclo_id=&estrategia_id=&limite=&pagina=)
+// listar: 50 por página por defecto, máximo 200.
 export const listar = async (query = {}) => {
     const filtro = { tipo_operacion: { $in: ['CASH_SECURED_PUT', 'COVERED_CALL', 'ACCIONES'] } };
     if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();
@@ -425,6 +461,7 @@ export const listar = async (query = {}) => {
 };
 
 // Cotización actual (bid/ask) de la opción en Alpaca. null si no hay datos.
+// cotizacion: mid = (bid + ask) / 2 = el punto medio entre lo que pagan y lo que piden. EJ: 1.90 y 2.10 → 2.00.
 const cotizacion = async (broker, doc, simboloOCC) => {
     try {
         const vencimiento = new Date(doc.fecha_vencimiento).toISOString().slice(0, 10);
@@ -441,6 +478,7 @@ const cotizacion = async (broker, doc, simboloOCC) => {
 };
 
 // Incremento de precio de opciones: $0.01 debajo de $3 y $0.05 desde $3 (AAPL, MSFT y la mayoría del programa penny)
+// EJ redondearTick: 2.437 → tick 0.01 → 2.44; 3.12 → tick 0.05 → 3.10.
 const redondearTick = (precio) => {
     const tick = precio < 3 ? 0.01 : 0.05;
     return r2(Math.round(precio / tick) * tick);
@@ -480,6 +518,8 @@ const resolverLimite = (doc, body, cot) => {
 
 // Antes de mandar la orden: ¿alcanza el colateral (put) o están las acciones en Alpaca (call)?
 // Así el usuario recibe un 422 claro en vez del 502 con el rechazo de Alpaca.
+// verificarAntesDeEnviar: PUT → poder de compra ≥ (strike − prima) × 100 × contratos (lo que Alpaca aparta de colateral);
+//   EJ: (100 − 2.00) × 100 × 1 = $9,800. CALL → tener al menos 100 × contratos acciones en el broker.
 const verificarAntesDeEnviar = async (broker, doc, cot, limite) => {
     const necesitaAcciones = doc.contratos * MULTIPLICADOR;
 
@@ -512,6 +552,7 @@ const verificarAntesDeEnviar = async (broker, doc, cot, limite) => {
 // ---------- Envío seguro de órdenes ----------
 
 // Posiciones mandadas al broker de la petición (x-broker; sin cabecera, Alpaca). Las viejas sin nombre cuentan como Alpaca.
+// nombresDe / filtroBroker: las posiciones viejas no guardaban el broker (null) y se toman como de Alpaca.
 const nombresDe = (nombre) => (nombre === 'ALPACA' ? [null, 'ALPACA', 'alpaca'] : [nombre, nombre.toLowerCase()]);
 const filtroBroker = () => ({ 'broker.nombre': { $in: nombresDe(nombreParaGuardar('alpaca')) } });
 const esDelBroker = (p) => nombresDe(nombreParaGuardar('alpaca')).includes(p.broker?.nombre ?? null);
@@ -527,6 +568,7 @@ const liberar = (id) => liberarOrden(Posicion, id);
 
 // 6. EJECUTAR EN ALPACA (orden límite de venta de la opción)
 // body opcional: { precio_limite: número | "BID" | "MID" }
+// ejecutar: vende la opción en el broker (sell_to_open) con precio límite y queda ENVIADA hasta que se llene.
 export const ejecutar = async (id, body = {}) => {
     validarObjectId(id);
     const doc = await Posicion.findById(id);
@@ -617,6 +659,7 @@ export const ejecutar = async (id, body = {}) => {
 };
 
 // 7. SEGUIMIENTO DE LA ORDEN (ENVIADA → ABIERTA cuando se llena, CANCELADA si no)
+// seguimiento: pregunta al broker cómo va la orden y actualiza el estado (filled → ABIERTA, etc.).
 export const seguimiento = async (id) => {
     validarObjectId(id);
     const doc = await Posicion.findById(id);
@@ -699,6 +742,8 @@ const valorOpcionActual = async (broker, p, S) => {
 // 8. ESTADO EN VIVO (P/L del ciclo a precio de hoy)
 // Solo cuenta lo que sigue ABIERTO. El put ASIGNADO ya no existe como opción: antes se sumaba su pérdida
 // intrínseca y además la de las acciones (la misma caída contada dos veces).
+// estadoEnVivo — P/L no realizado de una opción vendida = (prima cobrada − valor actual) × 100 × contratos.
+//   EJ: cobraste 2.00, hoy vale 0.70 → (2.00 − 0.70) × 100 = +$130 (vas ganando).
 export const estadoEnVivo = async (ciclo_id) => {
     const id = String(ciclo_id ?? '').trim();
     if (!id) throw boom.badRequest('ciclo_id es obligatorio.');
@@ -793,6 +838,7 @@ export const obtener = async (id) => {
 };
 
 // 10. ELIMINAR UNA POSICIÓN que no tiene una orden viva en Alpaca (pruebas o registros que nunca se mandaron)
+// eliminar: borra una posición (no cancela nada en el broker).
 export const eliminar = async (id) => {
     const doc = await obtener(id);
 
@@ -879,6 +925,8 @@ const sugerenciaPara = (p, accionesEnAlpaca) => {
 // 12. SINCRONIZAR CON ALPACA (solo lectura: compara posiciones y sugiere qué hacer; no cambia nada)
 // Solo se compara contra Alpaca lo que SÍ se mandó al broker: opciones con orden_id y acciones de ciclos
 // cuyo put se mandó. Lo que se registró solo en la API (pruebas, simulaciones) va aparte en solo_en_api.
+// sincronizar: compara lo guardado con lo que hay en el broker (solo lee). Una call está "cubierta" si hay al menos
+//   contratos × 100 acciones en el broker.
 export const sincronizar = async () => {
     const broker = getBroker('alpaca');
     const [enAlpaca, todasEnApi] = await Promise.all([
@@ -1058,6 +1106,7 @@ const armarRol = (doc, { recompra, strike, fecha_vencimiento, simbolo_occ, prima
 };
 
 // Aplica una operación cuya orden ya se llenó. Regresa la nueva posición (solo ROLAR) sin guardar.
+// aplicarOperacion: cuando el broker llena un cierre o un rol, se aplica a la posición (RECOMPRADA o la nueva opción).
 const aplicarOperacion = (doc, op, orden, ahora = new Date()) => {
     op.estado = 'APLICADA';
     op.aplicada_en = ahora;
@@ -1154,6 +1203,7 @@ const cargarParaOperar = async (id, verbo) => {
 };
 
 // Precio límite de una RECOMPRA: número, "MID" (por defecto, nunca arriba del ask) o "ASK" (se llena casi seguro)
+// resolverLimiteCompra: para RECOMPRAR (buy_to_close) el límite es el MID o el ASK (pagar el ask asegura llenado).
 const resolverLimiteCompra = (doc, body, cot) => {
     const pedido = body?.precio_limite;
     if (presente(pedido) && Number.isFinite(Number(pedido))) {
@@ -1177,6 +1227,7 @@ const sinPendientes = { operaciones: { $not: { $elemMatch: { estado: 'PENDIENTE'
 // 13. CERRAR ANTES DEL VENCIMIENTO (recomprar la opción vendida: buy_to_close)
 // body opcional: { precio_limite: número | "MID" | "ASK" }. En una posición simulada (sin orden en Alpaca) se
 // registra directo con el precio_limite que mandes.
+// cerrar: recompra la opción vendida. Ganancia = prima cobrada − precio de recompra.
 export const cerrar = async (id, body = {}) => {
     const doc = await cargarParaOperar(id, 'cerrar');
 
@@ -1242,6 +1293,7 @@ export const cerrar = async (id, body = {}) => {
 };
 
 // Contratos de la cadena con precio y delta (para escoger el nuevo al rolar)
+// leerContratos: de la cadena del broker saca strike, vencimiento (del símbolo OCC), bid, ask, mid y |delta|.
 const leerContratos = (crudo, tipo) => {
     const salida = [];
     for (const [occ, snap] of Object.entries(crudo?.snapshots ?? {})) {
@@ -1265,6 +1317,7 @@ const leerContratos = (crudo, tipo) => {
 };
 
 const fechaISO = (d) => new Date(d).toISOString().slice(0, 10);
+// diasHasta = (fecha − hoy) / milisegundos de un día.
 const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_DIA;
 
 // 14. ROLAR (recomprar la opción actual y vender otra más lejana en UNA sola orden mleg)
@@ -1273,6 +1326,7 @@ const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_D
 // Por defecto escoge delta ≈ 0.30 a 30-45 días; con { strike, fecha_vencimiento } usa ese contrato.
 // Solo rola si deja crédito, salvo que mandes permitir_debito: true.
 // Simulación (sin orden en Alpaca): manda { strike, fecha_vencimiento, prima_nueva, precio_recompra }.
+// rolar — crédito del rol = prima nueva − precio de recompra. EJ: recompras a 1.20 y vendes la nueva a 1.80 → +0.60.
 export const rolar = async (id, body = {}) => {
     const doc = await cargarParaOperar(id, 'rolar');
     const esPut = doc.tipo_operacion === 'CASH_SECURED_PUT';
@@ -1426,6 +1480,7 @@ export const rolar = async (id, body = {}) => {
 
 // 15. DETECTAR ASIGNACIONES Y EXPIRACIONES en las actividades de Alpaca (OPASN = asignación, OPEXP = expiración)
 // aplicar = false → solo dice qué encontró (no cambia nada). aplicar = true → corre /avanzar en cada una.
+// detectarEventos: lee las "actividades" de la cuenta en el broker (OPASN = asignación, OPEXP = expiración).
 export const detectarEventos = async ({ aplicar = false } = {}) => {
     const abiertas = await Posicion.find({
         estado: 'ABIERTA',

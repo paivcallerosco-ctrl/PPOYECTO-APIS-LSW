@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARCHIVO: services/noticias.service.js  →  NOTICIAS Y SU EFECTO EN CADA ESTRATEGIA
+// QUÉ HACE: trae noticias de Alpaca y las clasifica por PALABRAS CLAVE (sin IA): qué tipo de evento es,
+//   qué tan fuerte (peso) y si suena buena o mala (tono). Luego dice si eso ayuda o estorba a cada estrategia.
+// POR QUÉ: una noticia fuerte anticipa un movimiento brusco. Vender volatilidad (Wheel, Ratio) sufre;
+//   comprar volatilidad (Gamma, Backspread) gana.
+// =====================================================================================================
 // Noticias por empresa y su efecto en cada estrategia.
 // Las noticias vienen de Alpaca (con distintas fuentes originales) y NO traen si son buenas o malas: aquí se clasifican
 // por palabras clave del titular y del resumen (tipo de evento y tono), sin IA ni costo extra.
@@ -8,12 +15,17 @@ import boom from '@hapi/boom';
 import { getBrokerDatos as getBroker } from './brokers/index.js';
 import * as alpacaNoticias from './brokers/alpaca.adapter.js';
 
+// 72 h (3 días) por defecto y máximo 24 × 7 = 168 h (1 semana) [Equipo]. MS_POR_HORA = 60 × 60 × 1000.
+// TITULARES_POR_EMPRESA = 3: solo se muestran los 3 más importantes.
 const HORAS_POR_DEFECTO = 72;
 const HORAS_MAX = 24 * 7;
 const MS_POR_HORA = 60 * 60 * 1000;
 const TITULARES_POR_EMPRESA = 3;
 
 // Tipos de evento: palabras clave (inglés, como llegan del proveedor) y su peso
+// EVENTOS: tipo → { peso, patrón de palabras en inglés (así llegan las noticias) } [Equipo].
+//   peso 3 = evento FUERTE (directivos, resultados, demandas, fusiones): suele mover mucho el precio.
+//   peso 1 = evento leve (calificación de analistas, producto nuevo).
 export const EVENTOS = {
     DIRECTIVOS: { peso: 3, patron: /\b(ceo|cfo|coo|chief executive|founder|chairman|board of directors|executive|resigns?|steps? down|ousted|appoint(s|ed)?|succession|relationship|affair|scandal)\b/i },
     RESULTADOS: { peso: 3, patron: /\b(earnings|eps|revenue|quarterly|q[1-4]|guidance|outlook|results|forecast)\b/i },
@@ -24,12 +36,15 @@ export const EVENTOS = {
 };
 
 // "raises" cuenta como positivo (sube guía, sube dividendo) salvo en "raises questions/concerns/doubts"
+// POSITIVO / NEGATIVO: palabras que dan el tono. "raises" es positivo (sube guía) salvo "raises questions/concerns/doubts".
 const POSITIVO = /\b(beats?|surges?|soars?|jumps?|rall(y|ies)|record|raises?(?!\s+(questions|concerns|doubts))|upgrades?|tops|strong|gains?|approval)\b/i;
 const NEGATIVO = /\b(miss(es)?|plunges?|falls?|drops?|slumps?|sinks?|tumbles?|downgrades?|lawsuit|probe|cuts?|resigns?|ousted|scandal|recall|warns?|weak|loss|fraud|ban(s|ned)?|mislead(s|ing)?|misled|fallout|affair|concerns?|doubts?|raises (questions|concerns|doubts))\b/i;
 
 const presente = (v) => v !== undefined && v !== null && v !== '';
 
 // Clasifica una noticia: tipos de evento que menciona, peso y tono (−1 negativo, 0 neutro, +1 positivo)
+// clasificarNoticia: peso = el mayor peso de los eventos encontrados (0.5 si no encontró ninguno).
+//   tono: +1 si solo hay palabras positivas, −1 si solo negativas, 0 si hay de las dos o de ninguna.
 export const clasificarNoticia = (noticia) => {
     const texto = `${noticia?.titular ?? ''} ${noticia?.resumen ?? ''}`;
     const eventos = Object.entries(EVENTOS).filter(([, e]) => e.patron.test(texto)).map(([nombre]) => nombre);
@@ -41,6 +56,11 @@ export const clasificarNoticia = (noticia) => {
 };
 
 // Resumen de las noticias de UNA empresa: nivel de actividad (ALTO / MEDIO / BAJO / SIN_NOTICIAS), eventos y tono
+// resumirEmpresa — FÓRMULA:
+//   intensidad = Σ (peso × factor)   tono = Σ (tono × factor)
+//   factor = 1 si la noticia es de las últimas 24 h, 0.5 si es más vieja (lo reciente pesa el doble) [Equipo].
+//   nivel: ALTO si hubo un evento fuerte (peso 3) en 24 h o intensidad ≥ 6; MEDIO si intensidad ≥ 2; si no, BAJO.
+// EJEMPLO: 1 noticia de resultados hoy (3 × 1) + 2 de analistas de ayer (1 × 0.5 × 2) → intensidad 4, pero hay evento fuerte hoy → ALTO.
 export const resumirEmpresa = (noticias = [], ahora = Date.now()) => {
     if (!noticias.length) {
         return { nivel: 'SIN_NOTICIAS', intensidad: 0, cantidad: 0, eventos: [], tono: 'NEUTRO', titulares: [] };
@@ -70,6 +90,7 @@ export const resumirEmpresa = (noticias = [], ahora = Date.now()) => {
         intensidad: Number(intensidad.toFixed(2)),
         cantidad: noticias.length,
         eventos: [...eventos],
+        // tono final: > 0.5 POSITIVO, < −0.5 NEGATIVO, en medio NEUTRO.
         tono: tono > 0.5 ? 'POSITIVO' : tono < -0.5 ? 'NEGATIVO' : 'NEUTRO',
         titulares: clasificadas
             .sort((a, b) => b.peso - a.peso || new Date(b.fecha) - new Date(a.fecha))
@@ -81,6 +102,7 @@ export const resumirEmpresa = (noticias = [], ahora = Date.now()) => {
 };
 
 // Agrupa una lista de noticias por ticker (una noticia puede mencionar varias empresas)
+// agruparPorTicker: una noticia puede mencionar varias empresas; se cuenta en cada una.
 export const agruparPorTicker = (noticias, tickers, ahora = Date.now()) => {
     const porTicker = Object.fromEntries(tickers.map((t) => [t, []]));
     for (const n of noticias) {
@@ -92,6 +114,11 @@ export const agruparPorTicker = (noticias, tickers, ahora = Date.now()) => {
 // Efecto de las noticias en una estrategia. Lo usa cada recomendador:
 //   { accion: 'DESCARTAR' | 'BAJAR' | 'SUBIR' | 'NINGUNA', factor (multiplica el puntaje), motivo }
 // estrategia: 'wheel' | 'pmcc' | 'ratio' | 'backspread' | 'gamma_scalping'
+// efectoEnEstrategia: regresa un factor que MULTIPLICA el puntaje de la estrategia [Equipo]:
+//   ALTO  → Wheel/Ratio: 0 (descartar) · PMCC: × 0.7 · Gamma/Backspread: × 1.3
+//   MEDIO → Wheel con tono negativo: 0 · Wheel/Ratio/PMCC: × 0.85 · Gamma/Backspread: × 1.1
+//   SIN NOTICIAS → Gamma/Backspread: × 0.9 (si la acción no se mueve, el theta se come la ganancia)
+//   Lo demás: × 1 (sin efecto).
 export const efectoEnEstrategia = (resumen, estrategia) => {
     const nivel = resumen?.nivel ?? 'SIN_NOTICIAS';
     const detalle = resumen?.eventos?.length ? ` (${resumen.eventos.join(', ')})` : '';
@@ -136,6 +163,7 @@ export const efectoEnEstrategia = (resumen, estrategia) => {
 // de los recomendadores siempre se consultan en Alpaca.
 // Se conserva el tercer argumento para identificar el broker de operaciones
 // en los errores, sin alterar el contrato { TICKER: resumen } de las estrategias.
+// noticiasPorTicker: para los recomendadores; siempre pide a Alpaca. Si falla regresa null (los recomendadores siguen sin noticias).
 export const noticiasPorTicker = async (
     tickers,
     horas = HORAS_POR_DEFECTO,
@@ -172,6 +200,8 @@ export const noticiasPorTicker = async (
 };
 
 // GET /noticias?ticker=NVDA&horas=72&broker=webull
+// obtenerNoticias: GET /noticias. maxPaginas 6 = hasta 6 páginas de resultados del proveedor.
+//   Si el broker no da noticias (501) no truena: regresa lista vacía con un aviso.
 export const obtenerNoticias = async (query = {}) => {
     const ticker = String(query.ticker ?? '')
         .trim()
@@ -231,6 +261,7 @@ export const obtenerNoticias = async (query = {}) => {
         noticias = [];
     }
 
+    // propias = solo las noticias que de verdad mencionan este ticker.
     const propias = noticias.filter((n) =>
         Array.isArray(n.tickers) &&
         n.tickers.some(

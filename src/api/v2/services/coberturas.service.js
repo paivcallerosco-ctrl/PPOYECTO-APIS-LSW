@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/coberturas.service.js  →  PROTECTIVE PUT Y COLLAR (SEGUROS PARA ACCIONES QUE YA TIENES)
+// FLUJO: analizar (no guarda) → crear (BORRADOR) → ejecutar (orden LÍMITE, sin duplicar) → seguimiento.
+// EN CORTO: Protective put = compras un put (seguro contra caídas).
+//           Collar = compras el put + vendes una call arriba (la call paga el seguro, pero pones techo a la ganancia).
+// =====================================================================================================
 // Coberturas sobre acciones que ya tienes en la cuenta:
 //   - PROTECTIVE_PUT: compras un put → si la acción cae abajo del strike, el put compensa la caída (un seguro).
 //   - COLLAR: compras el put y vendes una call más arriba → la call paga (todo o parte) del seguro, a cambio de
@@ -15,9 +21,12 @@ import { validarObjectId } from './referencias.service.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
 
 const TIPOS = { PROTECTIVE_PUT: 'Protective Put', COLLAR: 'Collar' };
+// ACCIONES_POR_CONTRATO = 100: estándar de la OCC, 1 contrato de opciones cubre 100 acciones.
+// ESTADO_POR_ORDEN: traduce el estado del broker al nuestro (filled → ABIERTA; cancelada/vencida/rechazada → CANCELADA).
 const ACCIONES_POR_CONTRATO = 100;
 const ESTADO_POR_ORDEN = { filled: 'ABIERTA', canceled: 'CANCELADA', expired: 'CANCELADA', rejected: 'CANCELADA' };
 
+// r2 = redondea a 2 decimales (centavos); r4 = a 4 decimales (primas por acción).
 const r2 = (x) => Number(Number(x).toFixed(2));
 const r4 = (x) => Number(Number(x).toFixed(4));
 const presente = (v) => v !== undefined && v !== null && v !== '';
@@ -25,6 +34,7 @@ const fechaISO = (d) => new Date(d).toISOString().slice(0, 10);
 
 // ---------- Validación del cuerpo ----------
 
+// leerCuerpo: valida ticker, cantidad (múltiplo de 100 porque no existen medios contratos), vencimiento y strikes.
 const leerCuerpo = (body = {}, tipo) => {
     const ticker = String(body.ticker ?? '').trim().toUpperCase();
     if (!/^[A-Z][A-Z.]{0,5}$/.test(ticker)) throw boom.badRequest('ticker es obligatorio (por ejemplo AAPL).');
@@ -65,6 +75,7 @@ const leerCuerpo = (body = {}, tipo) => {
 // ---------- Cotizaciones ----------
 
 // Contrato de la cadena con bid/ask válidos. 404 si no existe; 422 si existe pero no tiene precio.
+// cotizar: busca el contrato exacto por su símbolo OCC y regresa bid, ask y mid = (bid + ask) / 2.
 const cotizar = (snapshots, ticker, venc, tipo, strike) => {
     const occ = construirOCC({ ticker, fecha_vencimiento: venc, tipo, strike });
     const snap = snapshots[occ];
@@ -89,6 +100,7 @@ const cotizar = (snapshots, ticker, venc, tipo, strike) => {
     };
 };
 
+// cotizarTodo: precio de la acción + cotización del put (y de la call si es collar).
 const cotizarTodo = async (broker, { ticker, venc, strikePut, strikeCall }) => {
     const spots = await broker.obtenerSpot([ticker]);
     const spot = Number(spots?.[ticker]);
@@ -107,6 +119,12 @@ const cotizarTodo = async (broker, { ticker, venc, strikePut, strikeCall }) => {
 
 // ---------- Análisis ----------
 
+// armarAnalisis — FÓRMULAS (por acción, luego × cantidad de acciones):
+//   costo neto     = prima del put − prima de la call (collar). Negativo = te queda crédito.
+//   pérdida máxima = (precio de compra − strike del put + costo) × acciones    → lo más que pierdes si la acción se desploma.
+//   ganancia máx.  = (strike de la call − precio de compra − costo) × acciones → solo en collar (arriba de la call ya no ganas).
+// EJEMPLO: compraste a $100, put 95 a $2, 100 acciones → pérdida máx = (100 − 95 + 2) × 100 = $700.
+//   Collar con call 110 a $1.50 → costo 0.50 → pérdida máx (100 − 95 + 0.5) × 100 = $550; ganancia máx (110 − 100 − 0.5) × 100 = $950.
 const armarAnalisis = (tipo, datos, { spot, put, call }) => {
     const { ticker, cantidad, contratos, venc, strikePut, strikeCall } = datos;
     const compra = datos.precioCompra ?? spot;
@@ -140,6 +158,8 @@ const armarAnalisis = (tipo, datos, { spot, put, call }) => {
             perdida_maxima: r2(Math.max(perdidaMax, 0)),
             ganancia_maxima: gananciaMax === null ? null : r2(gananciaMax),
             breakeven: r2(compra + costo),
+            // caída hasta el piso % = (precio hoy − strike del put) / precio hoy × 100 (cuánto tiene que caer antes de que el seguro actúe).
+            // costo % = costo / precio × 100 (cuánto cuesta el seguro respecto al precio).
             caida_hasta_piso_pct: r2(((spot - strikePut) / spot) * 100),
             costo_pct: r2((costo / spot) * 100),
         },
@@ -191,6 +211,7 @@ const cargar = async (id) => {
 };
 
 // 3. LISTAR / OBTENER / ELIMINAR
+// listar: 50 por página por defecto, máximo 200.
 export const listar = async (query = {}) => {
     const filtro = {};
     if (presente(query.ticker)) filtro.ticker = String(query.ticker).trim().toUpperCase();
@@ -218,6 +239,8 @@ export const eliminar = async (id) => {
 
 // Precio límite: número, "MID" (por defecto) o "ASK" (se llena casi seguro). Por acción.
 // Protective put: lo que pagas por el put. Collar: put − call (positivo = débito, negativo = crédito, como Alpaca).
+// resolverLimite: precio límite de la orden.
+//   número → ese; "MID" (por defecto) → put.mid − call.mid; "ASK" → put.ask − call.bid (se llena casi seguro, pero pagas más).
 const resolverLimite = (doc, body, put, call) => {
     const pedido = body?.precio_limite;
     if (presente(pedido) && Number.isFinite(Number(pedido))) {
@@ -256,6 +279,7 @@ export const ejecutar = async (id, body = {}) => {
     const { limite, origen } = resolverLimite(doc, body, put, call);
 
     // Las coberturas son SOBRE acciones que ya tienes: sin ellas el put sería especulación y la call quedaría descubierta
+    // Revisa en el broker que SÍ tengas las acciones: sin ellas el put sería especulación y la call quedaría descubierta.
     const posiciones = await broker.obtenerPosiciones();
     const enAlpaca = (posiciones ?? []).find((p) => String(p.symbol).toUpperCase() === doc.ticker && p.asset_class === 'us_equity');
     const tiene = enAlpaca && String(enAlpaca.side).toLowerCase() !== 'short' ? Number(enAlpaca.qty) : 0;
@@ -267,12 +291,14 @@ export const ejecutar = async (id, body = {}) => {
     if (limite > 0) {
         const cuenta = await broker.obtenerCuenta();
         const disponible = Number(cuenta?.options_buying_power ?? cuenta?.buying_power);
+        // dinero requerido = precio límite × 100 × contratos (solo si es débito).
         const requerido = limite * ACCIONES_POR_CONTRATO * doc.contratos;
         if (Number.isFinite(disponible) && requerido > disponible) {
             throw boom.badData(`No alcanza el poder de compra: la cobertura cuesta ~$${r2(requerido)} y tienes $${r2(disponible)}.`);
         }
     }
 
+    // client_order_id único por cobertura: el broker rechaza un segundo envío con el mismo id (no hay órdenes dobles).
     const clientOrderId = `cobertura-${doc._id}-abrir`;
     const orden = doc.tipo === 'PROTECTIVE_PUT'
         ? {
@@ -327,6 +353,7 @@ export const ejecutar = async (id, body = {}) => {
 };
 
 // 5. SEGUIMIENTO (ENVIADA → ABIERTA si se llenó; CANCELADA si no)
+// seguimiento: pregunta al broker. Si se canceló con una parte llenada, la cobertura queda solo por lo llenado (llenado × 100 acciones).
 export const seguimiento = async (id) => {
     const doc = await cargar(id);
     if (!doc.broker?.orden_id) throw boom.badRequest('Esta cobertura no tiene una orden enviada.');

@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: utils/limpiezaWheel.js  →  DECIDE QUÉ POSICIONES DEL WHEEL SON PRUEBAS PARA BORRARLAS
+// QUÉ: de las posiciones guardadas en Mongo, separa las que son pruebas (nunca se mandaron a Alpaca) de
+//      las reales. No borra nada: solo regresa dos listas (borrar y conservar) con el motivo de cada una.
+// POR QUÉ: al probar se quedan posiciones "abiertas" que en Alpaca no existen y ensucian /sincronizar.
+// =====================================================================================================
 // Decide qué posiciones de The Wheel son PRUEBAS que se pueden borrar (las de "solo_en_api" de /sincronizar).
 // Lógica pura (sin base de datos) para poder probarla. La usa scripts/limpiar-pruebas-wheel.js.
 //
@@ -9,9 +15,15 @@
 //   4. Los ciclos en BORRADOR no se tocan (pueden ser posiciones que el usuario todavía va a mandar).
 //   5. Se puede excluir ciclos a mano y limitar a un ticker.
 
+// VIVAS: estados que cuentan como "siguen abiertas" (ENVIADA = mandada, ABIERTA = ya llenada).
+// tieneOrden(p): true si la posición tiene número de orden de Alpaca (o sea, es real).
 const VIVAS = ['ENVIADA', 'ABIERTA'];
 const tieneOrden = (p) => Boolean(p?.broker?.orden_id);
 
+// elegirPruebasParaBorrar(posiciones, { excluir, ticker }):
+//   excluir = ciclos que el usuario no quiere tocar; ticker = limitar a una empresa (ej. 'AAPL').
+//   VARIABLES: excluidos = Set (lista sin repetidos) de ciclos excluidos; filtroTicker = ticker en mayúsculas;
+//     grupos = posiciones agrupadas por ciclo; borrar / conservar = resultado con motivo; resumen = datos del grupo.
 export const elegirPruebasParaBorrar = (posiciones = [], { excluir = [], ticker = null } = {}) => {
     const excluidos = new Set(excluir.map((c) => String(c).trim()).filter(Boolean));
     const filtroTicker = ticker ? String(ticker).trim().toUpperCase() : null;
@@ -26,6 +38,7 @@ export const elegirPruebasParaBorrar = (posiciones = [], { excluir = [], ticker 
 
     const borrar = [];
     const conservar = [];
+    // Se revisa cada grupo con las reglas de arriba, en orden: real → excluido → otro ticker → sin vivas → BORRAR.
     for (const g of grupos.values()) {
         const tickers = [...new Set(g.posiciones.map((p) => p.ticker))];
         const resumen = {
@@ -46,6 +59,7 @@ export const elegirPruebasParaBorrar = (posiciones = [], { excluir = [], ticker 
         borrar.push({ ...resumen, motivo: 'Nunca se mandó a Alpaca y sigue abierta en la API: es una prueba o simulación.' });
     }
 
+    // total_posiciones_a_borrar = suma de posiciones de todos los grupos que se van a borrar.
     return {
         borrar,
         conservar,

@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARCHIVO: services/sugerirStrikes.service.js  →  SUGERIR STRIKES PARA RATIO SPREAD / BACKSPREAD
+// QUÉ HACE: prueba combinaciones de K1 (delta ≈ 0.50, en el dinero) con K2 (delta ≈ 0.25–0.30, fuera del dinero),
+//   analiza cada una con el precio medio real y regresa las mejores según un puntaje.
+// POR QUÉ ESOS DELTAS [Práctica]: delta 0.50 = strike cerca del precio; delta 0.25–0.30 = el "ala" típica de los spreads
+//   (lo bastante lejos para que valga menos, lo bastante cerca para que se pueda mover).
+// =====================================================================================================
 // Fase 5.1 — Sugerencia de strikes para Ratio Spread / Backspread.
 // Con una cadena (Alpaca o Mongo) prueba combinaciones K1 (Δ~0.50) × K2 (Δ~0.25–0.30),
 // analiza cada una con el precio medio (bid+ask)/2 y devuelve las N mejores.
@@ -9,6 +16,8 @@ import { aplicarPrimas, esObjeto } from './ratioSpread.service.js';
 import { leerOCC } from '../utils/occ.js';
 import CadenaOpciones from '../models/CadenaOpciones.js';
 
+// MS_POR_ANIO = 365 × 24 × 60 × 60 × 1000. DELTA_K2_TARGET 0.275 = el punto medio de 0.25 y 0.30.
+// MAX_COMBOS_ANALIZAR 40 [Equipo]: 3 candidatos K1 × 5 candidatos K2 = 15 normalmente; 40 es un tope de seguridad.
 const MS_POR_ANIO = 365 * 24 * 60 * 60 * 1000;
 export const TARGET_DELTA_K1 = 0.50;
 export const DELTA_K2_MIN = 0.25;
@@ -30,6 +39,7 @@ const calcularT = (fecha) => {
     if (isNaN(d)) return null;
     return (d.getTime() - Date.now()) / MS_POR_ANIO;
 };
+// deltaDe: valor absoluto (los puts tienen delta negativa). precioMedio = (bid + ask) / 2; si no hay, la última prima.
 export const deltaDe = (c) => {
     const d = c.alpaca?.delta ?? c.delta;
     return d == null ? null : Math.abs(Number(d));
@@ -47,6 +57,7 @@ export const precioMedio = (c) => {
 };
 
 // Carga contratos normalizados desde Alpaca o desde Mongo
+// cargarContratos: de una cadena guardada en Mongo (cadena_id) o de la cadena en vivo del broker.
 const cargarContratos = async ({ ticker, tipo, vencimiento, broker, cadena_id }) => {
     if (cadena_id) {
         const doc = await CadenaOpciones.findById(cadena_id).lean();
@@ -96,6 +107,8 @@ const obtenerSpot = async ({ ticker, broker, mercado }) => {
 };
 
 // Genera combinaciones K1×K2 según tipo
+// generarCombinaciones: los 3 contratos con delta más cercana a 0.50 (K1) × los 5 más cercanos a 0.275 dentro de 0.20–0.35 (K2).
+//   Regla: en CALL, K2 > K1 (el ala va arriba); en PUT, K2 < K1 (el ala va abajo).
 export const generarCombinaciones = (contratos, tipo) => {
     const conDelta = contratos
         .map((c) => ({ ...c, deltaAbs: deltaDe(c), primaMid: precioMedio(c) }))
@@ -125,6 +138,10 @@ export const generarCombinaciones = (contratos, tipo) => {
 };
 
 // Score: crédito positivo, ganancia ilimitada, pérdida baja, breakevens cerca del spot
+// puntuar [Equipo] — FÓRMULA:  score = 10·crédito + 5·(ganancia ilimitada ? 1 : 0) − pérdida_máx / 20 − Σ |breakeven − spot| / spot
+//   Premia: cobrar crédito y ganancia sin tope. Castiga: pérdida máxima grande y breakevens lejos del precio.
+//   Si no hay pérdida máxima (ilimitada) se usa 50 como castigo fijo.
+// EJEMPLO: crédito 0.40, ilimitada, pérdida 6, breakevens a 3 % y 8 % → 4 + 5 − 0.3 − 0.11 = 8.59.
 export const puntuar = (analisis, spot) => {
     const credito = Number(analisis.credito_neto) || 0;
     const perdidaMax = analisis.max_perdida != null ? Math.abs(Number(analisis.max_perdida)) : 50;
@@ -145,6 +162,7 @@ export const sugerir = async (body) => {
     const variante = String(body.variante || 'BACKSPREAD').trim().toUpperCase();
     if (!['RATIO', 'BACKSPREAD'].includes(variante)) throw boom.badRequest('variante debe ser RATIO o BACKSPREAD.');
 
+    // ratio por defecto 1:2 (1 corta, 2 largas). top: 5 por defecto, entre 1 y 20.
     const ratio = body.ratio || { corto: 1, largo: 2 };
     const top = Math.min(Math.max(Number(body.top) || TOP_DEFAULT, 1), TOP_MAX);
     const broker = body.broker || 'alpaca';
@@ -196,6 +214,7 @@ export const sugerir = async (body) => {
                 variante, tipo, k1: combo.k1.strike, k2: combo.k2.strike, ratio,
             });
             aplicarPrimas(piernas, { k1: combo.k1.primaMid, k2: combo.k2.primaMid });
+            // σ = IV del contrato K1 (o K2); si ninguno trae, 0.30 (30 %) [Equipo] como volatilidad típica de una acción grande.
             const sigma = Number((combo.k1.iv ?? combo.k2.iv) ?? 0.30) || 0.30;
             const mercado = {
                 precio_subyacente: spot,

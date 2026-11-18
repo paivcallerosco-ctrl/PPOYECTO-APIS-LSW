@@ -1,3 +1,10 @@
+// =====================================================================================================
+// ARCHIVO: services/pmccOptimizar.service.js  →  OPTIMIZADOR DEL PMCC (BUSCA LA MEJOR PAREJA LEAPS + CALL CORTA)
+// QUÉ HACE: prueba hasta 6 LEAPS (delta ≈ 0.80) × 8 calls cortas (delta ≈ 0.30) de la cadena real, analiza cada pareja
+//   con el mismo motor de /pmcc/analizar y las ordena por un puntaje de 0 a 100.
+// RECORDATORIO PMCC: compras una call LEAPS (vence en > 1 año, muy en el dinero) que hace de "acciones baratas"
+//   y vendes calls cortas cada mes para cobrar prima. Regla de seguridad: ancho de strikes > débito pagado.
+// =====================================================================================================
 // Optimizador PMCC: prueba combinaciones LEAPS (Δ ~0.80) × call corto (Δ ~0.30) con la cadena real,
 // analiza cada una con el mismo motor de /pmcc/analizar y regresa las mejores ordenadas por puntaje.
 import boom from '@hapi/boom';
@@ -14,9 +21,12 @@ const TOP_MAX = 20;
 
 // Si no mandan fechas, se escoge el vencimiento disponible más cercano al objetivo dentro de estas ventanas (días).
 // La del corto (30-45 días) está en pmcc.utils.js porque también la usa rolar.
+// LEAPS: vencimiento entre 365 y 900 días, objetivo 365 [Práctica]: LEAPS = "Long-term Equity AnticiPation Securities", > 1 año.
 const VENTANA_LEAPS = { desde: 365, hasta: 900, objetivo: 365 };
 
 // Filtros de candidatos (se pueden cambiar desde el body en "filtros")
+// FILTROS [Práctica / Equipo]: LEAPS delta 0.80 (mín. de pmcc.utils.js, máx. 0.95; arriba de 0.95 es casi como comprar acciones caras);
+//   call corta delta ≈ 0.30 (ver pmcc.utils.js); spread máx. (ask − bid)/mid; 6 × 8 = hasta 48 parejas.
 const FILTROS_DEFAULT = {
     leaps_delta_min: DELTA_MIN_LEAPS,
     leaps_delta_max: 0.95,
@@ -30,6 +40,8 @@ const FILTROS_DEFAULT = {
 };
 
 // Peso de cada métrica en el puntaje (suman 1)
+// PESOS [Equipo] (suman 1.00 → el puntaje queda de 0 a 100):
+//   35 % rendimiento mensual, 25 % retorno máximo, 20 % colchón de la regla de seguridad, 10 % breakeven cerca, 10 % liquidez.
 const PESOS = {
     rendimiento_mensual: 0.35, // prima del corto / débito, llevado a 30 días
     retorno_max: 0.25,         // ganancia máxima / débito
@@ -49,6 +61,7 @@ const fechaValida = (f, campo) => {
 // Contratos CALL de un vencimiento: de Alpaca, o del body (contratos_short / contratos_leaps) para pruebas sin mercado.
 // Con `vencimiento` pide esa fecha; con `ventana` pide el rango de días y se queda con la fecha que tenga contratos
 // con precio y esté más cerca del objetivo. Regresa { fecha, contratos }.
+// cargarCalls: si no dan fecha, busca dentro de la ventana la fecha con contratos con precio más cercana al objetivo.
 const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales }) => {
     if (Array.isArray(manuales)) {
         return {
@@ -82,6 +95,8 @@ const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales }) =
 };
 
 // Normaliza a 0..1 dentro del grupo de combinaciones válidas (invertir = menos es mejor)
+// normalizar (min-max): n = (v − mín) / (máx − mín) → 0 al peor, 1 al mejor. invertir = 1 − n (cuando "menos es mejor").
+//   EJEMPLO: rendimientos 2 %, 3 %, 5 % → 0, 0.33, 1.
 const normalizar = (valores, invertir = false) => {
     const min = Math.min(...valores);
     const max = Math.max(...valores);
@@ -93,6 +108,7 @@ const normalizar = (valores, invertir = false) => {
     });
 };
 
+// optimizar: valida, consigue precio y cadenas, filtra candidatos y prueba todas las parejas.
 export const optimizar = async (body = {}) => {
     if (!presente(body.ticker)) throw boom.badRequest('ticker es obligatorio.');
     const ticker = String(body.ticker).trim().toUpperCase();
@@ -158,12 +174,14 @@ export const optimizar = async (body = {}) => {
         );
     }
 
+    // dteShort = días al vencimiento de la call corta (mínimo 1 para no dividir entre 0).
     const dteShort = Math.max(diasHasta(fechaShort), 1);
     const validas = [];
     const descartadas = [];
 
     for (const L of leaps) {
         for (const C of cortos) {
+            // La call corta debe tener strike MAYOR que la LEAPS (si no, te pueden ejercer con pérdida).
             if (C.strike <= L.strike) continue;
 
             const entrada = {
@@ -190,6 +208,13 @@ export const optimizar = async (body = {}) => {
                     iv_alpaca: { leaps: L.iv, corto: C.iv },
                     analisis: a.analisis,
                     metricas: {
+                        // MÉTRICAS por pareja (deb = débito neto pagado):
+                        //   rendimiento mensual = (prima corta / débito) × (30 / días de la corta)   → lo lleva a 30 días para comparar.
+                        //   retorno máximo      = ganancia máxima / débito.
+                        //   colchón             = (ancho − débito) / débito   (ancho = strike corto − strike LEAPS; > 0 = cumple la regla).
+                        //   breakeven vs spot   = (breakeven − precio) / precio.
+                        //   spread promedio     = promedio de (ask − bid)/mid de las dos patas.
+                        // EJEMPLO: prima corta 2.00, débito 40, 30 días → 2/40 × 1 = 5 % mensual.
                         rendimiento_mensual: r4((entrada.prima_short / deb) * (30 / dteShort)),
                         retorno_max: r4(a.analisis.max_ganancia / deb),
                         colchon: r4(a.analisis.margen_ancho_debito / deb),
@@ -209,6 +234,7 @@ export const optimizar = async (body = {}) => {
     }
 
     // Puntaje 0..100
+    // Puntaje = 100 × (0.35·rendimiento + 0.25·retorno + 0.20·colchón + 0.10·breakeven + 0.10·liquidez), cada uno normalizado 0..1.
     const m = (k) => validas.map((v) => v.metricas[k] ?? 0);
     const nRend = normalizar(m('rendimiento_mensual'));
     const nRet = normalizar(m('retorno_max'));

@@ -1,3 +1,9 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/index.js  →  "FÁBRICA" QUE ESCOGE EL BROKER (ALPACA, WEBULL O IBKR)
+// QUÉ HACE: todos los servicios piden el broker aquí y no saben cuál es; así un mismo servicio funciona con los 3.
+// POR QUÉ: patrón "adaptador": cada broker se "traduce" a la misma forma (la de Alpaca) en su propio archivo.
+// VARIABLES: ctx = el contexto de la petición (cabeceras x-broker y x-mode); clave = nombre del broker en minúsculas.
+// =====================================================================================================
 // Fábrica de brokers: Alpaca (paper), Webull e Interactive Brokers (Fase 7).
 // Qué broker se usa: la cabecera x-broker de la petición si viene; si no, el nombre que pida el servicio; si no, Alpaca.
 // Con x-mode: offline no se consulta a ningún broker: cualquier llamada responde 409.
@@ -11,6 +17,7 @@ import { conCadenaCompleta } from './cadenaCompleta.js';
 const ADAPTADORES = { alpaca, webull, ibkr };
 
 // Adaptador que no deja salir ninguna llamada al broker (modo offline)
+// sinConexion: un Proxy (objeto "comodín") que responde 409 a CUALQUIER función que le pidan. Se usa con x-mode: offline.
 const sinConexion = new Proxy({}, {
     get: (_obj, metodo) => (typeof metodo !== 'string' || metodo === 'then' ? undefined : async () => {
         throw boom.conflict(
@@ -35,6 +42,7 @@ export const getBroker = (nombre = 'alpaca') => {
 // Mismo broker que getBroker, pero con la cadena de opciones COMPLETA: los contratos sin bid/ask o sin griegas
 // (mercado cerrado, plan sin datos de opciones) llegan con precio teórico marcado estimado (ver cadenaCompleta.js).
 // Lo usan los recomendadores y la cadena de la gráfica; las órdenes usan getBroker / getBrokerDeOrden tal cual.
+// getBrokerDatos: igual que getBroker pero con la cadena completada con precios teóricos (ver cadenaCompleta.js).
 export const getBrokerDatos = (nombre = 'alpaca') => {
     const adaptador = getBroker(nombre);
     const ctx = obtenerContexto();

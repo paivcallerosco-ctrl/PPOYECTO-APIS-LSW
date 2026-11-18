@@ -1,3 +1,8 @@
+// =====================================================================================================
+// ARCHIVO: services/brokers/ibkr.adapter.js  →  CONEXIÓN CON INTERACTIVE BROKERS (IBKR)
+// GLOSARIO: conid = número con el que IBKR identifica cada contrato (acción u opción); "gateway" = programa de IBKR que
+//   corre en tu computadora y hace de puente; snapshot = foto del precio en este momento.
+// =====================================================================================================
 // Adaptador de Interactive Brokers (Fase 7) con la MISMA interfaz que alpaca.adapter.js: con x-broker: ibkr cualquier
 // ruta usa IBKR sin cambiar los servicios. Recibe y regresa los datos con la forma de Alpaca (símbolos OCC, status en
 // minúsculas, { snapshots: { OCC: { latestQuote, greeks, impliedVolatility } } }, etc.) y por dentro los traduce.
@@ -23,6 +28,8 @@ import { construirOCC, leerOCC } from '../../utils/occ.js';
 const CONID_SPREAD_USD = '28812380';
 
 // Campos del snapshot de market data (verificados en la referencia oficial de la Web API)
+// CAMPO: IBKR pide los datos por número de campo: 31 = último precio, 84 = bid, 86 = ask, 7308-7311 = delta, gamma,
+//   theta y vega, 7633 = volatilidad implícita (números de la documentación oficial de la Web API).
 const CAMPO = { ultimo: '31', bid: '84', ask: '86', delta: '7308', gamma: '7309', theta: '7310', vega: '7311', iv: '7633' };
 const CAMPOS_OPCION = Object.values(CAMPO).join(',');
 
@@ -52,6 +59,8 @@ const esLocal = (host) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(St
 
 // Máximo ~10 peticiones por segundo (límite global del gateway; si se pasa, IBKR responde 429 y castiga la IP)
 let siguienteTurno = 0;
+// turno: separa las peticiones. mínimo = 1000 ms / 9 peticiones por segundo ≈ 111 ms entre una y otra (por debajo del
+//   límite de 10 por segundo de IBKR).
 const turno = async () => {
     const minimo = 1000 / (Number(config.IBKR_PETICIONES_POR_SEG) > 0 ? Number(config.IBKR_PETICIONES_POR_SEG) : 9);
     const ahora = Date.now();
@@ -189,6 +198,7 @@ const conidDe = async (simbolo) => {
 
 // Snapshot de varios conids. La PRIMERA petición de un conid no trae datos (pre-flight: solo abre la suscripción),
 // así que se repite hasta que lleguen precios o se acaben los intentos.
+// snapshot: de 50 en 50 conids; hasta 4 intentos con 500 ms de espera (la primera respuesta suele venir vacía).
 const snapshot = async (conids, campos) => {
     const salida = {};
     const unicos = [...new Set(conids.map(String))];
@@ -210,6 +220,7 @@ const snapshot = async (conids, campos) => {
 };
 
 // Snapshot de IBKR → forma de Alpaca
+// IV / 100: IBKR la da en porcentaje (28.5) y Alpaca en decimal (0.285).
 const aSnapshotAlpaca = (fila = {}) => {
     const bp = num(fila[CAMPO.bid]);
     const ap = num(fila[CAMPO.ask]);
