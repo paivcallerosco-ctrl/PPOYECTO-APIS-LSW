@@ -1,8 +1,8 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import * as brokers from '../src/api/v1/services/brokers/index.js';
-import * as mapa from '../src/api/v1/services/mapaMercado.service.js';
-import { recomendacionesEvaluadas } from '../src/api/v1/services/diagnostico.service.js';
+import * as brokers from '../src/api/v2/services/brokers/index.js';
+import * as mapa from '../src/api/v2/services/mapaMercado.service.js';
+import { recomendacionesEvaluadas } from '../src/api/v2/services/diagnostico.service.js';
 
 const anterior = brokers.getBrokerDatos;
 after(() => { brokers.getBrokerDatos = anterior; });

@@ -70,8 +70,9 @@ type Extras = Pick<DatosReales, 'calendario' | 'actividad' | 'financiero' | 'fin
  * de opciones y fundamentales (los más lentos) llegan después en `extras` y se agregan sin bloquear.
  */
 const descargar = async (ticker: string): Promise<{ datos: DatosReales; extras: Promise<Extras> }> => {
-  await cargarEmpresas();
-  const velas = await getBarras(ticker, DIAS_VELAS);
+  // La lista de empresas (base de datos) se pide al mismo tiempo que las velas: si la base está lenta o caída,
+  // la gráfica no la espera (cargarEmpresas nunca falla: sin base usa la lista de respaldo)
+  const [velas] = await Promise.all([getBarras(ticker, DIAS_VELAS), cargarEmpresas()]);
   if (velas.length < MIN_VELAS) throw new Error(`Solo llegaron ${velas.length} velas para ${ticker} (se necesitan ${MIN_VELAS}).`);
   const hoy = velas[velas.length - 1].fecha;
   const venc = vencimientosBase(hoy);
@@ -119,14 +120,22 @@ const siguiente = () => {
   }
 };
 
-/** Pide una empresa si no está en caché (o ya venció). `forzar` = botón Reintentar. */
-export const pedir = (ticker: string, forzar = false) => {
+/**
+ * Pide una empresa si no está en caché (o ya venció). `forzar` = botón Reintentar.
+ * `primero` = la empresa que se está viendo en la gráfica: se adelanta en la fila para no esperar a las de la tabla.
+ */
+export const pedir = (ticker: string, forzar = false, primero = false) => {
   const e = almacen.get(ticker);
+  if (enCurso.has(ticker)) return;
+  const enCola = cola.indexOf(ticker);
+  if (enCola >= 0) {
+    if (primero && enCola > 0) { cola.splice(enCola, 1); cola.unshift(ticker); }
+    return;
+  }
   if (!forzar && e && (e.estado.cargando || e.hasta > Date.now())) return;
-  if (enCurso.has(ticker) || cola.includes(ticker)) return;
   if (forzar) [...cadenasPedidas].filter((k) => k.startsWith(`${ticker}|`)).forEach((k) => cadenasPedidas.delete(k));
   almacen.set(ticker, { estado: CARGANDO, hasta: Infinity });
-  cola.push(ticker);
+  if (primero) cola.unshift(ticker); else cola.push(ticker);
   siguiente();
 };
 
@@ -170,7 +179,7 @@ const useAlmacen = () => {
 /** Datos reales de UNA empresa. */
 export default function useMercado(ticker: string, activo = true): EstadoMercado {
   useAlmacen();
-  useEffect(() => { if (activo) pedir(ticker); }, [ticker, activo]);
+  useEffect(() => { if (activo) pedir(ticker, false, true); }, [ticker, activo]);
   return estadoDe(ticker);
 }
 

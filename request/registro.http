@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 ### 1. Registrarse en Supabase (por defecto). 201 con { usuario, base_datos, token }
 POST {{api}}/registro

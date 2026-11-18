@@ -7,7 +7,7 @@
 import jwt from 'jsonwebtoken';
 import config from '../../src/config/config.js';
 
-export const API = 'http://localhost:3020/api/v1';
+export const API = 'http://localhost:3020/api/v2';
 
 export const TOKEN = config.JWT_SECRET
     ? jwt.sign({ sub: 'pruebas-integracion', email: 'pruebas@integracion', nombre: 'Pruebas de integración', db: 'supabase' },

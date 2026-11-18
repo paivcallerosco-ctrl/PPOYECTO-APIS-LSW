@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 ### Modo 1 — LIBRE: las 5 mejores empresas de cada estrategia
 GET {{api}}/recomendaciones

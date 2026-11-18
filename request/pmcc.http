@@ -1,7 +1,7 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 # Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
-@token = PEGA_AQUI_TU_TOKEN
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1Y2UyMWE0OS0yOTJiLTRkNTAtOTI4Yy0zYWVmMzJiYWZhYTkiLCJlbWFpbCI6ImtldmluQGJhbGluZXMuY29tIiwibm9tYnJlIjoiS2V2aW4iLCJkYiI6InN1cGFiYXNlIiwiaWF0IjoxNzk0ODQ0NzY4LCJleHAiOjE3OTQ4NzM1Njh9.TKm-2tNoEnzuROjqElBnmXMA_Jw8pLXyGdSu3F2Qu1c
 
 # Vencimiento mensual REAL de Alpaca (tercer viernes). Las pruebas que piden la cadena o arman un símbolo OCC
 # necesitan una fecha que exista; las relativas no sirven aquí. Cuando pase, cámbialo SOLO en esta línea.

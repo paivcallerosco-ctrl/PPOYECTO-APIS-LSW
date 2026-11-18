@@ -13,7 +13,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BROKERS, guardarBroker, leerBroker, type BrokerId } from './broker';
 
-const API: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1';
+const API: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v2';
 const broker: BrokerId = leerBroker();
 
 // ---------- Base de datos elegida (Supabase por defecto) ----------
@@ -35,7 +35,7 @@ const guardarSesion = (s: { token: string; usuario: { id: string; nombre: string
 
 const urlDe = (input: RequestInfo | URL): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-const esDeLaApi = (url: string) => url.startsWith(API) || url.includes('/api/v1/') || url.endsWith('/api/v1');
+const esDeLaApi = (url: string) => url.startsWith(API) || url.includes('/api/v2/') || url.endsWith('/api/v2');
 const esSeguimiento = (url: string) => /\/seguimiento(\?|$)/.test(url);
 
 interface VentanaConPanel extends Window { __brokerInstalado?: boolean }

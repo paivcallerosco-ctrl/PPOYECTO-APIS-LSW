@@ -201,7 +201,7 @@ export default function StrategyScreenerPage() {
               ? <>
                   <b className="down">No se pudieron cargar los datos de {ticker}.</b>
                   <p className="muted" style={{ margin: '6px 0 10px', fontSize: 12 }}>{mercado.error}</p>
-                  <button type="button" className="ghost" onClick={() => pedir(ticker, true)}>Reintentar</button>
+                  <button type="button" className="ghost" onClick={() => pedir(ticker, true, true)}>Reintentar</button>
                 </>
               : <>
                   <b>Cargando datos de {ticker}…</b>

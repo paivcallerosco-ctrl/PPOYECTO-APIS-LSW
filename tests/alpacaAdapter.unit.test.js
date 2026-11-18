@@ -4,7 +4,7 @@
 import test, { beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import config from '../src/config/config.js';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
 
 const fetchOriginal = globalThis.fetch;
 let pedidas;

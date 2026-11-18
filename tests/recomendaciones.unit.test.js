@@ -2,12 +2,12 @@
 // No llaman a Alpaca ni a MongoDB: los datos se reemplazan por valores fijos. Correr con: npm run test:unit
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import Etiqueta from '../src/api/v1/models/Etiqueta.js';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
-import * as webull from '../src/api/v1/services/brokers/webull.adapter.js';
+import Etiqueta from '../src/api/v2/models/Etiqueta.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
+import * as webull from '../src/api/v2/services/brokers/webull.adapter.js';
 import { conContexto } from '../src/middlewares/contexto.middleware.js';
-import { obtenerRecomendaciones } from '../src/api/v1/services/recomendaciones.service.js';
-import { recomendarRatio } from '../src/api/v1/services/ratioRecomendar.service.js';
+import { obtenerRecomendaciones } from '../src/api/v2/services/recomendaciones.service.js';
+import { recomendarRatio } from '../src/api/v2/services/ratioRecomendar.service.js';
 
 const PRECIOS = { AAA: 100, BBB: 100 };
 const barras = (s) => Array.from({ length: 70 }, (_, i) => {
@@ -216,7 +216,7 @@ test('RATIO: noticias fuertes lo descartan de LIBRE/EMPRESA; sin noticias sí pu
 // Regresión del caso observado: el spot intradía NO coincide con el cierre de la vela diaria.
 // Ambos endpoints deben usar 200 barras iguales y describir claramente de dónde sale cada precio.
 test('Webull: spot 153.265 y cierre 156.14 se identifican sin mezclarlos; /indicadores usa las mismas 200 barras', async () => {
-    const { obtenerIndicadores } = await import('../src/api/v1/services/indicadores.service.js');
+    const { obtenerIndicadores } = await import('../src/api/v2/services/indicadores.service.js');
     const ultima = '2026-11-17T00:00:00.000Z';
     const historial = Array.from({ length: 200 }, (_, i) => {
         const c = i === 199 ? 156.14 : 165 - i * 0.035 + (i % 2 ? 0.7 : -0.7);

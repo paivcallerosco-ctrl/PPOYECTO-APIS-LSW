@@ -39,7 +39,7 @@ const requestBody = {
 // Mismo caso pero con los strikes invertidos (k_leaps mayor que k_short): la API responde 400.
 const requestInvalido = { ...requestBody, k_leaps: 370, k_short: 265 };
 
-const ruta = '/api/v1/estrategias/pmcc/analizar';
+const ruta = '/api/v2/estrategias/pmcc/analizar';
 const headers = { 'Content-Type': 'application/json' };
 
 test('Contrato: POST /estrategias/pmcc/analizar devuelve la forma que espera la PWA (200 y 400)', async () => {

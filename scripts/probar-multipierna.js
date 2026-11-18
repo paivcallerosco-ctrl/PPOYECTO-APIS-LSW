@@ -10,8 +10,8 @@ import {
     escenarios,
     matrizPL,
     construirPiernasRatio,
-} from '../src/api/v1/quant/multipierna.js';
-import { precioBS } from '../src/api/v1/quant/valuar.js';
+} from '../src/api/v2/quant/multipierna.js';
+import { precioBS } from '../src/api/v2/quant/valuar.js';
 
 // ---------- Mini marco de pruebas ----------
 let aprobadas = 0;

@@ -19,10 +19,10 @@ before(async () => {
     const errorOriginal = console.error;
     console.error = () => {};
     const { default: app } = await import('../src/app.js');
-    alpaca = await import('../src/api/v1/services/brokers/alpaca.adapter.js');
-    datos = await import('../src/api/v1/services/brokers/alpaca.datos.js');
+    alpaca = await import('../src/api/v2/services/brokers/alpaca.adapter.js');
+    datos = await import('../src/api/v2/services/brokers/alpaca.datos.js');
     await new Promise((r) => { servidor = app.listen(0, r); });
-    api = `http://127.0.0.1:${servidor.address().port}/api/v1`;
+    api = `http://127.0.0.1:${servidor.address().port}/api/v2`;
     setTimeout(() => { console.error = errorOriginal; }, 1000);
 });
 

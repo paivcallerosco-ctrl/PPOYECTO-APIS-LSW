@@ -147,7 +147,7 @@ export default function MapaPage({ onAbrir }: Props) {
         <div>
           <h1>Mapa del mercado</h1>
           <p className="muted">
-            {datos ? <>{datos.total} empresas · <span className="up">{datos.suben} suben</span> · <span className="down">{datos.bajan} bajan</span> hoy · datos de {datos.fuente ?? datos.broker}{datos.respaldo_alpaca ? <span title={datos.respaldo_alpaca}> (respaldo: {datos.broker} sin datos de mercado)</span> : null} · {new Date(datos.actualizado_en).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</> : 'Cargando…'}
+            {datos ? <>{datos.total} empresas · <span className="up">{datos.suben} suben</span> · <span className="down">{datos.bajan} bajan</span> hoy · datos de {datos.fuente ?? datos.broker}{datos.respaldo_alpaca ? <span title={datos.respaldo_alpaca}> (respaldo: {datos.broker} sin datos de mercado)</span> : null} · {new Date(datos.actualizado_en).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</> : cargando ? 'Cargando…' : 'Sin datos'}
           </p>
         </div>
         <div className="mapa-controles">

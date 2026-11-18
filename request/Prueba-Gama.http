@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 # Token para las peticiones que guardan o mandan órdenes: córrelo en request/auth.http (dura 8 h) y pégalo aquí.
 @token = PEGA_AQUI_TU_TOKEN
@@ -12,7 +12,7 @@ GET {{api}}/recomendaciones
 
 #####
 ### 0.1. Refrescar las recomendaciones (sin parámetros; ver "gamma_scalping" en la respuesta)
-GET http://localhost:3020/api/v1/recomendaciones?refrescar=true
+GET http://localhost:3020/api/v2/recomendaciones?refrescar=true
 
 ### 1. Analizar un STRADDLE en el dinero (la estructura recomendada)
 POST {{api}}/estrategias/gamma-scalping/analizar

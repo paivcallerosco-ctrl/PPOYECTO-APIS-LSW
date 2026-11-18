@@ -6,7 +6,7 @@ import { mapaConRespaldo } from '../lib/mapaConRespaldo';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
-export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1';
+export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v2';
 
 interface Respuesta<T> {
   message: string;
@@ -65,20 +65,45 @@ const turno = async (signal?: AbortSignal) => {
   }
 };
 
-export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}, intentos = 2): Promise<T> => {
+// Una lectura (GET) que tarda más de esto se corta con un mensaje claro, para que la pantalla no se quede
+// "Cargando..." para siempre. Las escrituras (guardar, mandar órdenes) nunca se cortan: cortarlas a medias podría
+// hacer que se manden dos veces. El recomendador y el mapa calculan mucho y pasan su propio límite (0 = sin límite).
+const LIMITE_LECTURA_MS = 40_000;
+
+/** Señal que se cancela con la del llamador o al pasar `ms` (lo que pase primero). */
+const conLimite = (signal: AbortSignal | null | undefined, ms: number): { signal?: AbortSignal; limpiar: () => void } => {
+  if (ms <= 0) return { signal: signal ?? undefined, limpiar: () => {} };
+  const ctrl = new AbortController();
+  const reloj = setTimeout(() => ctrl.abort(new DOMException('limite', 'TimeoutError')), ms);
+  const seguir = () => ctrl.abort(signal?.reason);
+  if (signal?.aborted) seguir(); else signal?.addEventListener('abort', seguir, { once: true });
+  return { signal: ctrl.signal, limpiar: () => { clearTimeout(reloj); signal?.removeEventListener('abort', seguir); } };
+};
+
+export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}, intentos = 2, limiteMs = LIMITE_LECTURA_MS): Promise<T> => {
   const sesion = leerSesion();
+  const esLectura = !init.method || init.method.toUpperCase() === 'GET';
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...((init.headers as Record<string, string>) ?? {}) };
   if (sesion && !headers.Authorization) headers.Authorization = `Bearer ${sesion.token}`;
 
   for (let k = 0; ; k++) {
     let res: Response;
+    let limite = conLimite(init.signal, 0);
     try {
       await turno(init.signal ?? undefined);
-      res = await fetch(`${API_URL}${ruta}`, { ...init, headers });
+      // El límite de 40 s cuenta desde que la petición sale (no mientras espera su turno por el límite por minuto)
+      limite = conLimite(init.signal, esLectura ? limiteMs : 0);
+      res = await fetch(`${API_URL}${ruta}`, { ...init, headers, signal: limite.signal });
     } catch (error) {
+      limite.limpiar();
+      // Se pasó del límite (y no fue el llamador quien canceló)
+      if (limite.signal?.aborted && !init.signal?.aborted) {
+        throw new ErrorApi(`La API no respondió en ${limiteMs / 1000} s (${ruta.split('?')[0]}). Revisa que "npm run dev" siga corriendo y abre /api/v2/health.`, 0);
+      }
       if ((error as Error).name === 'AbortError') throw error;
       throw new ErrorApi('No hay conexión con la API. ¿Está corriendo "npm run dev" en la carpeta del backend?', 0);
     }
+    limite.limpiar();
     // Solo se reintentan fallas pasajeras. 503 = falta configurar algo (llaves, base): reintentar no lo arregla.
     // 429 = demasiadas peticiones: se espera lo que pide el servidor (máximo 1 minuto) y se reintenta hasta 2 veces
     if (res.status === 429 && k < Math.max(intentos, 2)) {
@@ -119,7 +144,7 @@ export const getRecomendaciones = (params: { estrategia?: StrategyId; ticker?: s
   if (params.estrategia) q.set('estrategia', params.estrategia);
   if (params.ticker) q.set('ticker', params.ticker);
   if (params.refrescar) q.set('refrescar', 'true');
-  return fetchConReintento<RespuestaRecomendaciones>(`/recomendaciones${q.toString() ? `?${q}` : ''}`, { signal, ...(broker ? { headers: { 'x-broker': broker } } : {}) });
+  return fetchConReintento<RespuestaRecomendaciones>(`/recomendaciones${q.toString() ? `?${q}` : ''}`, { signal, ...(broker ? { headers: { 'x-broker': broker } } : {}) }, 2, 0);
 };
 
 /** GET /mercado/barras: velas diarias reales (Alpaca, feed IEX) → formato de la gráfica. */
@@ -228,11 +253,11 @@ export interface RespuestaMapa {
   sectores: SectorMapa[]; empresas: EmpresaMapa[]; nota?: string; respaldo_alpaca?: string; simulado?: boolean; aviso_proveedor?: string;
 }
 
-/** Mapa: primero Alpaca; si falla, Webull con fuente real o simulada declarada. */
+/** Mapa: primero Alpaca; si falla, Webull con fuente real o simulada declarada. Sin límite de tiempo (calcula mucho). */
 export const getMapa = (refrescar = false, signal?: AbortSignal): Promise<RespuestaMapa> => {
   const ruta = `/mercado/mapa${refrescar ? '?refrescar=true' : ''}`;
   return mapaConRespaldo(
-    (broker) => fetchConReintento<RespuestaMapa>(ruta, { signal, headers: { 'x-broker': broker } }, 0),
+    (broker) => fetchConReintento<RespuestaMapa>(ruta, { signal, headers: { 'x-broker': broker } }, 0, 0),
     () => Boolean(signal?.aborted),
   );
 };

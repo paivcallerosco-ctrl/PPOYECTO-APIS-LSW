@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { precioBS, griegas, precioBinomial } from '../src/api/v1/quant/valuar.js';
-import { ivNewtonRaphson, limitesPrecio } from '../src/api/v1/quant/iv.js';
-import { construirPiernasRatio } from '../src/api/v1/quant/multipierna.js';
+import { precioBS, griegas, precioBinomial } from '../src/api/v2/quant/valuar.js';
+import { ivNewtonRaphson, limitesPrecio } from '../src/api/v2/quant/iv.js';
+import { construirPiernasRatio } from '../src/api/v2/quant/multipierna.js';
 
 // Datos de referencia: S=100, K=100, T=0.25 años, r=5%, sigma=30%
 const S = 100, K = 100, T = 0.25, r = 0.05, sigma = 0.30;

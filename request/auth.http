@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 ##############################################################################
 # AUTENTICACIÓN (Fase 7)
@@ -8,8 +8,8 @@
 # 2) Corre el paso 1, copia "token" de la respuesta y pégalo en la línea @token de cada .http que uses.
 ##############################################################################
 
-@email = ivan.crud@mail.com
-@password = secreto1
+@email = kevin@balines.com
+@password = 123456
 
 ### 1. Iniciar sesión (Supabase). Debe dar 200 con { token, expira_en, usuario }
 # @name login

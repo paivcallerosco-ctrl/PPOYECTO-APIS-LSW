@@ -1,9 +1,9 @@
 // Regresiones V4: pico teórico, break-even, débito y filtro alcista del recomendador.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analizar } from '../src/api/v1/services/pmcc.service.js';
-import { recomendarPMCC } from '../src/api/v1/services/pmccRecomendar.service.js';
-import { precioBS } from '../src/api/v1/quant/valuar.js';
+import { analizar } from '../src/api/v2/services/pmcc.service.js';
+import { recomendarPMCC } from '../src/api/v2/services/pmccRecomendar.service.js';
+import { precioBS } from '../src/api/v2/quant/valuar.js';
 
 const base = {
     ticker: 'AAA', precio_subyacente: 100, k_leaps: 60, k_short: 190,

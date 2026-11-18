@@ -3,12 +3,12 @@
 // No llaman a Alpaca (stub). Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
 import config from '../src/config/config.js';
-import * as webull from '../src/api/v1/services/brokers/webull.adapter.js';
-import { conCadenaCompleta } from '../src/api/v1/services/brokers/cadenaCompleta.js';
-import { obtenerCadenaVivo } from '../src/api/v1/services/cadenaVivo.service.js';
-import { getCadenaVivo } from '../src/api/v1/controllers/cadenaVivo.controller.js';
+import * as webull from '../src/api/v2/services/brokers/webull.adapter.js';
+import { conCadenaCompleta } from '../src/api/v2/services/brokers/cadenaCompleta.js';
+import { obtenerCadenaVivo } from '../src/api/v2/services/cadenaVivo.service.js';
+import { getCadenaVivo } from '../src/api/v2/controllers/cadenaVivo.controller.js';
 
 const venc = new Date(Date.now() + 30 * 864e5);
 const yymmdd = venc.toISOString().slice(2, 10).replace(/-/g, '');
@@ -86,7 +86,7 @@ test('obtenerCadenaVivo: ticker inválido o broker desconocido → 400; Webull o
 test('controlador de /cadenas-opciones/:ticker/vivo responde 200 con los contratos y sin aviso de obsoleta', async () => {
     prepararBroker();
     const res = respuesta();
-    await getCadenaVivo({ params: { ticker: 'AAPL' }, query: {}, baseUrl: '/api/v1/cadenas-opciones' }, res, (e) => { throw e; });
+    await getCadenaVivo({ params: { ticker: 'AAPL' }, query: {}, baseUrl: '/api/v2/cadenas-opciones' }, res, (e) => { throw e; });
     assert.equal(res.codigo, 200);
     assert.equal(res.cabeceras.Deprecation, undefined);
     assert.equal(res.cuerpo.data.contratos.length, 1);

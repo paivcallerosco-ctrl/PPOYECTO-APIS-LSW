@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 ##############################################################################
 # BROKERS: cuál está listo para usarse (GET, libre: no pide token)

@@ -17,7 +17,7 @@ const errorFormato = (mensaje) => ({ success: false, fail: true, message: string
 
 test('Contrato Ratio: POST /estrategias/ratio-spread/analizar (200 con crédito y griegas; 400 con strikes invertidos)', async () => {
     const pact = new PactV3({ consumer: 'pwa-balines', provider: 'balines-api-ratio', dir });
-    const ruta = '/api/v1/estrategias/ratio-spread/analizar';
+    const ruta = '/api/v2/estrategias/ratio-spread/analizar';
     const valido = { ticker: 'AAPL', variante: 'BACKSPREAD', tipo: 'CALL', k1: 100, k2: 110, ratio: { corto: 1, largo: 2 }, mercado };
     const invertido = { ...valido, k1: 120, k2: 100 };
 
@@ -59,7 +59,7 @@ test('Contrato Ratio: POST /estrategias/ratio-spread/analizar (200 con crédito 
 
 test('Contrato Gamma: POST /estrategias/gamma-scalping/analizar (200 con cobertura inicial; 400 con cuerpo vacío)', async () => {
     const pact = new PactV3({ consumer: 'pwa-balines', provider: 'balines-api-gamma', dir });
-    const ruta = '/api/v1/estrategias/gamma-scalping/analizar';
+    const ruta = '/api/v2/estrategias/gamma-scalping/analizar';
     const straddle = { ticker: 'AAPL', estructura: 'STRADDLE', strike: 100, cantidad_contratos: 1, mercado };
 
     pact.uponReceiving('un straddle en el dinero (S = K = 100, σ = 30%, T = 0.25)')

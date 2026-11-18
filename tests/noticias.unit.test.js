@@ -2,11 +2,11 @@
 // No llaman a Alpaca: las noticias se arman a mano. Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
 import {
     clasificarNoticia, resumirEmpresa, agruparPorTicker, efectoEnEstrategia, obtenerNoticias,
-} from '../src/api/v1/services/noticias.service.js';
-import { recomendarWheel } from '../src/api/v1/services/wheelRecomendar.service.js';
+} from '../src/api/v2/services/noticias.service.js';
+import { recomendarWheel } from '../src/api/v2/services/wheelRecomendar.service.js';
 
 const AHORA = Date.parse('2026-11-10T18:00:00Z');
 const haceHoras = (h) => new Date(AHORA - h * 60 * 60 * 1000).toISOString();

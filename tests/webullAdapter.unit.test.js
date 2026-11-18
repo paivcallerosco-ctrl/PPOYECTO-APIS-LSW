@@ -8,7 +8,7 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import config from '../src/config/config.js';
-import * as webull from '../src/api/v1/services/brokers/webull.adapter.js';
+import * as webull from '../src/api/v2/services/brokers/webull.adapter.js';
 
 // ---------- 1. Firma contra el SDK oficial ----------
 

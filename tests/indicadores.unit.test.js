@@ -4,13 +4,13 @@
 // No llaman a Alpaca. Correr con: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as alpaca from '../src/api/v1/services/brokers/alpaca.adapter.js';
+import * as alpaca from '../src/api/v2/services/brokers/alpaca.adapter.js';
 import {
     rsi, macd, adx, bollinger, serieEMA, analizarTecnico, efectoTecnicoEnEstrategia, fuerzaADX,
-} from '../src/api/v1/quant/indicadores.js';
-import { obtenerIndicadores } from '../src/api/v1/services/indicadores.service.js';
-import { recomendarWheel } from '../src/api/v1/services/wheelRecomendar.service.js';
-import { obtenerRecomendaciones } from '../src/api/v1/services/recomendaciones.service.js';
+} from '../src/api/v2/quant/indicadores.js';
+import { obtenerIndicadores } from '../src/api/v2/services/indicadores.service.js';
+import { recomendarWheel } from '../src/api/v2/services/wheelRecomendar.service.js';
+import { obtenerRecomendaciones } from '../src/api/v2/services/recomendaciones.service.js';
 
 // Serie determinística de 300 barras (generador LCG con semilla fija: siempre la misma)
 const barrasPrueba = (n = 300) => {

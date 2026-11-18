@@ -1,4 +1,4 @@
-@api = http://localhost:3020/api/v1
+@api = http://localhost:3020/api/v2
 
 ### 1. Indicadores técnicos de NVIDIA (RSI, MACD, EMA20, ADX, Bollinger, sesgo y efecto por estrategia)
 GET {{api}}/indicadores?ticker=NVDA
