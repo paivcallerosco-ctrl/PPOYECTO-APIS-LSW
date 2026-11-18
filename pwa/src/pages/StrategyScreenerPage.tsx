@@ -2,7 +2,6 @@
 // cores | tabla única de estrategias (contrato del recomendador) + desglose | panel operativo → actividad y noticias.
 // Si los datos de la empresa no llegan, se muestra el motivo y un botón para reintentar (no hay datos de demostración).
 // FIC: Single strategy-screener page (3 modes) with real data only.
-import { Usuarios } from '../components/Usuarios';
 import { useEffect, useState } from 'react';
 import { nombreBroker } from '../broker/broker';
 import type { CoreConfig, Modo, PlanInput, StrategyId } from '../types/screener';
@@ -44,7 +43,7 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
 // Enlace directo desde Mercado: #/screener?ticker=TSLA&estrategia=wheel (abre esa empresa con esa estrategia).
 const vistaDeHash = (): Vista => {
   const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return h === 'screener' || h === 'posiciones' || h === 'ordenes' || h === 'clase' ? h : 'mapa';
+  return h === 'screener' || h === 'posiciones' || h === 'ordenes' ? h : 'mapa';
 };
 const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | null => {
   const [ruta, qs = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
@@ -193,7 +192,6 @@ export default function StrategyScreenerPage() {
       {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} /></main>}
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
-      {vista === 'clase' && <main className="page"><Usuarios /></main>}
       {vista === 'screener' && <main className="page">
         {!a && (
           <section className="panel" aria-live="polite" style={{ padding: 16 }}>
