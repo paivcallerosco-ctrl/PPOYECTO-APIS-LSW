@@ -10,7 +10,7 @@ import PosicionesPage from './PosicionesPage';
 import OrdenesPage from './OrdenesPage';
 import useMercado, { datosDe, pedir, pedirCadena, useEmpresas, useMercadoVarios } from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
-import CandleChart, { type Capas, type Resaltado } from '../components/CandleChart';
+import CandleChart, { type Capas, type Resaltado, type Visibles } from '../components/CandleChart';
 import Bitacora from '../components/Bitacora';
 import CoresPanel, { CORES_CON_OJO, tieneOjo, type CoreConOjo } from '../components/CoresPanel';
 import StrategyList, { type FilaTabla, type Grupo } from '../components/StrategyList';
@@ -73,6 +73,7 @@ export default function StrategyScreenerPage() {
   const [filtro, setFiltro] = useState<StrategyId>('pmcc');
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
   const [ojos, setOjos] = useState<Record<CoreConOjo, boolean>>(ojosIniciales);
+  const [visibles, setVisibles] = useState<Visibles | null>(null); // lo que la gráfica tiene dibujado; la bitácora muestra lo mismo
   const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true });
   const [rango, setRango] = useState(126);
   // Cambios que la persona hace en el panel sobre el contrato del recomendador
@@ -243,7 +244,7 @@ export default function StrategyScreenerPage() {
               ))}
             </div>
           </div>
-          <CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} />
+          <CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} />
           <div className="legend">
             <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
             <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>
@@ -257,7 +258,7 @@ export default function StrategyScreenerPage() {
           </div>
         </section>}
 
-        {a && <Bitacora a={a} resaltado={resaltado} onResaltar={setResaltado} />}
+        {a && <Bitacora a={a} visibles={visibles} resaltado={resaltado} onResaltar={setResaltado} />}
 
         {a && <>
           <h2 className="seccion-t">Análisis de {ticker}</h2>

@@ -6,11 +6,21 @@
 // arrastrar con el mouse o el dedo; vuelven a su lugar al cambiar de empresa o de estrategia.
 // FIC: Pure-SVG candlestick chart with collision-free labels and draggable entry/exit callouts.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Analisis, Noticia, Plan } from '../types/screener';
+import type { Analisis, Confluencia, ContratoInusual, Cruce, EventoCalendario, Nivel, Noticia, Plan, SenalIndicador } from '../types/screener';
 import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
 
 export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
+/** Lo que la gráfica tiene dibujado en este momento (según los ojitos y el rango 3M/6M). La bitácora muestra exactamente esto. */
+export interface Visibles {
+  sr: Nivel[];
+  cruces: Cruce[];
+  senalesInd: SenalIndicador[];
+  confluencias: Confluencia[];
+  noticias: Noticia[];
+  inusuales: ContratoInusual[];
+  calendario: EventoCalendario[];
+}
 export interface Resaltado { tipo: 'news' | 'cruce' | 'indicador'; idx: number }
 
 interface Props {
@@ -21,6 +31,8 @@ interface Props {
   colorPlan: string;
   resaltado: Resaltado | null;
   onResaltar: (r: Resaltado | null) => void;
+  /** Avisa qué está dibujado, para que la bitácora muestre lo mismo */
+  onVisibles?: (v: Visibles) => void;
 }
 
 const PAD_L = 8;
@@ -64,7 +76,7 @@ const acomodar = (xs: Omit<Etiqueta, 'y'>[], min: number, max: number): Etiqueta
 type Arrastrable = 'entrada' | 'salida';
 interface Desplazamiento { dx: number; dy: number }
 
-export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltado, onResaltar }: Props) {
+export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltado, onResaltar, onVisibles }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [ancho, setAncho] = useState(1100);
   const [hover, setHover] = useState<{ slot: number; x: number; y: number } | null>(null);
@@ -224,6 +236,20 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     : [];
   const cruces = a.cruces.filter((c) => c.idx >= ini);
   const senalesInd = a.senalesInd.filter((s) => s.idx >= ini);
+  const confluenciasVis = a.confluencias.filter((k) => k.idx >= ini);
+
+  // La bitácora recibe exactamente lo que se dibuja: lo que tiene su ojito encendido y cae dentro del rango y de la zona visible
+  useEffect(() => {
+    onVisibles?.({
+      sr: capas.sr ? [...a.soportes, ...a.resistencias] : [],
+      cruces: capas.tendencia ? cruces : [],
+      senalesInd: capas.indicadores ? senalesInd : [],
+      confluencias: capas.tendencia && capas.indicadores ? confluenciasVis : [],
+      noticias: capas.noticias ? noticias : [],
+      inusuales: inusuales.map(({ slot: _s, despues: _d, ...c }) => c),
+      calendario: capas.calendario ? cal.map(({ slot: _s, ...e }) => e) : [],
+    });
+  }, [a, ini, pMin, pMax, futuro, capas.sr, capas.tendencia, capas.indicadores, capas.noticias, capas.actividad, capas.calendario]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- etiquetas del eje derecho (sin encimarse) ----------
   const crudas: Omit<Etiqueta, 'y'>[] = [];
@@ -392,6 +418,19 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
             })}
           </g>
         )}
+
+        {/* confluencias: cruce de medias reforzado por RSI o MACD en la misma dirección (se ve con las dos capas encendidas) */}
+        {capas.tendencia && capas.indicadores && confluenciasVis.map((k) => {
+          const cx = x(k.idx - ini);
+          const yi = y(a.sma20[k.idx] ?? k.precio);
+          return (
+            <g key={`k${k.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>CONFLUENCIA DE {k.tipo} · {fechaLarga(a.velas[k.idx].fecha)}</h4><p>{k.motivo}</p><p className="muted">{k.fuerza === 2 ? 'Coinciden RSI y MACD: señal más fuerte' : 'Coincide una señal de indicadores'}</p></>)} onMouseLeave={() => setTip(null)}>
+              <circle cx={cx} cy={yi} r={k.fuerza === 2 ? 15 : 13} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeDasharray="3 2" />
+              <text x={cx} y={yi - 19} textAnchor="middle" fontSize={11} fill="var(--accent)">{k.fuerza === 2 ? '★★' : '★'}</text>
+              {capas.etiquetas && <text x={cx} y={yi - 30} textAnchor="middle" fontSize={9} fontWeight={600} fill="var(--accent)">CONFLUENCIA</text>}
+            </g>
+          );
+        })}
 
         {/* indicadores: RSI en sobrecompra/sobreventa y cruces del MACD (rombo con su letra; más lejos de la vela que los cruces de medias) */}
         {capas.indicadores && senalesInd.map((s) => {

@@ -11,6 +11,7 @@ import { atr, sma, volHistorica } from './matematica';
 import { macdHistograma, momentum as calcularMomentum, rsi, senalesIndicadores } from './indicadores';
 import { adx, bollingerPctB, crucesMedias, puntajeTendencia } from './tendencia';
 import { nivelesSR } from './soportes';
+import { confluencias } from './confluencia';
 import { limitar } from './quant';
 
 /** Todo lo que el backend regresa de una empresa. Solo las velas son obligatorias; lo demás puede faltar (null). */
@@ -155,6 +156,9 @@ export const analizar = (d: DatosReales): Analisis => {
 
   const volUsdM = velas.slice(-20).reduce((a, v) => a + v.c * v.v, 0) / 20 / 1e6;
 
+  const crucesVentana = crucesMedias(velas, sma20, sma50).filter((c) => c.idx >= n - 130);
+  const senalesInd = senalesIndicadores(velas).filter((s) => s.idx >= n - 130);
+
   const out: Analisis = {
     perfil: d.perfil, velas, sma20, sma50, spot,
     cambioPct: spot / cierres[n - 2] - 1,
@@ -163,8 +167,9 @@ export const analizar = (d: DatosReales): Analisis => {
     ivRank: d.iv?.ivRank ?? null, ivDiasHistoria: d.iv?.diasHistoria ?? 0,
     primaVol: hv20 > 0 ? iv / hv20 : 1, spreadOpciones,
     soportes, resistencias, posRango, tendencia, momentum,
-    cruces: crucesMedias(velas, sma20, sma50).filter((c) => c.idx >= n - 130),
-    senalesInd: senalesIndicadores(velas).filter((s) => s.idx >= n - 130),
+    cruces: crucesVentana,
+    senalesInd,
+    confluencias: confluencias(crucesVentana, senalesInd),
     historia: historia2a(cierres),
     noticias, tonoNoticias: Math.tanh(tono / 3), nivelNoticias,
     calendario,
