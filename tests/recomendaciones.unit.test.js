@@ -8,6 +8,8 @@ import * as webull from '../src/api/v2/services/brokers/webull.adapter.js';
 import { conContexto } from '../src/middlewares/contexto.middleware.js';
 import { obtenerRecomendaciones } from '../src/api/v2/services/recomendaciones.service.js';
 import { recomendarRatio } from '../src/api/v2/services/ratioRecomendar.service.js';
+import * as alpacaUniverso from '../src/api/v2/services/brokers/alpaca.universo.js';
+import { reiniciarUniverso } from '../src/api/v2/services/universo.service.js';
 
 const PRECIOS = { AAA: 100, BBB: 100 };
 const barras = (s) => Array.from({ length: 70 }, (_, i) => {
@@ -30,6 +32,10 @@ beforeEach(() => {
     });
     noticias = [];
     alpaca.obtenerNoticias = async () => noticias;
+    // Universo automático: Alpaca no regresa nada útil → se usa la lista guardada (AAA y BBB del Etiqueta.findOne de arriba)
+    reiniciarUniverso();
+    alpacaUniverso.obtenerActivosConOpciones = async () => [];
+    alpacaUniverso.obtenerVolumenes = async () => ({});
 });
 
 test('LIBRE: sin parámetros trae las 4 estrategias', async () => {

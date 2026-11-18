@@ -45,6 +45,9 @@ export const strikesTxt = (ev: Evaluacion) => contratoEnPalabras(ev.plan);
 export default function StrategyList({ modo, onModo, estrategia, onEstrategia, ticker, grupos, descartadas, seleccion, onElegir, onActualizar, aviso, cargando }: Props) {
   const porEmpresa = modo === 'EMPRESA';
   const total = grupos.reduce((s, g) => s + g.filas.length, 0);
+  // Conteo por estado de las filas ya calificadas (se ve en el encabezado para ubicar rápido las operables)
+  const conteo = { OPERABLE: 0, VIGILAR: 0, NO_RECOMENDADA: 0, BLOQUEADA: 0 };
+  for (const g of grupos) for (const f of g.filas) if (f.ev) conteo[f.ev.estado] += 1;
   return (
     <section className="panel" aria-label="Estrategias recomendadas">
       <div className="panel-h" style={{ flexWrap: 'wrap' }}>
@@ -66,6 +69,12 @@ export default function StrategyList({ modo, onModo, estrategia, onEstrategia, t
         )}
         <span className="muted" style={{ fontSize: 12 }}>
           {modo === 'LIBRE' ? 'Las mejores empresas de cada estrategia' : modo === 'ESTRATEGIA' ? 'Qué empresas convienen para esta estrategia' : `Qué estrategia le conviene a ${ticker}`}
+        </span>
+        <span className="conteo-estados num" aria-label="Filas por estado">
+          <span className="estado OPERABLE">{conteo.OPERABLE} operable{conteo.OPERABLE === 1 ? '' : 's'}</span>
+          {' · '}<span className="estado VIGILAR">{conteo.VIGILAR} vigilar</span>
+          {' · '}<span className="estado NO_RECOMENDADA">{conteo.NO_RECOMENDADA} no recom.</span>
+          {conteo.BLOQUEADA > 0 && <>{' · '}<span className="estado BLOQUEADA">{conteo.BLOQUEADA} bloqueada{conteo.BLOQUEADA === 1 ? '' : 's'}</span></>}
         </span>
         <button type="button" className="ghost" onClick={onActualizar} disabled={cargando}>Actualizar</button>
       </div>

@@ -267,3 +267,19 @@ svg text { font-family: var(--font-mono); }
 .acierto-big span { display: inline-flex; align-items: baseline; gap: 5px; }
 .acierto-big small { font-size: 12px; color: var(--muted); }
 .tbl td.contrato { font-size: 12px; color: var(--text); line-height: 1.45; }
+
+/* Recomendaciones justo debajo de la gráfica, a todo lo ancho y resaltadas */
+.reco-destacada { margin: 12px 0; }
+.reco-destacada > .panel { border: 1px solid var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+.reco-destacada .panel-h h2 { font-size: 14px; color: var(--text-strong); }
+.conteo-estados { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.conteo-estados .estado.NO_RECOMENDADA { color: var(--muted); }
+
+/* Aviso al llegar desde el panel de Recomendaciones del Mercado */
+.desde-mercado {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 14px;
+  background: var(--accent-soft); border: 1px solid #2c4a6a; border-radius: var(--radius); font-size: 13px; color: var(--text-strong);
+}
+.desde-mercado i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.desde-mercado .linkbtn { font-size: 12.5px; }
+.desde-mercado .sp { flex: 1; }

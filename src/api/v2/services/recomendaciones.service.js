@@ -8,9 +8,12 @@
 //   - si los datos ya están viejos, se responde con lo guardado y se actualiza en segundo plano;
 //   - solo la primera petición después de arrancar el servidor espera el cálculo.
 // El modo EMPRESA usa los MISMOS recomendadores con un universo de una sola empresa (no se duplica lógica).
+// Universo (las empresas que se revisan): el automático de universo.service.js (las 500 acciones con opciones más
+// negociadas en Alpaca, se rearma cada 24 h); si no hay, la etiqueta "sp500_universo" o la lista fija de respaldo.
 import boom from '@hapi/boom';
 import Etiqueta from '../models/Etiqueta.js';
 import { SP500_FALLBACK } from '../utils/sp500.js';
+import { obtenerUniversoAuto } from './universo.service.js';
 import { etiquetaBroker, getBrokerDatos as getBroker } from './brokers/index.js'; // datos completos + respaldo de Alpaca
 import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
 import config from '../../../config/config.js';
@@ -25,7 +28,8 @@ import { BARRAS_INDICADORES, DIAS_CALENDARIO_INDICADORES } from '../quant/parame
 const MINUTO = 60 * 1000;
 const VIGENCIA_MERCADO_ABIERTO = 5 * MINUTO;
 const VIGENCIA_MERCADO_CERRADO = 60 * MINUTO;
-const UNIVERSO_MAX = 60;
+const UNIVERSO_MAX = 60;        // tope de la lista manual (etiqueta "sp500_universo"); el automático trae hasta 500
+const POR_LOTE = 100;           // empresas por llamada de precios y de noticias (para que la URL no sea enorme)
 // Las 4 estrategias reciben el mismo historial que GET /indicadores, evitando EMAs/MACD/ADX diferentes.
 const HORAS_NOTICIAS = 72;      // noticias de los últimos 3 días
 const EMPRESAS_EN_MEMORIA = 50; // resultados del modo EMPRESA que se guardan (los más viejos se borran)
@@ -76,17 +80,71 @@ export const mercadoAbierto = (ahora = new Date()) => {
 
 const vigencia = () => (mercadoAbierto() ? VIGENCIA_MERCADO_ABIERTO : VIGENCIA_MERCADO_CERRADO);
 
-// Mismo universo que /analisis/preseleccion: la etiqueta "sp500_universo" o la lista de respaldo
+// Empresas a revisar, en este orden:
+//   1. el universo automático (Alpaca: acciones con opciones más negociadas);
+//   2. si no hay, la etiqueta manual "sp500_universo" (mismo universo que /analisis/preseleccion);
+//   3. si tampoco, la lista fija de respaldo (utils/sp500.js).
+// Regresa { tickers, fuente, actualizado_en }.
 const cargarUniverso = async () => {
+    const auto = await obtenerUniversoAuto();
+    if (auto?.tickers?.length) {
+        return {
+            tickers: auto.tickers,
+            fuente: 'automatico',
+            actualizado_en: auto.actualizado_en ? new Date(auto.actualizado_en).toISOString() : null,
+        };
+    }
+
     try {
         const etiqueta = await Etiqueta.findOne({ clave: 'sp500_universo' }).lean();
 
         if (etiqueta && Array.isArray(etiqueta.valor) && etiqueta.valor.length > 0) {
-            return etiqueta.valor.slice(0, UNIVERSO_MAX).map((t) => String(t).trim().toUpperCase());
+            return {
+                tickers: etiqueta.valor.slice(0, UNIVERSO_MAX).map((t) => String(t).trim().toUpperCase()),
+                fuente: 'etiqueta_sp500_universo',
+                actualizado_en: null,
+            };
         }
     } catch { /* sin Mongo: lista de respaldo */ }
 
-    return SP500_FALLBACK.slice(0, UNIVERSO_MAX);
+    return { tickers: SP500_FALLBACK.slice(0, UNIVERSO_MAX), fuente: 'lista_fija', actualizado_en: null };
+};
+
+// Parte una lista en grupos de n
+const enLotes = (lista, n = POR_LOTE) => {
+    const grupos = [];
+    for (let i = 0; i < lista.length; i += n) grupos.push(lista.slice(i, i + n));
+    return grupos;
+};
+
+// Precios en lotes: un lote que falla se omite; si fallan todos, se lanza el primer error (como antes)
+const precios = async (broker, universo) => {
+    const salida = {};
+    let primerError = null;
+    let fallidos = 0;
+    const grupos = enLotes(universo);
+    for (const grupo of grupos) {
+        try {
+            Object.assign(salida, await broker.obtenerSpot(grupo));
+        } catch (error) {
+            primerError ??= error;
+            fallidos++;
+            console.warn(`recomendaciones: falló un lote de precios, se omite: ${error.message}`);
+        }
+    }
+    if (grupos.length && fallidos === grupos.length) throw primerError;
+    return salida;
+};
+
+// Noticias en lotes (cada lote trae hasta 300 noticias; con todas juntas, las empresas chicas se quedarían sin ninguna).
+// noticiasPorTicker regresa null si falla: si fallan todos los lotes, null (se recomienda sin noticias).
+const noticiasEnLotes = async (universo) => {
+    let salida = null;
+    for (const grupo of enLotes(universo)) {
+        const r = await noticiasPorTicker(grupo, HORAS_NOTICIAS, brokerPedido());
+        if (r) salida = { ...(salida ?? {}), ...r };
+    }
+    return salida;
 };
 
 // Materia prima común a todas las estrategias, para la lista de tickers que se pida (universo o una empresa)
@@ -94,14 +152,14 @@ const descargarDatos = async (universo) => {
     const broker = getBroker('alpaca');
 
     const [spots, barras, cuenta, noticias] = await Promise.all([
-        broker.obtenerSpot(universo),
+        precios(broker, universo),
         broker.obtenerBars({ symbols: universo, timeframe: '1Day', limit: BARRAS_INDICADORES, dias: DIAS_CALENDARIO_INDICADORES, feed: 'iex' }),
         broker.obtenerCuenta().catch((error) => {
             console.warn(`recomendaciones: no se pudo leer la cuenta, se omite el filtro de capital: ${error.message}`);
             return null;
         }),
         // Si fallan las noticias se recomienda igual, sin ellas (noticiasPorTicker regresa null)
-        noticiasPorTicker(universo, HORAS_NOTICIAS, brokerPedido()),
+        noticiasEnLotes(universo),
     ]);
 
     const poderCompra = cuenta ? Number(cuenta.options_buying_power ?? cuenta.buying_power) : null;
@@ -159,7 +217,7 @@ const correr = async (nombre, datos) => {
 
 const calcular = async () => {
     const inicio = Date.now();
-    const universo = await cargarUniverso();
+    const { tickers: universo, fuente: fuenteUniverso, actualizado_en: universoActualizado } = await cargarUniverso();
     const datos = await descargarDatos(universo);
 
     const resultado = {};
@@ -182,6 +240,9 @@ const calcular = async () => {
                 .map(([ticker, r]) => ({ ticker, eventos: r.eventos, tono: r.tono, titular: r.titulares[0]?.titular ?? null }))
             : [],
         universo: universo.length,
+        // De dónde salió la lista de empresas: automatico (Alpaca), etiqueta_sp500_universo o lista_fija
+        universo_fuente: fuenteUniverso,
+        universo_actualizado_en: universoActualizado,
         poder_compra: datos.poder_compra,
         ...resultado,
         pendientes: PENDIENTES,
@@ -386,4 +447,4 @@ export const obtenerRecomendaciones = async ({ refrescar = false, estrategia, ti
     // Modo 2: ESTRATEGIA → el mismo resultado del modo LIBRE, solo con esa estrategia
     const comun = Object.fromEntries(Object.entries(libre).filter(([clave]) => !ESTRATEGIAS[clave]));
     return { modo: 'ESTRATEGIA', estrategia: nombre, ...comun, [nombre]: libre[nombre] };
-};
+};

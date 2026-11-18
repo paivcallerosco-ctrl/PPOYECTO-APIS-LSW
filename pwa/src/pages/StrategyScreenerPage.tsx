@@ -1,5 +1,5 @@
 // FIC: Página única del screener de estrategias (3 modos), solo con datos reales. Orden visual: empresa → GRÁFICA →
-// cores | tabla única de estrategias (contrato del recomendador) + desglose | panel operativo → actividad y noticias.
+// tabla de recomendaciones (a todo lo ancho) → bitácora → cores | desglose | panel operativo → actividad y noticias.
 // Si los datos de la empresa no llegan, se muestra el motivo y un botón para reintentar (no hay datos de demostración).
 // FIC: Single strategy-screener page (3 modes) with real data only.
 import { useEffect, useState } from 'react';
@@ -85,6 +85,9 @@ export default function StrategyScreenerPage() {
   const [seleccion, setSeleccion] = useState<{ ticker: string; estrategia: StrategyId; fila: FilaRecomendada | null }>({ ticker: inicio?.ticker ?? 'TSLA', estrategia: inicio?.estrategia ?? 'pmcc', fila: null });
   // Al abrir una empresa se elige su mejor estrategia (o la pedida) en cuanto la tabla tiene sus calificaciones
   const [elegirMejor, setElegirMejor] = useState<string | null>(inicio?.ticker ?? 'TSLA');
+  // Aviso "Viniste del Mercado": empresa + estrategia que se pidieron desde el panel de Recomendaciones del mapa
+  const [desdeMercado, setDesdeMercado] = useState<{ ticker: string; estrategia: StrategyId } | null>(
+    inicio?.estrategia ? { ticker: inicio.ticker, estrategia: inicio.estrategia } : null);
 
   const mercado = useMercado(ticker, vista === 'screener');
   const a = mercado.datos ? analizar(mercado.datos) : null;
@@ -149,6 +152,7 @@ export default function StrategyScreenerPage() {
   };
 
   const elegir = (f: FilaTabla) => {
+    setDesdeMercado(null);
     setTicker(f.fila.ticker);
     setSeleccion({ ticker: f.fila.ticker, estrategia: f.fila.estrategia, fila: f.fila });
     setOverride({});
@@ -161,6 +165,7 @@ export default function StrategyScreenerPage() {
     setOverride({});
     setModo('EMPRESA');
     setPreferida(estrategia ?? null);
+    setDesdeMercado(estrategia ? { ticker: t, estrategia } : null);
     setSeleccion((s) => ({ ticker: t, estrategia: estrategia ?? s.estrategia, fila: null }));
     setElegirMejor(t);
   };
@@ -226,6 +231,24 @@ export default function StrategyScreenerPage() {
             ))}
           </section>
         )}
+        {desdeMercado && desdeMercado.ticker === ticker && (
+          <div className="desde-mercado" role="status">
+            <i style={{ background: colorEstrategia(desdeMercado.estrategia) }} />
+            <span>
+              Viniste del Mercado: <b>{desdeMercado.ticker} · {ESTRATEGIAS.find((e) => e.id === desdeMercado.estrategia)?.nombre}</b>.{' '}
+              {seleccion.ticker === ticker && seleccion.estrategia === desdeMercado.estrategia && ev
+                ? 'La fila ya está elegida y el contrato del recomendador quedó en el panel operativo.'
+                : sinContrato
+                  ? `El recomendador no encontró contrato: ${sinContrato.motivo}`
+                  : 'Preparando el contrato del recomendador…'}
+            </span>
+            <span className="sp" />
+            {ev && seleccion.estrategia === desdeMercado.estrategia && (
+              <button type="button" className="linkbtn" onClick={() => document.getElementById('panel-operativo')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Ir al panel operativo ↓</button>
+            )}
+            <a href="#/mapa" className="linkbtn">← Volver al Mercado</a>
+          </div>
+        )}
         {a && <QuoteHeader a={a} errorFinanciero={mercado.datos?.financieroError} cargandoExtras={mercado.datos?.cargandoExtras} />}
 
         {a && <section className="panel" aria-label="Gráfica histórica de velas">
@@ -258,17 +281,23 @@ export default function StrategyScreenerPage() {
           </div>
         </section>}
 
+        {/* Recomendaciones: justo debajo de la gráfica y a todo lo ancho, para que se vean sin bajar hasta el análisis */}
+        {a && <div className="reco-destacada" id="recomendaciones">
+          <StrategyList modo={modo} onModo={cambiarModo} estrategia={filtro} onEstrategia={setFiltro} ticker={ticker} grupos={grupos} descartadas={rec.descartadas}
+            seleccion={seleccion} onElegir={elegir} aviso={avisoLista} cargando={rec.cargando} onActualizar={() => { limpiarRecomendaciones(); setRecargar((k) => k + 1); }} />
+        </div>}
+
         {a && <Bitacora a={a} visibles={visibles} resaltado={resaltado} onResaltar={setResaltado} />}
 
         {a && <>
-          <h2 className="seccion-t">Análisis de {ticker}</h2>
+          <h2 className="seccion-t" id="panel-operativo">Análisis de {ticker}</h2>
           <div className="main">
             <CoresPanel config={config} ojos={ojos} lecturas={lecturas(a)} onCambiar={(id, c) => setConfig((x) => ({ ...x, [id]: c }))}
               onOjo={(id) => setOjos((o) => ({ ...o, [id]: !o[id] }))} onRestablecer={() => { setConfig(configInicial()); setOjos(ojosIniciales()); }} />
             <div className="center">
-              <StrategyList modo={modo} onModo={cambiarModo} estrategia={filtro} onEstrategia={setFiltro} ticker={ticker} grupos={grupos} descartadas={rec.descartadas}
-                seleccion={seleccion} onElegir={elegir} aviso={avisoLista} cargando={rec.cargando} onActualizar={() => { limpiarRecomendaciones(); setRecargar((k) => k + 1); }} />
-              {ev && <ScoreBreakdown ev={ev} config={config} />}
+              {ev
+                ? <ScoreBreakdown ev={ev} config={config} />
+                : <section className="panel" aria-label="Desglose de la calificación"><p className="muted" style={{ margin: 12, fontSize: 12.5 }}>Elige una fila de las recomendaciones para ver cómo se calificó.</p></section>}
             </div>
             {ev
               ? <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0} bodyBackend={bodyBackend}

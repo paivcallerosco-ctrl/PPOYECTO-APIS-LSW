@@ -263,6 +263,12 @@ export const getEmpresas = async (signal?: AbortSignal): Promise<(PerfilEmpresa 
   return (Array.isArray(r) ? r : []).map((u) => ({ ticker: u.ticker, nombre: u.nombre, sector: u.sector ?? '', activo: u.activo !== false }));
 };
 
+/** Nombre de una empresa que no está en la lista (base o respaldo), por ejemplo las del universo de Alpaca: TM → "Toyota Motor Corporation". */
+export const getNombreEmpresa = async (ticker: string, signal?: AbortSignal): Promise<string> => {
+  const r = await fetchConReintento<{ nombre?: string }>(`/empresas/${encodeURIComponent(ticker)}/nombre`, { signal });
+  return String(r?.nombre ?? '').trim();
+};
+
 interface NoticiaApi { titular: string; fecha: string; fuente: string | null; url: string | null; eventos: string[]; peso: number; tono: number }
 const TIPOS: Noticia['tipo'][] = ['RESULTADOS', 'CALIFICACION', 'LEGAL', 'PRODUCTO', 'DIRECTIVOS', 'FUSIONES', 'MACRO'];
 

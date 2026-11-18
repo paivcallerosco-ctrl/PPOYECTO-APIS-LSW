@@ -11,7 +11,7 @@ import type { PerfilEmpresa } from '../types/screener';
 import { diasEntre, vencimientos } from '../lib/dates';
 import { EMPRESAS_RESPALDO } from '../lib/empresasRespaldo';
 import {
-  getActividad, getBarras, getCadena, getCalendario, getEmpresas, getFinanciero, getNoticias, getVolatilidad,
+  getActividad, getBarras, getCadena, getCalendario, getEmpresas, getFinanciero, getNombreEmpresa, getNoticias, getVolatilidad,
 } from '../services/screenerApi';
 
 export interface EstadoMercado {
@@ -53,6 +53,22 @@ const cargarEmpresas = () => {
   return empresasPromesa;
 };
 const perfilDe = (ticker: string): PerfilEmpresa => empresas?.find((e) => e.ticker === ticker) ?? { ticker, nombre: ticker, sector: '' };
+
+// Nombres que se pidieron al backend para empresas que no están en la lista (no se piden dos veces)
+const nombresPedidos = new Map<string, Promise<string>>();
+/** Si la empresa salió sin nombre (no está en la base ni en el respaldo), se lo pide al backend y lo agrega cuando llega. */
+const completarNombre = (ticker: string) => {
+  const actual = almacen.get(ticker)?.estado.datos?.perfil;
+  if (!actual || actual.nombre !== ticker) return;
+  if (!nombresPedidos.has(ticker)) {
+    // Si falla se olvida, para volver a intentar la próxima vez que se cargue la empresa
+    nombresPedidos.set(ticker, getNombreEmpresa(ticker).catch(() => { nombresPedidos.delete(ticker); return ''; }));
+  }
+  void nombresPedidos.get(ticker)!.then((nombre) => {
+    const perfil = almacen.get(ticker)?.estado.datos?.perfil;
+    if (nombre && perfil && perfil.nombre === ticker) fusionar(ticker, { perfil: { ...perfil, nombre } });
+  });
+};
 
 /** Vencimientos que usan las estrategias por defecto: mensual ≥ 25 días, mensual ≥ 45 días y la LEAPS. */
 export const vencimientosBase = (hoy: string): string[] => {
@@ -112,6 +128,7 @@ const siguiente = () => {
     descargar(t)
       .then(({ datos, extras }) => {
         almacen.set(t, { estado: { datos, cargando: false, error: null }, hasta: Date.now() + TTL_MS });
+        completarNombre(t);
         void extras.then((x) => fusionar(t, { ...x, cargandoExtras: false }));
       })
       // Un error se recuerda solo 1 minuto para poder reintentar pronto

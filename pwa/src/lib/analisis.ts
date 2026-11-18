@@ -115,7 +115,7 @@ const cache = new Map<string, Analisis>();
 
 /** Analiza una empresa con sus datos reales (se guarda en memoria mientras los datos no cambien). */
 export const analizar = (d: DatosReales): Analisis => {
-  const clave = [d.cargandoExtras ? 'x' : '-', d.perfil.ticker, d.velas[d.velas.length - 1].fecha, d.velas.length, d.noticias.length, d.iv?.iv ?? '-', d.iv?.ivRank ?? '-',
+  const clave = [d.cargandoExtras ? 'x' : '-', d.perfil.ticker, d.perfil.nombre, d.velas[d.velas.length - 1].fecha, d.velas.length, d.noticias.length, d.iv?.iv ?? '-', d.iv?.ivRank ?? '-',
     d.calendario ? 'c' : '-', d.actividad ? 'a' : '-', d.financiero ? 'f' : '-', Object.keys(d.cadenas).sort().join('|')].join('#');
   const guardado = cache.get(clave);
   if (guardado) return guardado;
