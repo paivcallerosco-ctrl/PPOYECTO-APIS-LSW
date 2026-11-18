@@ -269,9 +269,29 @@ svg text { font-family: var(--font-mono); }
 .tbl td.contrato { font-size: 12px; color: var(--text); line-height: 1.45; }
 
 /* Recomendaciones justo debajo de la gráfica, a todo lo ancho y resaltadas */
-.reco-destacada { margin: 12px 0; }
-.reco-destacada > .panel { border: 1px solid var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
-.reco-destacada .panel-h h2 { font-size: 14px; color: var(--text-strong); }
+/* Contrato de la empresa (debajo de la gráfica): pestañas por estrategia + panel operativo | desglose */
+.contrato-zona { margin: 12px 0; border: 1px solid var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+.contrato-h { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.contrato-h h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-strong); }
+.contrato-h .sp { flex: 1; }
+.contrato-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.contrato-tab { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--text); font-size: 12.5px; cursor: pointer; }
+.contrato-tab:hover { border-color: var(--dim); }
+.contrato-tab.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text-strong); }
+.contrato-tab i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.contrato-tab .nom { font-weight: 600; }
+.contrato-tab .muted { font-size: 11px; }
+.contrato-tab .estado.NO_RECOMENDADA { color: var(--muted); }
+.contrato-cuerpo { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 12px; padding: 12px; align-items: start; }
+.contrato-cuerpo .ops { grid-column: auto; }
+/* Análisis debajo: cores | actividad y noticias (el panel operativo ya está arriba) */
+.main-dos { grid-template-columns: 300px minmax(0, 1fr); }
+@media (max-width: 1100px) {
+  .contrato-cuerpo { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .main-dos { grid-template-columns: minmax(0, 1fr); }
+}
 .conteo-estados { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .conteo-estados .estado.NO_RECOMENDADA { color: var(--muted); }
 

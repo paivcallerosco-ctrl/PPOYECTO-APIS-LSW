@@ -5,12 +5,15 @@
 //   3. Se piden precio y volumen en dólares (en lotes) y se quitan las de menos de PRECIO_MINIMO.
 //   4. Se ordenan por volumen en dólares (las más negociadas primero) y se quedan las TAMANO_UNIVERSO primeras.
 // La lista se arma una vez al día y se guarda en Mongo (etiqueta "universo_auto"), así sobrevive a un reinicio.
+// También se guarda el nombre de cada empresa (etiqueta "universo_auto_nombres"), que usa el mapa del Mercado.
 // Si Alpaca falla se usa la última lista guardada; si no hay ninguna, recomendaciones.service.js usa la de respaldo.
 import Etiqueta from '../models/Etiqueta.js';
 import * as alpacaUniverso from './brokers/alpaca.universo.js';
+import { limpiarNombre } from './empresas.service.js';
 
 export const TAMANO_UNIVERSO = 500;           // empresas que revisan las estrategias
 export const CLAVE_ETIQUETA = 'universo_auto';
+const CLAVE_NOMBRES = 'universo_auto_nombres';
 const PRECIO_MINIMO = 5;                      // las acciones de centavos tienen opciones casi sin mercado
 const VIGENCIA_MS = 24 * 60 * 60 * 1000;      // la lista se arma una vez al día
 const REINTENTO_MS = 30 * 60 * 1000;          // si falló, no se vuelve a intentar antes de 30 minutos
@@ -19,7 +22,7 @@ const TICKER_VALIDO = /^[A-Z]{1,5}(\.[A-Z])?$/;                    // AAPL, BRK.
 // ETFs y fondos: no son empresas (y los apalancados tienen un comportamiento muy distinto)
 const ES_FONDO = /\b(ETFs?|ETNs?|ETPs?|Fund|Index|Trust Units?)\b|iShares|ProShares|Direxion|SPDR|Invesco QQQ|Vanguard|GraniteShares|Leveraged|2X|3X/i;
 
-let memoria = null;   // { tickers, actualizado_en (ms), revisadas, fuente }
+let memoria = null;   // { tickers, nombres: { TICKER: nombre }, actualizado_en (ms), revisadas, fuente }
 let enCurso = null;   // promesa del armado en curso (para no armarlo dos veces a la vez)
 let ultimoFallo = 0;
 
@@ -45,7 +48,9 @@ const armar = async () => {
     const tickers = elegirEmpresas(candidatas, volumenes);
     // Si Alpaca regresó casi nada (respuesta rara), no se reemplaza la lista buena que ya había
     if (tickers.length < 50) throw new Error(`Alpaca solo regresó ${tickers.length} empresas útiles.`);
-    return { tickers, actualizado_en: Date.now(), revisadas: activos.length, fuente: 'alpaca' };
+    const nombreDe = new Map(candidatas.map((a) => [a.symbol, limpiarNombre(a.name)]));
+    const nombres = Object.fromEntries(tickers.map((t) => [t, nombreDe.get(t) || t]));
+    return { tickers, nombres, actualizado_en: Date.now(), revisadas: activos.length, fuente: 'alpaca' };
 };
 
 // Guarda la lista en Mongo; si Mongo no responde, se queda solo en memoria
@@ -60,6 +65,11 @@ const guardar = async (lista) => {
             } },
             { upsert: true }
         );
+        await Etiqueta.findOneAndUpdate(
+            { clave: CLAVE_NOMBRES },
+            { $set: { valor: lista.nombres ?? {}, descripcion: 'Nombre de cada empresa del universo automático (de Alpaca). Se rearma solo cada 24 h.' } },
+            { upsert: true }
+        );
     } catch (error) {
         console.warn(`universo: no se pudo guardar en Mongo, queda solo en memoria: ${error.message}`);
     }
@@ -71,7 +81,9 @@ const leerGuardada = async () => {
         const e = await Etiqueta.findOne({ clave: CLAVE_ETIQUETA }).lean();
         if (Array.isArray(e?.valor) && e.valor.length > 0) {
             const fecha = new Date(e.updatedAt ?? 0).getTime();
-            return { tickers: e.valor.map((t) => String(t).trim().toUpperCase()), actualizado_en: fecha, revisadas: null, fuente: 'mongo' };
+            const n = await Etiqueta.findOne({ clave: CLAVE_NOMBRES }).lean().catch(() => null);
+            const nombres = n?.valor && typeof n.valor === 'object' && !Array.isArray(n.valor) ? n.valor : {};
+            return { tickers: e.valor.map((t) => String(t).trim().toUpperCase()), nombres, actualizado_en: fecha, revisadas: null, fuente: 'mongo' };
         }
     } catch { /* sin Mongo */ }
     return null;

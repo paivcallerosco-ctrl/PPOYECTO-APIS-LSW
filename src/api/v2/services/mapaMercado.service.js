@@ -1,5 +1,9 @@
 // GET /mercado/mapa: "cómo va el mercado" para el mapa de calor de la PWA (estilo Finviz).
-// Universo: ~110 empresas grandes de EE. UU. agrupadas por sector + las empresas dadas de alta en la base (underlyings).
+// Universo: las TAMANO_MAPA acciones con opciones más negociadas en Alpaca (el mismo universo automático de las
+// recomendaciones, ver universo.service.js) + las empresas dadas de alta en la base (underlyings).
+// Nombre y sector: si la empresa está en UNIVERSO_MAPA se usan los de esa lista; si no, el nombre de Alpaca y el sector
+// de la SEC (sectores.service.js; si todavía no se conoce, "Otros"). Si no hay universo automático (sin llaves de
+// Alpaca y sin lista guardada), se usa UNIVERSO_MAPA completo como antes.
 // Con UNA petición en lote de velas diarias se calcula, por empresa: precio, cambio de 1 día, 1 semana y 1 mes, y el
 // volumen promedio en dólares de 20 días (el tamaño del cuadro). Se guarda 5 minutos por broker.
 // Datos: el broker de la cabecera x-broker (con respaldo de Alpaca si ese broker no da velas, ver cadenaCompleta.js).
@@ -9,8 +13,13 @@ import { getBrokerDatos, nombreBroker } from './brokers/index.js';
 import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
 import config from '../../../config/config.js';
 import Underlying from '../models/Underlying.js';
+import { obtenerUniversoAuto } from './universo.service.js';
+import { sectoresDe, SECTOR_OTROS } from './sectores.service.js';
 
-// [ticker, nombre, sector]
+// Cuántas empresas del universo automático se dibujan (con más, los cuadros chicos ya no se leen)
+export const TAMANO_MAPA = 150;
+
+// [ticker, nombre, sector] — lista de respaldo y fuente de nombres y sectores de las empresas conocidas
 export const UNIVERSO_MAPA = [
     ['AAPL', 'Apple', 'Tecnología'], ['MSFT', 'Microsoft', 'Tecnología'], ['NVDA', 'NVIDIA', 'Tecnología'], ['AVGO', 'Broadcom', 'Tecnología'],
     ['ORCL', 'Oracle', 'Tecnología'], ['CRM', 'Salesforce', 'Tecnología'], ['ADBE', 'Adobe', 'Tecnología'], ['AMD', 'AMD', 'Tecnología'],
@@ -60,10 +69,26 @@ const empresasDeLaBase = async () => {
     } catch { return []; }
 };
 
+const CONOCIDAS = new Map(UNIVERSO_MAPA.map(([t, nombre, sector]) => [t, { nombre, sector }]));
+
+// Empresas del mapa: las más negociadas de Alpaca (universo automático) o, si no hay, la lista fija
+const empresasDelMapa = async () => {
+    const auto = await obtenerUniversoAuto().catch(() => null);
+    if (!auto?.tickers?.length) return { lista: UNIVERSO_MAPA, fuente_lista: 'lista_fija' };
+    const tickers = auto.tickers.slice(0, TAMANO_MAPA);
+    const sectores = await sectoresDe(tickers.filter((t) => !CONOCIDAS.has(t))).catch(() => ({}));
+    const lista = tickers.map((t) => [
+        t,
+        CONOCIDAS.get(t)?.nombre ?? auto.nombres?.[t] ?? t,
+        CONOCIDAS.get(t)?.sector ?? sectores[t] ?? SECTOR_OTROS,
+    ]);
+    return { lista, fuente_lista: 'alpaca' };
+};
+
 const calcular = async () => {
-    const extra = await empresasDeLaBase();
+    const [{ lista: base, fuente_lista: fuenteLista }, extra] = await Promise.all([empresasDelMapa(), empresasDeLaBase()]);
     const vistos = new Set();
-    const lista = [...UNIVERSO_MAPA, ...extra].filter(([t]) => (vistos.has(t) ? false : vistos.add(t)));
+    const lista = [...base, ...extra].filter(([t]) => (vistos.has(t) ? false : vistos.add(t)));
     const solicitado = nombreBroker('alpaca');
     const broker = getBrokerDatos(solicitado);
     const barras = await broker.obtenerBars({ symbols: lista.map(([t]) => t), timeframe: '1Day', limit: 30, dias: 50, feed: 'iex' });
@@ -109,6 +134,8 @@ const calcular = async () => {
         broker: solicitado,
         fuente: respaldo ? `${solicitado} + alpaca (respaldo)` : simulado ? 'Webull SIMULADO' : solicitado,
         simulado,
+        // De dónde salió la lista de empresas: alpaca (las más negociadas) o lista_fija (UNIVERSO_MAPA)
+        universo: fuenteLista,
         ...(respaldo ? { respaldo_alpaca: `${solicitado} no regresó todas las velas: algunas son de Alpaca.` } : {}),
         total: empresas.length,
         suben: empresas.filter((e) => (e.cambio_1d ?? 0) > 0).length,

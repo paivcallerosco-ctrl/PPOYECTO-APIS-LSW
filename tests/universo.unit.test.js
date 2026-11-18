@@ -15,13 +15,18 @@ const activo = (symbol, extra = {}) => ({ symbol, name: `${symbol} Inc`, exchang
 const muchas = (n) => Array.from({ length: n }, (_, i) => activo(`Z${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26) % 26)}`));
 const volumenesDe = (lista) => Object.fromEntries(lista.map((a, i) => [a.symbol, { precio: 50, volumen_usd: 1e9 - i }]));
 
-let guardado;
+let guardado;   // etiqueta "universo_auto" (lista de tickers)
+let nombres;    // etiqueta "universo_auto_nombres"
 
 beforeEach(() => {
     reiniciarUniverso();
     guardado = null;
-    Etiqueta.findOne = () => ({ lean: async () => guardado });
-    Etiqueta.findOneAndUpdate = async (filtro, cambio) => { guardado = { clave: filtro.clave, valor: cambio.$set.valor, updatedAt: new Date() }; };
+    nombres = null;
+    Etiqueta.findOne = ({ clave }) => ({ lean: async () => (clave === CLAVE_ETIQUETA ? guardado : nombres) });
+    Etiqueta.findOneAndUpdate = async (filtro, cambio) => {
+        const doc = { clave: filtro.clave, valor: cambio.$set.valor, updatedAt: new Date() };
+        if (filtro.clave === CLAVE_ETIQUETA) guardado = doc; else nombres = doc;
+    };
 });
 
 test('elegirEmpresas: quita OTC, no operables, ETFs, tickers raros y acciones de centavos', () => {
@@ -62,6 +67,8 @@ test('primera vez: arma la lista con Alpaca (tope de 500) y la guarda en Mongo',
     assert.equal(u.tickers[0], lista[0].symbol); // la más negociada va primero
     assert.equal(guardado.clave, CLAVE_ETIQUETA);
     assert.equal(guardado.valor.length, TAMANO_UNIVERSO);
+    assert.equal(u.nombres[lista[0].symbol], `${lista[0].symbol} Inc`); // nombre de Alpaca, para el mapa
+    assert.equal(Object.keys(nombres.valor).length, TAMANO_UNIVERSO);
 });
 
 test('lista guardada de hoy: se usa sin llamar a Alpaca', async () => {
