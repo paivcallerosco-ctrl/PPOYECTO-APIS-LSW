@@ -11,6 +11,7 @@ import OrdenesPage from './OrdenesPage';
 import useMercado, { datosDe, pedir, pedirCadena, useEmpresas, useMercadoVarios } from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
 import CandleChart, { type Capas, type Resaltado } from '../components/CandleChart';
+import Bitacora from '../components/Bitacora';
 import CoresPanel, { CORES_CON_OJO, tieneOjo, type CoreConOjo } from '../components/CoresPanel';
 import StrategyList, { type FilaTabla, type Grupo } from '../components/StrategyList';
 import ScoreBreakdown from '../components/ScoreBreakdown';
@@ -33,6 +34,7 @@ const ojosIniciales = (): Record<CoreConOjo, boolean> => {
 };
 const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'tendencia', nombre: 'Medias y cruces', color: 'var(--sma20)' },
+  { id: 'indicadores', nombre: 'Indicadores (RSI, MACD)', color: 'var(--accent)' },
   { id: 'sr', nombre: 'Soportes / resistencias', color: 'var(--up)' },
   { id: 'actividad', nombre: 'Actividad de opciones', color: 'var(--cyan)' },
   { id: 'noticias', nombre: 'Noticias', color: 'var(--news)' },
@@ -141,7 +143,7 @@ export default function StrategyScreenerPage() {
   }, [faltan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const capas: Capas = {
-    sr: ojos.sr, tendencia: ojos.tendencia, noticias: ojos.noticias, actividad: ojos.actividad,
+    sr: ojos.sr, tendencia: ojos.tendencia, indicadores: ojos.indicadores, noticias: ojos.noticias, actividad: ojos.actividad,
     calendario: ojos.calendario, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
   };
 
@@ -254,6 +256,8 @@ export default function StrategyScreenerPage() {
             <span>ENTRADA y SALIDA se pueden arrastrar si tapan algo · «Etiquetas» oculta los textos</span>
           </div>
         </section>}
+
+        {a && <Bitacora a={a} resaltado={resaltado} onResaltar={setResaltado} />}
 
         {a && <>
           <h2 className="seccion-t">Análisis de {ticker}</h2>

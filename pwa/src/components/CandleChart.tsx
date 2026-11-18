@@ -10,8 +10,8 @@ import type { Analisis, Noticia, Plan } from '../types/screener';
 import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
 
-export type Capas = Record<'sr' | 'tendencia' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
-export interface Resaltado { tipo: 'news'; idx: number }
+export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
+export interface Resaltado { tipo: 'news' | 'cruce' | 'indicador'; idx: number }
 
 interface Props {
   a: Analisis;
@@ -223,6 +223,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
       .filter((c) => c.strike >= pMin && c.strike <= pMax)
     : [];
   const cruces = a.cruces.filter((c) => c.idx >= ini);
+  const senalesInd = a.senalesInd.filter((s) => s.idx >= ini);
 
   // ---------- etiquetas del eje derecho (sin encimarse) ----------
   const crudas: Omit<Etiqueta, 'y'>[] = [];
@@ -380,9 +381,10 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
               const compra = c.tipo === 'COMPRA';
               const yi = y(a.sma20[c.idx] ?? c.precio);
               const yt = compra ? y(a.velas[c.idx].l) + 14 : y(a.velas[c.idx].h) - 14;
+              const resalta = resaltado?.tipo === 'cruce' && resaltado.idx === c.idx; // desde la bitácora
               return (
                 <g key={`c${c.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>SEÑAL DE {c.tipo} · {fechaLarga(a.velas[c.idx].fecha)}</h4><p>{c.motivo}</p><p className="muted">Cierre {n2(a.velas[c.idx].c)}</p></>)} onMouseLeave={() => setTip(null)}>
-                  <circle cx={cx} cy={yi} r={7} fill="none" stroke={compra ? 'var(--up)' : 'var(--down)'} strokeWidth={1.5} />
+                  <circle cx={cx} cy={yi} r={resalta ? 11 : 7} fill="none" stroke={compra ? 'var(--up)' : 'var(--down)'} strokeWidth={resalta ? 3 : 1.5} />
                   <path d={compra ? `M${cx},${yt - 6} l6,9 h-12z` : `M${cx},${yt + 6} l6,-9 h-12z`} fill={compra ? 'var(--up)' : 'var(--down)'} />
                   {capas.etiquetas && <text x={cx} y={compra ? yt + 15 : yt - 9} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={compra ? 'var(--up)' : 'var(--down)'}>{compra ? 'COMPRA' : 'VENTA'}</text>}
                 </g>
@@ -390,6 +392,24 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
             })}
           </g>
         )}
+
+        {/* indicadores: RSI en sobrecompra/sobreventa y cruces del MACD (rombo con su letra; más lejos de la vela que los cruces de medias) */}
+        {capas.indicadores && senalesInd.map((s) => {
+          const cx = x(s.idx - ini);
+          const alcista = s.tipo === 'RSI_SOBREVENTA' || s.tipo === 'MACD_ALCISTA';
+          const rsiS = s.tipo.startsWith('RSI');
+          const cy = alcista ? y(a.velas[s.idx].l) + 30 : y(a.velas[s.idx].h) - 30;
+          const resalta = resaltado?.tipo === 'indicador' && resaltado.idx === s.idx; // desde la bitácora
+          const r = resalta ? 9 : 6;
+          const color = alcista ? 'var(--up)' : 'var(--down)';
+          return (
+            <g key={`i${s.idx}${s.tipo}`} onMouseEnter={(e) => mostrarTip(e, <><h4>{rsiS ? 'RSI' : 'MACD'} · {fechaLarga(a.velas[s.idx].fecha)}</h4><p>{s.motivo}</p><p className="muted">Cierre {n2(s.precio)}</p></>)} onMouseLeave={() => setTip(null)}>
+              <path d={`M${cx},${cy - r} l${r},${r} l${-r},${r} l${-r},${-r}z`} fill="var(--bg)" stroke={color} strokeWidth={resalta ? 2.5 : 1.5} />
+              <text x={cx} y={cy + 3} textAnchor="middle" fontSize={8} fontWeight={700} fill={color}>{rsiS ? 'R' : 'M'}</text>
+              {capas.etiquetas && <text x={cx} y={alcista ? cy + r + 11 : cy - r - 4} textAnchor="middle" fontSize={9} fontWeight={600} fill={color}>{rsiS ? (alcista ? 'RSI bajo' : 'RSI alto') : (alcista ? 'MACD ↑' : 'MACD ↓')}</text>}
+            </g>
+          );
+        })}
 
         {/* noticias: una marca por día; si hay varias muestra el número; filas escalonadas para que no se encimen */}
         {capas.noticias && marcas.map((m) => {

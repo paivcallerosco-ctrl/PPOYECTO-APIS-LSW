@@ -177,7 +177,19 @@ details.mini summary { cursor: pointer; font-size: 11.5px; color: var(--accent);
 /* ---------- inferior ---------- */
 .bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; }
 .news td.t { white-space: normal; color: var(--text-strong); }
-.news tr.hl td, .inst tr.hl td { background: #1a2433; }
+.news tr.hl td, .inst tr.hl td, .bitacora tr.hl td { background: #1a2433; }
+/* Bitácora de señales: panel desplegable debajo de la gráfica */
+.bitacora { margin-top: 10px; }
+.bitacora > summary { cursor: pointer; list-style: none; }
+.bitacora > summary::-webkit-details-marker { display: none; }
+.bitacora > summary h2::before { content: '\25B8'; display: inline-block; width: 14px; color: var(--accent); }
+.bitacora[open] > summary h2::before { content: '\25BE'; }
+.bitacora[open] > summary { border-bottom: 1px solid var(--line); }
+.bitacora-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
+.bitacora-f label { font-size: 12px; color: var(--muted); }
+.bitacora-f select { height: 26px; padding: 0 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-strong); font: inherit; font-size: 12px; }
+.bitacora-t { max-height: 340px; overflow: auto; }
+.bitacora td.t { white-space: normal; min-width: 260px; color: var(--text); }
 .foot { text-align: center; color: var(--dim); font-size: 11.5px; }
 
 @media (max-width: 1280px) {

@@ -7,7 +7,7 @@ import type { CoreConfig, CoreLectura } from '../types/screener';
 import { CORES, GRUPOS } from '../lib/cores';
 
 /** Cores que tienen una capa en la gráfica (y por eso llevan ojito). */
-export const CORES_CON_OJO = ['sr', 'tendencia', 'noticias', 'actividad', 'calendario'] as const;
+export const CORES_CON_OJO = ['sr', 'tendencia', 'indicadores', 'noticias', 'actividad', 'calendario'] as const;
 export type CoreConOjo = (typeof CORES_CON_OJO)[number];
 export const tieneOjo = (id: string): id is CoreConOjo => (CORES_CON_OJO as readonly string[]).includes(id);
 
