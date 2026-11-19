@@ -14,6 +14,8 @@ import { nombreBroker } from '../broker/broker';
 import { cancelarOrden, ejecutarPosicion, eliminarPosicion, ErrorApi, guardarPosicion } from '../services/screenerApi';
 import { useSesion } from './ApiRecomendaciones';
 import { strikesTxt } from './StrategyList';
+import useVencimientos from '../hooks/useVencimientos';
+import { avisoVencimiento, vencimientoMasCercano } from '../lib/vencimientosPanel';
 
 interface Props {
   ev: Evaluacion;
@@ -23,6 +25,8 @@ interface Props {
   animar: boolean;
   /** Lo que armó el recomendador del backend para guardar (se usa tal cual si no se cambió nada en el panel). */
   bodyBackend?: Record<string, unknown> | null;
+  /** Vencimiento que eligió el recomendador (se marca "recomendado" en la lista) */
+  venceRecomendado?: string | null;
 }
 
 const ETIQ: Record<string, [string, string?]> = {
@@ -49,7 +53,7 @@ export const idDeOrden = (r: unknown): string | null => {
   return null;
 };
 
-export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, animar, bodyBackend }: Props) {
+export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, animar, bodyBackend, venceRecomendado }: Props) {
   const [revisado, setRevisado] = useState(false);
   const [guardada, setGuardada] = useState<string | null>(null);
   const [orden, setOrden] = useState<{ id: string | null; estado: string | null } | null>(null);
@@ -59,6 +63,17 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
   const p = ev.plan;
   const color = colorEstrategia(ev.estrategia);
   const { mensuales } = vencimientos(p.hoy);
+  // Vencimientos REALES de Alpaca (semanales, mensuales y trimestrales). Mientras llegan, o si fallan, se ofrecen los
+  // mensuales de siempre. El PMCC solo ofrece fechas antes de su LEAPS (la corta debe vencer primero).
+  const reales = useVencimientos(p.ticker);
+  const venceLeaps = ev.estrategia === 'pmcc' ? p.piernas.find((x) => x.accion === 'COMPRA' && x.tipo === 'CALL')?.vence ?? null : null;
+  const opcionesVence = (reales.lista ?? mensuales.map((v) => ({ fecha: v, dias: diasEntre(p.hoy, v), tipo: 'MENSUAL' as const, contratos: 0 })))
+    .filter((v) => v.dias >= 1 && (!venceLeaps || v.fecha < venceLeaps));
+  if (!opcionesVence.some((v) => v.fecha === p.input.vence)) opcionesVence.push({ fecha: p.input.vence, dias: diasEntre(p.hoy, p.input.vence), tipo: 'MENSUAL', contratos: 0 });
+  opcionesVence.sort((x, y) => x.fecha.localeCompare(y.fecha));
+  const [diasTxt, setDiasTxt] = useState('');
+  const avisoVence = avisoVencimiento(ev.estrategia, p.dteFin, { fecha: p.fechaFin, venceLeaps });
+  const elegirVence = (fecha: string) => cambiar({ vence: fecha, strikePrincipal: undefined, strikeSecundario: ev.estrategia === 'pmcc' ? p.input.strikeSecundario : undefined });
   const paso = pasoStrike(p.spot);
   const neto = p.netoPorContrato * p.input.contratos;
   const colateral = ev.estrategia === 'wheel' ? p.strikePrincipal * 100 * p.input.contratos : Math.max(0, -neto);
@@ -114,13 +129,29 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
           <input id="op-ini" type="date" value={p.fechaInicio} max={p.fechaFin} onChange={(e) => e.target.value && cambiar({ fechaInicio: e.target.value })} />
         </div>
         <div className="field">
-          <label htmlFor="op-fin">Fecha de fin <em>{p.dteFin} días</em></label>
-          <select id="op-fin" value={p.input.vence} onChange={(e) => cambiar({ vence: e.target.value, strikePrincipal: undefined, strikeSecundario: undefined })}>
-            {mensuales.map((v) => <option key={v} value={v}>{fechaLarga(v)} · {diasEntre(p.fechaInicio, v)} d</option>)}
+          <label htmlFor="op-fin">Vencimiento <em>{p.dteFin} días{reales.lista ? ` · ${opcionesVence.length} fechas reales` : reales.error ? ' · solo mensuales' : ' · cargando fechas…'}</em></label>
+          <select id="op-fin" value={p.input.vence} onChange={(e) => elegirVence(e.target.value)}>
+            {opcionesVence.map((v) => (
+              <option key={v.fecha} value={v.fecha}>
+                {fechaLarga(v.fecha)} · {v.dias} d{v.tipo !== 'SEMANAL' ? ` · ${v.tipo.toLowerCase()}` : ' · semanal'}{v.fecha === venceRecomendado ? ' · recomendado' : ''}
+              </option>
+            ))}
           </select>
+        </div>
+        <div className="field">
+          <label htmlFor="op-dias">Días al vencimiento <em>{reales.lista ? 'elige el real más cercano' : 'esperando la lista real'}</em></label>
+          <input id="op-dias" type="number" min={1} max={800} placeholder={String(p.dteFin)} value={diasTxt} disabled={!reales.lista}
+            onChange={(e) => {
+              setDiasTxt(e.target.value);
+              const n = Number(e.target.value);
+              const v = Number.isInteger(n) && n >= 1 ? vencimientoMasCercano(opcionesVence, n) : null;
+              if (v && v.fecha !== p.input.vence) elegirVence(v.fecha);
+            }} />
         </div>
       </div>
 
+      {avisoVence && <p className="aviso-vence" role="status">⚠ {avisoVence}</p>}
+      {reales.error && <p className="muted" style={{ margin: '4px 12px 0', fontSize: 11.5 }}>No llegó la lista de vencimientos reales ({reales.error}); se muestran solo los mensuales.</p>}
       <div className="legs scroll-x">
         <table className="tbl">
           <thead><tr><th>Pata</th><th className="r">Strike</th><th>Vence</th><th className="r" title="Precio medio entre la compra y la venta de la cadena real">Prima</th><th className="r">Δ</th></tr></thead>

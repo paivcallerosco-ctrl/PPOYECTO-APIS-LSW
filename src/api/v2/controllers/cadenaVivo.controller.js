@@ -11,12 +11,21 @@
 // =====================================================================================================
 import { OK } from '../../../middlewares/resp.handler.js';
 import { obtenerCadenaVivo } from '../services/cadenaVivo.service.js';
+import { obtenerVencimientos } from '../services/vencimientos.service.js';
 
 // GET /cadenas-opciones/:ticker/vivo?broker=&vencimiento=&tipo=
 // GET /cadenas-opciones/:ticker/vivo: pide al broker la cadena de HOY (bid, ask, delta, IV) sin guardarla.
 export const getCadenaVivo = async (req, res, next) => {
     try {
         res.status(200).json(OK('Cadena obtenida del broker.', await obtenerCadenaVivo(req.params.ticker, req.query)));
+    } catch (error) {
+        next(error);
+    }
+};
+// GET /cadenas-opciones/:ticker/vencimientos: todas las fechas de vencimiento reales que Alpaca lista para el ticker.
+export const getVencimientos = async (req, res, next) => {
+    try {
+        res.status(200).json(OK('Vencimientos reales del broker.', await obtenerVencimientos(req.params.ticker, req.query)));
     } catch (error) {
         next(error);
     }

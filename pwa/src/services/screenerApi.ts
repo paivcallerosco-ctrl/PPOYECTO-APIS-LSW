@@ -4,6 +4,7 @@
 import { esperarAbortable } from '../lib/esperarAbortable';
 import { mapaConRespaldo } from '../lib/mapaConRespaldo';
 import type { VelaIntradia } from '../lib/intradia';
+import type { VencimientoReal } from '../lib/vencimientosPanel';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
@@ -176,6 +177,12 @@ export const getBarrasIntradia = async (ticker: string, timeframe: '5Min' | '15M
   const r = await fetchConReintento<{ barras: VelaIntradia[] }>(
     `/mercado/barras?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}&limite=${limite}`, { signal });
   return r.barras.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+};
+
+/** GET /cadenas-opciones/:ticker/vencimientos: todas las fechas de vencimiento reales que Alpaca lista (≈ 6 meses). */
+export const getVencimientos = async (ticker: string, signal?: AbortSignal): Promise<VencimientoReal[]> => {
+  const r = await fetchConReintento<{ vencimientos: VencimientoReal[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vencimientos`, { signal });
+  return r.vencimientos ?? [];
 };
 
 /** Contrato exacto de una señal pasada (Alpaca, historia de opciones desde feb 2024). exacto=false → la bitácora deja el strike "≈". */

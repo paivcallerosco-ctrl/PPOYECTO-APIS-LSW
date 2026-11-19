@@ -57,11 +57,13 @@ export const obtenerDividendos = async (ticker, { desde, hasta }) => {
  * Contratos de opciones de una acción con su open interest (lo da la Trading API, no los snapshots).
  * Regresa [{ symbol, type, strike_price, expiration_date, open_interest, open_interest_date }].
  */
-export const obtenerContratos = async (ticker, { desde, hasta }) => {
+// tipo (opcional): 'call' o 'put' para pedir solo esa mitad de la cadena (menos páginas).
+export const obtenerContratos = async (ticker, { desde, hasta, tipo } = {}) => {
     llaves();
     const params = new URLSearchParams({
         underlying_symbols: String(ticker).toUpperCase(), expiration_date_gte: desde, expiration_date_lte: hasta, limit: '1000',
     });
+    if (tipo === 'call' || tipo === 'put') params.set('type', tipo);
     const out = [];
     for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
         const data = await fetchJson(`${config.ALPACA_TRADING_URL}/v2/options/contracts?${params}`);

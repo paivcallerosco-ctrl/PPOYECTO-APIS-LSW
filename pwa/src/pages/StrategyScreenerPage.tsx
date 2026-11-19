@@ -342,7 +342,7 @@ export default function StrategyScreenerPage() {
           })()}
           <div className="contrato-cuerpo">
             {ev
-              ? <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0} bodyBackend={bodyBackend}
+              ? <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0} bodyBackend={bodyBackend} venceRecomendado={seleccion.fila?.override?.vence ?? null}
                   editado={Object.keys(override).length > 0} onCambiar={(o) => setOverride((x) => ({ ...x, ...o }))} onRestablecer={() => setOverride({})} />
               : (
                 <aside className="panel ops" aria-label="Panel operativo">
