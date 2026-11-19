@@ -1,3 +1,52 @@
+// =====================================================================================================
+// ARCHIVO: pwa/src/lib/cores.ts  →  LOS 13 CORES: CALIFICACIÓN, VETOS Y COMPATIBILIDAD
+// -----------------------------------------------------------------------------------------------------
+// QUÉ HACE, en orden:
+//   1. CORES        → la lista de los 13 cores con su importancia (pesoBase).
+//   2. lecturas     → el texto corto que sale debajo de cada core en el panel.
+//   3. puntajes     → la CALIFICACIÓN 0–100 de cada core para cada estrategia (la columna "Calificación").
+//   4. vetos        → reglas que BLOQUEAN una estrategia aunque su calificación sea alta.
+//   5. evaluar      → compatibilidad = Σ(calificación × importancia) / Σ importancias de los cores activos con datos.
+// CÓMO LEER LOS NÚMEROS:
+//   [Estándar] = umbral o fórmula conocida en finanzas.
+//   [Equipo]   = regla que eligió el equipo; casi todas siguen la forma "50 + algo × señal": 50 es neutro y la
+//                señal (de −1 a +1) sube o baja la nota. limitar() recorta siempre a 0–100.
+// =====================================================================================================
+// =====================================================================================================
+// ÍNDICE: QUIÉN EXPONE CADA CORE Y DÓNDE ESTÁ (busca el nombre del core con Ctrl+F en este archivo)
+// -----------------------------------------------------------------------------------------------------
+//  1. ZAID   · Soportes y resistencias (6) ... calificación: aquí, "CORE: Soportes y resistencias"
+//                                              cálculo: lib/soportes.ts → nivelesSR · lib/analisis.ts → posRango
+//            · Tendencia y cruces (8) ........ calificación: aquí, "CORE: Tendencia y cruces"
+//                                              cálculo: lib/tendencia.ts → puntajeTendencia, crucesMedias, adx
+//                                              backend: src/api/v2/quant/tecnico.js
+//  2. CUATE  · Indicadores (6) ............... calificación: aquí, "CORE: Indicadores"
+//                                              cálculo: lib/indicadores.ts → rsi, macdHistograma, momentum,
+//                                              senalesIndicadores · lib/confluencia.ts · backend: quant/indicadores.js
+//            · Actividad de opciones (4) ..... calificación: aquí, "CORE: Actividad de opciones"
+//                                              backend: src/api/v2/services/actividadOpciones.service.js
+//  3. SILVA  · Noticias (4) .................. calificación: aquí, "CORE: Noticias"
+//                                              cálculo: lib/analisis.ts → nivelNoticias, tonoNoticias
+//                                              backend: src/api/v2/services/noticias.service.js
+//            · Calendario (2) ................ calificación: aquí, "CORE: Calendario"
+//                                              cálculo: lib/analisis.ts → eventosCalendario
+//                                              backend: src/api/v2/services/calendario.service.js
+//            · Financiero (8) ................ calificación: aquí, "CORE: Financiero"
+//                                              cálculo: lib/analisis.ts → calidadFinanciera
+//                                              backend: src/api/v2/services/financiero.service.js (SEC)
+//  4. KEVIN  · Historia 2 años (10) .......... calificación: aquí, "CORE: Historia 2 años"
+//                                              cálculo: lib/analisis.ts → historia2a
+//            · Liquidez (10) ................. calificación: aquí, "CORE: Liquidez"
+//                                              cálculo: lib/analisis.ts → calidadLiquidez, volUsdM
+//  5. PABLO  · Volatilidad (12) .............. calificación: aquí, "CORE: Volatilidad"
+//                                              cálculo: lib/strategies.ts → nivelVol
+//                                              backend: src/api/v2/services/volatilidad.service.js
+//            · Precio y griegas (12) ......... calificación: aquí, "CORE: Precio y griegas"
+//                                              cálculo: lib/strategies.ts → construirPlan · lib/quant.ts → blackScholes
+//  6. (por asignar) · Monte Carlo (12) ....... calificación: aquí, "CORE: Monte Carlo" · cálculo: lib/strategies.ts → monteCarlo
+//                   · Backtesting (6) ........ calificación: aquí, "CORE: Backtesting" · cálculo: lib/strategies.ts → backtest
+// TODOS: la compatibilidad y el estado están en evaluar(); los vetos en vetos() (al final de este archivo).
+// =====================================================================================================
 // FIC: Los 13 cores, su lectura por empresa y su sub-puntaje (0–100) por estrategia, todos con datos reales.
 // Compatibilidad = Σ(subᵢ × pesoᵢ) / Σ pesos de los cores activos → explicable línea por línea (sin caja negra).
 // Si un core no tiene datos (por ejemplo, la SEC no respondió), NO se rellena con un valor: queda "sin datos" y no
@@ -12,6 +61,12 @@ import { backtest, construirPlan, monteCarlo, nivelVol, varianteRatio } from './
 
 const BROKER = nombreBroker(); // se lee al cargar: cambiar de broker recarga la página
 
+// CORES: cada uno tiene id, nombre, grupo, descripción, pesoBase (importancia), razón del peso y fuente del dato.
+// Importancias [Equipo], suman 100:
+//   Gráfica / momento de entrada (30): S/R 6 · Tendencia 8 · Indicadores 6 · Actividad 4 · Noticias 4 · Calendario 2
+//   Filtros de la empresa (40):        Historia 10 · Volatilidad 12 · Financiero 8 · Liquidez 10
+//   Valuación de la opción (30):       Precio y griegas 12 · Monte Carlo 12 · Backtesting 6
+// Volatilidad, Precio y griegas y Monte Carlo pesan más porque son lo que más mueve el resultado de una opción.
 export const CORES: CoreDef[] = [
   { id: 'sr', nombre: 'Soportes y resistencias', grupo: 'GRAFICA', descripcion: 'Niveles donde el precio rebotó varias veces (más toques = más fuerte)', pesoBase: 6, razonPeso: 'Marca dónde conviene poner los strikes, pero los niveles se rompen seguido.', fuente: `Precios de ${BROKER}`, color: '#8b95a7' },
   { id: 'tendencia', nombre: 'Tendencia y cruces', grupo: 'GRAFICA', descripcion: 'Media de 20 días contra la de 50, sus cruces y la fuerza de la tendencia (ADX 14)', pesoBase: 8, razonPeso: 'La dirección del precio dice si la estrategia tiene el viento a favor.', fuente: `Precios de ${BROKER}`, color: '#e3a03b' },
@@ -28,6 +83,7 @@ export const CORES: CoreDef[] = [
   { id: 'backtest', nombre: 'Backtesting', grupo: 'OPCION', descripcion: 'La misma estructura en los movimientos reales del pasado', pesoBase: 6, razonPeso: 'Prueba la estructura con lo que pasó de verdad, aunque el pasado no se repite igual.', fuente: `Precios de ${BROKER}` },
 ];
 
+// GRUPOS: los tres títulos con que el panel agrupa los cores.
 export const GRUPOS: Record<CoreDef['grupo'], string> = {
   GRAFICA: 'Se dibujan en la gráfica · momento de entrada',
   EMPRESA: 'Filtros de la empresa',
@@ -37,15 +93,21 @@ export const GRUPOS: Record<CoreDef['grupo'], string> = {
 // Importancia de cada core (pesoBase): suman 100, así que cada número es el % de la calificación.
 // Empresa 40 (volatilidad, liquidez, historia, finanzas) · Valuación de la opción 30 · Gráfica / momento de entrada 30.
 
+// configInicial: al abrir la pantalla todos los cores están activos (checkbox) con su importancia base.
 export const configInicial = (): Record<string, CoreConfig> =>
   Object.fromEntries(CORES.map((c) => [c.id, { activo: true, peso: c.pesoBase }]));
 
+// Ayudantes de formato para los textos: f2 = 2 decimales, pct = porcentaje, miles = "12 mil" / "1.5 M",
+// usdCorto = "86 mil millones".
 const f2 = (x: number) => x.toFixed(2);
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
 const miles = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)} M` : x >= 1e3 ? `${(x / 1e3).toFixed(0)} mil` : String(Math.round(x)));
 const usdCorto = (x: number) => (x >= 1e12 ? `${(x / 1e12).toFixed(2)} billones` : x >= 1e9 ? `${(x / 1e9).toFixed(0)} mil millones` : `${(x / 1e6).toFixed(0)} millones`);
 
 /** Valor corto de cada core para la empresa (lo que se ve en el panel de cores). */
+// lecturas: el texto corto de cada core en el panel (ej. "S 299.55 · R 333.25").
+// Tendencia: > 0.2 = Alcista, < −0.2 = Bajista, en medio = Lateral [Equipo]. Noticias: tono > 0.2 positivo,
+// < −0.2 negativo [Equipo].
 export const lecturas = (a: Analisis): CoreLectura[] => {
   const n = a.velas.length;
   const s = a.soportes[0];
@@ -72,11 +134,16 @@ export const lecturas = (a: Analisis): CoreLectura[] => {
 
 // FIC: Sub-puntaje 0–100 de cada core para cada estrategia, con la razón en texto. Cada fórmula se muestra al usuario.
 // FIC: 0–100 sub-score per core and strategy, with a human-readable reason and formula.
+// puntajes: CALIFICACIÓN 0–100 de cada core para la estrategia "id". Cada core usa una fórmula distinta según la
+// estrategia, porque el mismo dato le conviene a una y a otra no (ej. una tendencia alcista ayuda al PMCC pero
+// estorba al Ratio, que quiere un mercado quieto).
 const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: ResultadoBacktest): CorePuntaje[] => {
   const p = a.posRango;
   const t = a.tendencia;
   const m = a.momentum;
   const tono = a.tonoNoticias;
+  // ruido de noticias [Equipo]: ALTO = 1, MEDIO = 0.6, BAJO = 0.25, sin noticias = 0.
+  // vendeVol: Wheel y la variante Ratio venden volatilidad (les conviene que la acción se quede quieta).
   const ruido = a.nivelNoticias === 'ALTO' ? 1 : a.nivelNoticias === 'MEDIO' ? 0.6 : a.nivelNoticias === 'BAJO' ? 0.25 : 0;
   const ratio = id === 'ratio_backspread' ? varianteRatio(a) : '';
   const vendeVol = id === 'wheel' || ratio === 'RATIO';
@@ -84,6 +151,15 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   const R = a.resistencias[0]?.precio;
   const out: CorePuntaje[] = [];
 
+  // ──────── CORE: Soportes y resistencias · importancia 6 · EXPONE: ZAID ────────
+  // Datos: lib/soportes.ts (nivelesSR) y posRango en lib/analisis.ts (analizar).
+  // S/R [Equipo]:
+  //   PMCC  → espacio hasta la resistencia ÷ 8% × 100. 8% ≈ lo que puede subir una acción en ~30 días sin chocar con
+  //           el techo; sin resistencia cercana cuenta como 8% (nota 100).
+  //   Wheel → (1 − posRango) × 100: más cerca del soporte = mejor (la put vendida tiene un piso debajo).
+  //   Ratio → 100 − |posRango − 0.5| × 200: ideal a la mitad del rango (que no se dispare).
+  //   Backspread → posRango × 100: quiere estar cerca de romper la resistencia.
+  //   Gamma → 30 + |posRango − 0.5| × 140: cerca de un extremo hay más probabilidad de movimiento.
   // Soportes y resistencias
   const sr = {
     pmcc: { v: limitar(((R ? (R - a.spot) / a.spot : 0.08) / 0.08) * 100), r: R ? `Espacio de ${pct((R - a.spot) / a.spot)} hasta la resistencia ${f2(R)}; la call corta conviene cerca o arriba de ella.` : 'Sin resistencia cercana: espacio libre al alza.' },
@@ -95,6 +171,14 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }[id];
   out.push({ id: 'sr', sub: sr.v, razon: sr.r, formula: 'posición = (precio − S) / (R − S)' });
 
+  // ──────── CORE: Tendencia y cruces · importancia 8 · EXPONE: ZAID ────────
+  // Datos: lib/tendencia.ts (puntajeTendencia, crucesMedias, adx).
+  // Tendencia (t de −1 a +1) [Equipo]:
+  //   PMCC / Backspread → 50 + 50·t (alcista suma, bajista resta).
+  //   Wheel  → 65 + 45·t (tolera lateral; solo castiga la bajista).
+  //   Ratio  → 100 − 100·|t| (prefiere lateral).
+  //   Gamma  → 40 + 60·|t| (no importa la dirección, sí que se mueva).
+  //   ADX ≥ 25 = tendencia con fuerza [Estándar, Wilder].
   // Tendencia y cruces
   const ten = {
     pmcc: { v: 50 + 50 * t, r: 'PMCC gana si la acción sube despacio: premia tendencia alcista.' },
@@ -104,6 +188,13 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }[id];
   out.push({ id: 'tendencia', sub: limitar(ten.v), razon: `${ten.r} Tendencia = ${f2(t)} (−1 a +1). ADX ${a.adx.toFixed(1)}: ${a.adx >= 25 ? 'tendencia con fuerza' : 'tendencia débil'}.`, formula: 't = 0.75·tanh(12·(SMA20/SMA50 − 1)) ± 0.25' });
 
+  // ──────── CORE: Indicadores · importancia 6 · EXPONE: CUATE ────────
+  // Datos: lib/indicadores.ts (rsi, macdHistograma, momentum, senalesIndicadores) y lib/confluencia.ts.
+  // Indicadores (m = momentum de −1 a +1 con RSI 14 y MACD 12/26/9) [Equipo]:
+  //   PMCC / Backspread → 50 + 50·m.
+  //   Wheel → (100 − RSI) × 0.6 + 40 × (1 − |m|): prefiere RSI bajo (no comprar caro) y poco impulso.
+  //   Ratio → 100 − 60·|m|, y −20 si el ATR es más de 3% del precio (se mueve demasiado).
+  //   Gamma → 30 + (ATR% ÷ 4%) × 70, máximo 100: un ATR de 4% del precio al día ya es mucho movimiento.
   // Indicadores
   const atrPct = a.atr / a.spot;
   const ind = {
@@ -114,6 +205,16 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }[id];
   out.push({ id: 'indicadores', sub: limitar(ind), razon: `RSI ${a.rsi.toFixed(1)}, histograma MACD ${a.macdHist >= 0 ? 'positivo' : 'negativo'}, ATR ${f2(a.atr)} (${pct(atrPct)} del precio). Momentum = ${f2(m)}.`, formula: 'm = ½·(RSI−50)/25 + ½·tanh(MACD_hist / 0.4% precio) · el ATR mide cuánto se mueve la acción al día' });
 
+  // ──────── CORE: Actividad de opciones · importancia 4 · EXPONE: CUATE ────────
+  // Datos: backend src/api/v2/services/actividadOpciones.service.js (calcularActividad).
+  // Actividad de opciones [Equipo]:
+  //   sesgo = (vol. inusual calls − puts) / total → −1 todo puts … +1 todo calls.
+  //   intensidad = inusuales ÷ 10 (10 o más = intensidad completa).
+  //   PMCC / Backspread → 50 + 40·sesgo·intensidad.
+  //   Wheel → 60 + 30·sesgo·intensidad, y −15·intensidad extra si el dinero va a puts.
+  //   Ratio → 70 − 40·intensidad (mucho dinero nuevo = posible movimiento fuerte).
+  //   Gamma → 40 + 55·intensidad (le conviene el movimiento).
+  //   "Inusual" = volumen ≥ 100 y volumen ≥ open interest (lo define el backend en actividadOpciones.service.js).
   // Actividad de opciones: dinero nuevo en calls (alcista) o en puts (bajista/cobertura)
   if (a.actividad) {
     const ac = a.actividad;
@@ -133,6 +234,12 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     out.push({ id: 'actividad', sub: 0, razon: 'No llegaron los datos de actividad de opciones: este core no cuenta.', sinDatos: true });
   }
 
+  // ──────── CORE: Noticias · importancia 4 · EXPONE: SILVA ────────
+  // Datos: nivelNoticias y tonoNoticias en lib/analisis.ts; backend services/noticias.service.js.
+  // Noticias [Equipo]:
+  //   Wheel / Ratio (venden volatilidad) → 80 − 55·ruido + 15·tono.
+  //   PMCC → 55 + 35·tono − 10·ruido (tono positivo ayuda a la LEAPS).
+  //   Backspread / Gamma → 45 + 45·ruido (las noticias traen el movimiento que compran).
   // Noticias
   if (BROKER !== 'Alpaca' && !a.noticias.length) {
     out.push({ id: 'noticias', sub: 0, razon: `Sin datos: ${BROKER} no entrega noticias, este core no cuenta.`, sinDatos: true });
@@ -141,6 +248,11 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   out.push({ id: 'noticias', sub: limitar(not), razon: `Actividad ${a.nivelNoticias.toLowerCase().replace('_', ' ')}, tono ${f2(tono)}. ${vendeVol ? 'Vender volatilidad con noticias fuertes es riesgoso.' : id === 'pmcc' ? 'Tono positivo ayuda a la LEAPS.' : 'Las noticias traen el movimiento que esta estrategia compra.'}` });
   }
 
+  // ──────── CORE: Calendario · importancia 2 · EXPONE: SILVA ────────
+  // Datos: eventosCalendario en lib/analisis.ts; backend services/calendario.service.js.
+  // Calendario [Equipo]: choque = resultados 0.6 + FOMC 0.25 + ex-dividendo 0.15 (solo si hay call vendida que
+  // puedan ejercer antes del dividendo). Los resultados pesan más porque mueven mucho más el precio.
+  //   Wheel / Ratio → 85 − 70·choque · PMCC → 78 − 40·choque · Backspread / Gamma → 45 + 50·choque.
   // Calendario: eventos reales antes del vencimiento de la operación
   if (a.calendario.length) {
     const antes = a.calendario.filter((e) => e.fecha <= plan.fechaFin && e.tipo !== 'OPEX');
@@ -156,6 +268,15 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     out.push({ id: 'calendario', sub: 0, razon: 'No llegó el calendario: este core no cuenta.', sinDatos: true });
   }
 
+  // ──────── CORE: Historia 2 años · importancia 10 · EXPONE: KEVIN ────────
+  // Datos: historia2a en lib/analisis.ts.
+  // Historia 2 años [Equipo]:
+  //   subida     = rendimiento de 2 años ÷ 60% × 100 (subir 60% en 2 años ≈ 26% al año = 100).
+  //   aguante    = (1 + peor caída ÷ 50%) × 100 (caer 50% = 0; no caer = 100).
+  //   constancia = % de días arriba del promedio de 200 días × 100.
+  //   estable    = 100 − (HV 2 años − 15%) ÷ 45% × 100 (volatilidad de 15% = 100, 60% = 0).
+  //   movida     = HV 2 años ÷ IV × 60 (para Gamma: se mueve más de lo que cuesta la opción).
+  //   PMCC → 40% subida + 30% aguante + 30% constancia; Wheel → 30/40/30; Backspread → 40/20/40.
   // Historia de 2 años: las alcistas (PMCC, Wheel, Backspread) quieren que haya subido sin caídas fuertes; el Ratio
   // (vende volatilidad) quiere estabilidad; Gamma quiere que la acción se mueva más de lo que cuesta la opción.
   const h = a.historia;
@@ -178,6 +299,14 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     out.push({ id: 'historia', sub: 0, razon: `Solo hay ${a.velas.length} días de precios (se necesitan 400 para 2 años): este core no cuenta.`, sinDatos: true });
   }
 
+  // ──────── CORE: Volatilidad · importancia 12 · EXPONE: PABLO ────────
+  // Datos: nivelVol en lib/strategies.ts; backend services/volatilidad.service.js (IV e IV Rank).
+  // Volatilidad: nv = nivel de 0 (baratas) a 100 (caras). Con IV Rank si hay 20+ días de historia de IV
+  // [Estándar: IV Rank = (IV hoy − mínima) / (máxima − mínima)]; si no, (IV/HV20 − 0.90) / (1.20 − 0.90) × 100 [Equipo]:
+  // IV/HV de 0.90 o menos = 0 y de 1.20 o más = 100.
+  //   PMCC → 100 − 0.7·nv (compra la LEAPS: mejor barata).
+  //   Wheel → 0.8·nv + 20 (vende la put: mejor cara).
+  //   Ratio → nv · Backspread → 100 − nv · Gamma → mezcla 60% "se mueve más de lo que cuesta" + 40% opciones baratas.
   // Volatilidad: IV Rank real si ya hay 20+ días de historia; si no, IV / HV20 (prima de volatilidad)
   const nv = nivelVol(a);
   const conRank = a.ivRank != null;
@@ -196,6 +325,10 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   }[id];
   out.push({ id: 'volatilidad', sub: limitar(vol.v), razon: `${vol.r} IV ${pct(a.iv)}${a.ivVencimiento ? ` (vence ${fechaCorta(a.ivVencimiento)})` : ''}, HV20 ${pct(a.hv20)}.`, formula: conRank ? 'IV Rank = (IV hoy − mínima) / (máxima − mínima) × 100' : 'nivel = (IV/HV20 − 0.90) / (1.20 − 0.90) × 100' });
 
+  // ──────── CORE: Financiero · importancia 8 · EXPONE: SILVA ────────
+  // Datos: calidadFinanciera en lib/analisis.ts; backend services/financiero.service.js (SEC).
+  // Financiero: la calidad 0–100 de analisis.ts (Altman, Piotroski, P/E, deuda). PMCC y Wheel la usan tal cual
+  // porque pueden quedarse con la acción; Ratio y Backspread la acercan a 50 (× 0.4) y Gamma todavía más (× 0.2).
   // Financiero (reportes anuales a la SEC)
   const q = a.calidadFinanciera;
   const fu = a.financiero;
@@ -206,10 +339,21 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     out.push({ id: 'financiero', sub: 0, razon: 'No llegaron los reportes de la SEC: este core no cuenta.', sinDatos: true });
   }
 
+  // ──────── CORE: Liquidez · importancia 10 · EXPONE: KEVIN ────────
+  // Datos: calidadLiquidez y volUsdM en lib/analisis.ts. El veto del spread > 10% está en vetos().
+  // Liquidez: la calidad de analisis.ts menos 3 puntos por cada contrato extra de la estructura [Equipo]
+  // (más patas = más spreads que pagar).
   // Liquidez
   const patas = plan.piernas.filter((x) => x.tipo !== 'ACCION').reduce((s, x) => s + x.cantidad, 0);
   out.push({ id: 'liquidez', sub: limitar(a.calidadLiquidez - (patas - 1) * 3), razon: `Volumen ${a.volUsdM >= 1000 ? `${(a.volUsdM / 1000).toFixed(1)} B` : `${a.volUsdM.toFixed(0)} M`} USD/día${a.spreadOpciones != null ? `, spread de las opciones en el dinero ${pct(a.spreadOpciones)}` : ''}${a.openInterest != null ? `, open interest ${miles(a.openInterest)} contratos` : ''}. ${patas} contratos por estructura.` });
 
+  // ──────── CORE: Precio y griegas · importancia 12 · EXPONE: PABLO ────────
+  // Datos: construirPlan en lib/strategies.ts (patas, primas, griegas) y blackScholes en lib/quant.ts.
+  // Precio y griegas [Equipo]:
+  //   PMCC  → colchón = (ancho entre strikes − débito) / débito; colchón de 0.4 (40%) o más = 100.
+  //   Wheel → rendimiento anualizado de la prima sobre el colateral; 30% al año o más = 100.
+  //   Ratio → 50 + (crédito / pérdida máx) × 150.
+  //   Gamma → movimiento esperado (IV × √(días/365)) / movimiento necesario para cubrir el costo × 60.
   // Precio y griegas: eficiencia de la estructura con los precios reales de la cadena
   let bs = 50;
   let bsR = '';
@@ -237,9 +381,15 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   if (!plan.cotizado) bsR += ' Ojo: alguna pata no tiene precio real en la cadena.';
   out.push({ id: 'bs', sub: bs, razon: bsR });
 
+  // ──────── CORE: Monte Carlo · importancia 12 · EXPONE: (por asignar) ────────
+  // Datos: monteCarlo en lib/strategies.ts.
+  // Monte Carlo: % de 4,000 caminos simulados del precio que terminan ganando × 100 (ver strategies.ts).
   // Monte Carlo
   out.push({ id: 'montecarlo', sub: limitar(mc.probabilidad * 100), razon: `${mc.ganadoras.toLocaleString('en-US')} de ${mc.trayectorias.toLocaleString('en-US')} caminos terminan con ganancia; resultado promedio ${mc.plPromedio >= 0 ? '+' : ''}${mc.plPromedio.toFixed(0)} USD.`, formula: 'calificación = probabilidad × 100' });
 
+  // ──────── CORE: Backtesting · importancia 6 · EXPONE: (por asignar) ────────
+  // Datos: backtest en lib/strategies.ts.
+  // Backtesting: % de ventanas del pasado en que la misma estructura habría ganado × 100 (ver strategies.ts).
   // Backtesting
   out.push({ id: 'backtest', sub: limitar(bt.acierto * 100), razon: `${bt.ganadoras} de ${bt.operaciones} ventanas de ${bt.diasHabiles} días hábiles habrían ganado (${pct(bt.acierto, 0)}).` });
 
@@ -248,6 +398,13 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
 
 // FIC: Reglas de veto (se aplican antes del ranking): una estrategia vetada no se recomienda.
 // FIC: Veto rules applied before ranking.
+// VETOS: si alguno se cumple, la estrategia sale BLOQUEADA.
+//   Altman Z < 1.81 (Wheel, PMCC) [Estándar: zona de riesgo de quiebra de Altman].
+//   Spread > 10% (todas) [Equipo]: la opción es ilíquida, entrar y salir cuesta demasiado.
+//   Noticias ALTO y tono < −0.2 (Wheel) [Equipo].
+//   Ratio 1×2 con pérdida ilimitada: el broker rechaza la call descubierta en paper.
+//   PMCC: no subió en 2 años, cayó más de 50%, ancho ≤ débito, o la LEAPS vence en menos de 365 días
+//   [Estándar de la estrategia: una LEAPS es una opción de más de un año].
 const vetos = (a: Analisis, id: StrategyId, plan: Plan): string[] => {
   const v: string[] = [];
   const z = a.financiero?.altmanZ;
@@ -280,6 +437,8 @@ export interface Precalculo {
 const memo = new WeakMap<Analisis, Map<string, Precalculo>>();
 
 /** Plan + Monte Carlo + backtest + sub-puntajes (no dependen de los pesos, se guardan en memoria). */
+// precalcular: arma el plan, corre Monte Carlo y backtest y calcula las calificaciones. Se guarda en memoria
+// porque no depende de los checkboxes ni de las importancias.
 export const precalcular = (a: Analisis, id: StrategyId, override?: Parameters<typeof construirPlan>[2]): Precalculo => {
   const clave = `${id}|${JSON.stringify(override ?? {})}`;
   let porA = memo.get(a);
@@ -295,6 +454,10 @@ export const precalcular = (a: Analisis, id: StrategyId, override?: Parameters<t
 };
 
 /** Aplica los pesos y los cores activos: aquí se obtiene la compatibilidad (los cores sin datos no cuentan). */
+// evaluar: aplica checkboxes e importancias.
+//   compatibilidad = Σ(calificación × importancia) / Σ importancias de los cores ACTIVOS y CON DATOS.
+//   Estado [Equipo]: BLOQUEADA si hay veto · OPERABLE si compatibilidad ≥ 62 y Monte Carlo ≥ 50% ·
+//   VIGILAR si ≥ 50 · NO_RECOMENDADA si menos.
 export const evaluar = (a: Analisis, id: StrategyId, config: Record<string, CoreConfig>, override?: Parameters<typeof construirPlan>[2]): Evaluacion => {
   const pre = precalcular(a, id, override);
   let sumaPesos = 0;

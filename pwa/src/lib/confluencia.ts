@@ -1,20 +1,32 @@
-// FIC: CONFLUENCIA: un cruce de medias (core de tendencia) y una señal de indicadores (RSI o MACD) en la MISMA dirección y a
-// pocas velas de distancia. Cuando coinciden, la señal de compra o venta es más fuerte. Este archivo solo combina los
-// resultados de los dos cores; ninguno de ellos importa al otro.
-// FIC: Confluence of a trend crossover and an indicator signal in the same direction within a few bars.
+// =====================================================================================================
+// ARCHIVO: pwa/src/lib/confluencia.ts  →  CONFLUENCIA (TENDENCIA + INDICADORES)
+// -----------------------------------------------------------------------------------------------------
+// EXPONE: CUATE (con ZAID). Lo pidió el profe: "que las señales coincidan para fortalecer la decisión".
+// QUÉ HACE: busca un cruce de medias (core de Tendencia) y una señal de RSI o MACD (core de Indicadores) en la MISMA
+// dirección y a 5 velas o menos de distancia. Solo combina los resultados de los dos cores; ninguno importa al otro.
+// EN PANTALLA: anillo dorado con ★ (coincide 1 indicador) o ★★ (coinciden RSI y MACD) y la fila "Confluencia" en la bitácora.
+// CÓMO LEER LOS NÚMEROS: [Estándar] = valor de una fórmula conocida en finanzas (se puede citar);
+// [Equipo] = regla que eligió el equipo (se puede ajustar sin romper nada).
+// =====================================================================================================
 import type { Confluencia, Cruce, SenalIndicador } from '../types/screener';
 
 /** Velas de distancia máxima entre el cruce y la señal del indicador (antes o después). */
+// VENTANA_CONFLUENCIA = 5 velas [Equipo]: una semana bursátil antes o después del cruce.
 export const VENTANA_CONFLUENCIA = 5;
 
+// Señales de compra (se alinean con un cruce de COMPRA): RSI en sobreventa y MACD alcista.
 const ALCISTAS: SenalIndicador['tipo'][] = ['RSI_SOBREVENTA', 'MACD_ALCISTA'];
+// Señales de venta (se alinean con un cruce de VENTA): RSI en sobrecompra y MACD bajista.
 const BAJISTAS: SenalIndicador['tipo'][] = ['RSI_SOBRECOMPRA', 'MACD_BAJISTA'];
 const NOMBRE: Record<SenalIndicador['tipo'], string> = {
   RSI_SOBREVENTA: 'RSI en sobreventa', RSI_SOBRECOMPRA: 'RSI en sobrecompra', MACD_ALCISTA: 'MACD alcista', MACD_BAJISTA: 'MACD bajista',
 };
 
+// cuando: texto "el mismo día", "2 velas después" o "3 velas antes" para el detalle de la bitácora.
 const cuando = (d: number) => (d === 0 ? 'el mismo día' : d > 0 ? `${d} ${d === 1 ? 'vela' : 'velas'} después` : `${-d} ${d === -1 ? 'vela' : 'velas'} antes`);
 
+// confluencias: por cada cruce busca las señales alineadas a 5 velas o menos.
+// fuerza = 2 si coinciden las dos familias (RSI y MACD) → ★★; 1 si solo una → ★.
 export const confluencias = (cruces: Cruce[], senales: SenalIndicador[]): Confluencia[] => {
   const out: Confluencia[] = [];
   for (const c of cruces) {
