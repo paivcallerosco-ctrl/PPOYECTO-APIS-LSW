@@ -14,6 +14,7 @@ import { swaggerSpecV2 } from '../docs/swagger.js';
 import healthRoutes from './health.routes.js';
 import cadenaOpcionesRoutes from "./cadenaOpciones.routes.js";
 import posicionRoutes from "./posicion.routes.js";
+import backspreadRoutes from './backspread.routes.js';
 import estrategiaRoutes from './estrategia.routes.js';
 import usuariosRoutes from './usuarios.routes.js';
 import resultadosValuacionRoutes from './resultadosValuacion.routes.js';
@@ -86,14 +87,18 @@ const routerAPIv2 = (app) => {
   // Core
   router.use("/cadenas-opciones", cadenaOpcionesRoutes);
   router.use("/posiciones", posicionRoutes);
+   router.use('/backspread', backspreadRoutes);
   
   // Estrategias
   // Las rutas específicas (/estrategias/wheel...) van antes que la general /estrategias para que no se las "coma".
   router.use('/estrategias/wheel', wheelRoutes);
   router.use('/estrategias/pmcc', pmccRoutes);
   router.use('/estrategias/ratio-spread', ratioSpreadRoutes);
+  router.use('/estrategias/backspread', backspreadRoutes);
   router.use('/estrategias/gamma-scalping', gammaScalpingRoutes);
   router.use('/estrategias', estrategiaRoutes);
+ 
+  
   
   router.use('/usuarios', usuariosRoutes);
   router.use('/resultados-valuacion', resultadosValuacionRoutes);

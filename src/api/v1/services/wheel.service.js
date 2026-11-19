@@ -355,7 +355,7 @@ export const avanzar = async (id, body = {}) => {
         );
     } catch (error) {
         await session.abortTransaction();
-        throw error.isBoom ? error : boom.internal(error);
+        throw error.isBoom ? error : boom.internal(error); 
     } finally {
         session.endSession();
     }

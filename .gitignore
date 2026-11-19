@@ -4,6 +4,9 @@ node_modules/
 .env
 .env.*
 !.env.example
+# Archivos generados
+coverage/
+wheel.transformed.js
 
 # Build y archivos del sistema
 dist/

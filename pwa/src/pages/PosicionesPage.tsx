@@ -10,6 +10,7 @@ import {
   ajustarGamma, avanzarWheel, cerrarGamma, cerrarWheel, ejecutarDesdeLista, eliminarDesdeLista, listarPosiciones, ordenGamma,
   resumenCiclo, rolarPosicion, seguimientoPosicion,
 } from '../services/screenerApi';
+import BackspreadPage from './backspreadPage';
 
 type Pestana = StrategyId | 'coberturas';
 const PESTANAS: [Pestana, string][] = [
@@ -52,6 +53,8 @@ const claseEstado = (e: string) => (e === 'ABIERTA' || e === 'ACTIVA' ? 'ok' : e
 
 export default function PosicionesPage() {
   const [pestana, setPestana] = useState<Pestana>('wheel');
+  const [subPestanaRatio, setSubPestanaRatio] =
+  useState<'ratio' | 'backspread'>('ratio');
   const [items, setItems] = useState<Record<string, any>[]>([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,10 +115,34 @@ export default function PosicionesPage() {
         <button type="button" className="ghost" onClick={() => cargar()} disabled={cargando}>{cargando ? 'Cargando…' : 'Actualizar'}</button>
       </div>
 
+              {pestana === 'ratio_backspread' && (
+        <div className="seg" role="tablist" aria-label="Tipo de estrategia">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subPestanaRatio === 'ratio'}
+            className={subPestanaRatio === 'ratio' ? 'on' : ''}
+            onClick={() => setSubPestanaRatio('ratio')}
+          >
+            Ratio Spread
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subPestanaRatio === 'backspread'}
+            className={subPestanaRatio === 'backspread' ? 'on' : ''}
+            onClick={() => setSubPestanaRatio('backspread')}
+          >
+            Backspread
+          </button>
+        </div>
+      )}
       {error && <p className="api-msg err" role="alert">{error}</p>}
       {resultado && <p className={`api-msg ${resultado.tipo}`} role="status">{resultado.texto}</p>}
       {resultado?.json != null && <details className="mini"><summary className="muted">Ver el detalle de la respuesta</summary><pre className="json">{JSON.stringify(resultado.json, null, 2)}</pre></details>}
-
+      {!(pestana === 'ratio_backspread' && subPestanaRatio === 'backspread') && (
+      <>
       <div className="scroll-x">
         <table className="tbl">
           <thead>
@@ -237,6 +264,12 @@ export default function PosicionesPage() {
         En The Wheel, «Cerrar» recompra la opción (regla del 50%), «Rolar» la cambia por una más lejana, «Al vencer…» registra
         si expiró o te asignaron/ejercieron, y «Ciclo» muestra el P&L del ciclo completo. En PMCC, «Rolar» cambia la call corta.
       </p>
+        </>
+    )}
+
+    {pestana === 'ratio_backspread' && subPestanaRatio === 'backspread' && (
+  <BackspreadPage />
+  )}
     </section>
   );
 }

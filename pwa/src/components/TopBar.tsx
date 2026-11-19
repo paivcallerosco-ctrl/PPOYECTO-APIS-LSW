@@ -8,7 +8,12 @@ import { BROKERS, guardarBroker, leerBroker, type BrokerId } from '../broker/bro
 
 const hoyMercado = (): string => fechaLarga(habilesHasta(hoyUtc(), 1)[0]);
 
-export type Vista = 'mapa' | 'screener' | 'posiciones' | 'ordenes';
+export type Vista =
+  | 'mapa'
+  | 'screener'
+  | 'posiciones'
+  | 'ordenes'
+  | 'clase';
 
 interface Props { vista: Vista; onTicker: (t: string) => void }
 
@@ -21,7 +26,13 @@ const mercadoAbierto = () => {
   return !['Sat', 'Sun'].includes(p.weekday) && m >= 570 && m < 960;
 };
 
-const SECCIONES: [Vista, string][] = [['mapa', 'Mercado'], ['screener', 'Screener'], ['posiciones', 'Posiciones'], ['ordenes', 'Órdenes']];
+const SECCIONES: [Vista, string][] = [
+  ['mapa', 'Mercado'],
+  ['screener', 'Screener'],
+  ['posiciones', 'Posiciones'],
+  ['ordenes', 'Órdenes'],
+  ['clase', 'Usuarios'],
+];
 
 export default function TopBar({ vista, onTicker }: Props) {
   const [q, setQ] = useState('');

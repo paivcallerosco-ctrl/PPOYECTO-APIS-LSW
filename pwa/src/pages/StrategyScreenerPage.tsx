@@ -25,6 +25,7 @@ import { analizar } from '../lib/analisis';
 import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
+import BackspreadPage from './backspreadPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
 const TEXTO_ESTADO: Record<Evaluacion['estado'], string> = { OPERABLE: 'OPERABLE', VIGILAR: 'VIGILAR', NO_RECOMENDADA: 'NO RECOM.', BLOQUEADA: 'BLOQUEADA' };
@@ -52,10 +53,19 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
 // Navegación por hash (#/mapa, #/screener, #/posiciones, #/ordenes): funciona con el botón Atrás y sin servidor (build:html).
 // Sin hash se abre el mapa del mercado (pantalla de inicio).
 // Enlace directo desde Mercado: #/screener?ticker=TSLA&estrategia=wheel (abre esa empresa con esa estrategia).
+
 const vistaDeHash = (): Vista => {
   const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
   return h === 'screener' || h === 'posiciones' || h === 'ordenes' ? h : 'mapa';
-};
+/*
+  return h === 'screener' ||
+    h === 'posiciones' ||
+    h === 'ordenes' ||
+    h === 'clase' 
+    ? h
+    : 'mapa';
+};*/
+
 const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | null => {
   const [ruta, qs = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
   const p = new URLSearchParams(qs);

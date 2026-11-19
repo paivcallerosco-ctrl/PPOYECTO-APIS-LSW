@@ -303,3 +303,107 @@ svg text { font-family: var(--font-mono); }
 .desde-mercado i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .desde-mercado .linkbtn { font-size: 12.5px; }
 .desde-mercado .sp { flex: 1; }
+
+.backspread-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px;
+}
+
+.backspread-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bs-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.bs-grid input,
+.bs-grid select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border, #444);
+  border-radius: 8px;
+  background: var(--surface, transparent);
+  color: inherit;
+}
+
+.bs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bs-hint {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.bs-results-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.bs-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border, #444);
+  border-radius: 10px;
+}
+
+.bs-result-card span {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.bs-result-card strong {
+  font-size: 18px;
+}
+
+.bs-positive {
+  color: #16a34a;
+}
+
+.bs-negative {
+  color: #dc2626;
+}
+
+.bs-json {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--surface, #181818);
+  font-size: 12px;
+}
+
+@media (max-width: 700px) {
+  .backspread-page {
+    padding: 12px;
+  }
+
+  .bs-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bs-results-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
