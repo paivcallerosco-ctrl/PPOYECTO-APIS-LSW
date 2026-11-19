@@ -47,7 +47,7 @@ calendarioRouter.get('/', C.getCalendario);
  *       - { in: query, name: ticker, required: true, schema: { type: string }, example: WMT }
  *       - { in: query, name: dias, schema: { type: integer, default: 60, minimum: 1, maximum: 180 }, description: Vencimientos de hoy a N días }
  *     responses:
- *       200: { description: "{ ticker, contratos, volumen_calls, volumen_puts, open_interest_calls, open_interest_puts, put_call_volumen, inusuales[] (cada uno con razones[]: por qué se marcó), total_inusuales }" }
+ *       200: { description: "{ ticker, contratos, volumen_calls, volumen_puts, open_interest_calls, open_interest_puts, put_call_volumen, inusuales[] (cada uno con razones[] y razones_detalle[{ texto, fuente: ESTANDAR|EQUIPO, regla }]: por qué se marcó y de dónde sale cada criterio), total_inusuales }" }
  *       400: { description: ticker o dias inválidos }
  *       502: { description: Alpaca no respondió }
  */

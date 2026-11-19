@@ -253,12 +253,12 @@ export const getCalendario = async (ticker: string, signal?: AbortSignal): Promi
 export const getActividad = async (ticker: string, signal?: AbortSignal): Promise<ActividadOpciones> => {
   const r = await fetchConReintento<{
     volumen_calls: number; volumen_puts: number; open_interest_calls: number; open_interest_puts: number; put_call_volumen: number | null; total_inusuales: number;
-    inusuales: { occ: string; tipo: 'CALL' | 'PUT'; strike: number; fecha_vencimiento: string; volumen: number; open_interest: number; ratio: number | null; prima_total: number | null; razones?: string[] }[];
+    inusuales: { occ: string; tipo: 'CALL' | 'PUT'; strike: number; fecha_vencimiento: string; volumen: number; open_interest: number; ratio: number | null; prima_total: number | null; razones?: string[]; razones_detalle?: { texto: string; fuente: 'ESTANDAR' | 'EQUIPO'; regla: string }[] }[];
   }>(`/opciones/actividad-inusual?ticker=${encodeURIComponent(ticker)}`, { signal });
   return {
     volumenCalls: r.volumen_calls, volumenPuts: r.volumen_puts, openInterestCalls: r.open_interest_calls, openInterestPuts: r.open_interest_puts,
     putCall: r.put_call_volumen, totalInusuales: r.total_inusuales,
-    inusuales: (r.inusuales ?? []).map((c) => ({ occ: c.occ, tipo: c.tipo, strike: c.strike, vence: c.fecha_vencimiento, volumen: c.volumen, openInterest: c.open_interest, ratio: c.ratio, primaTotal: c.prima_total, razones: Array.isArray(c.razones) ? c.razones : [] })),
+    inusuales: (r.inusuales ?? []).map((c) => ({ occ: c.occ, tipo: c.tipo, strike: c.strike, vence: c.fecha_vencimiento, volumen: c.volumen, openInterest: c.open_interest, ratio: c.ratio, primaTotal: c.prima_total, razones: Array.isArray(c.razones) ? c.razones : [], razonesDetalle: Array.isArray(c.razones_detalle) ? c.razones_detalle : undefined })),
   };
 };
 

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Analisis } from '../types/screener';
 import type { Resaltado, Visibles } from './CandleChart';
 import { n0, n2 } from '../lib/format';
-import { razonesDe } from '../lib/actividad';
+import { detalleRazones, etiquetaFuente } from '../lib/actividad';
 import { strikeReferencia, strikesListados } from '../lib/strikes';
 import { getContratosHistoricos, type ContratoSenal } from '../services/screenerApi';
 
@@ -97,7 +97,7 @@ const filasDe = (a: Analisis, v: Visibles): Fila[] => {
     filas.push({
       clave: `act-${k.occ}`, fecha: null, core: 'actividad', senal: `${k.tipo} inusual`, tono: k.tipo === 'CALL' ? 'up' : 'down',
       nivel: k.strike, precio: a.spot,
-      detalle: `vence ${k.vence} · volumen ${n0(k.volumen)} · por qué:${razonesDe(k, a.velas).join('; ')}`,
+      detalle: `vence ${k.vence} · volumen ${n0(k.volumen)} · por qué:${detalleRazones(k, a.velas).map((r) => `${r.texto} [${etiquetaFuente(r.fuente)}]`).join('; ')}`,
     });
   }
 

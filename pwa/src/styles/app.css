@@ -444,3 +444,8 @@ svg text { font-family: var(--font-mono); }
 .proy-tabla summary { cursor: pointer; padding: 6px 0; }
 .proy-tabla .amber { color: var(--amber); }
 .evento-gap { margin: 8px 12px 0; padding: 6px 8px; font-size: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2, transparent); }
+/* Fuente de cada razón de actividad inusual (Estándar / Equipo) */
+.fuente { display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 600; white-space: nowrap; cursor: help; }
+.fuente-ESTANDAR { color: var(--cyan); border: 1px solid rgba(63, 182, 201, 0.45); }
+.fuente-EQUIPO { color: var(--amber); border: 1px solid rgba(227, 160, 59, 0.45); }
+.tip ul.razones .regla { font-size: 11px; }

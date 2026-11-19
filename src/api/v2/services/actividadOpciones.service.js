@@ -37,19 +37,38 @@ const iso = (d) => d.toISOString().slice(0, 10);
 const r2 = (x) => Math.round(x * 100) / 100;
 const miles = (x) => Math.round(x).toLocaleString('en-US');
 
-// razonesInusual: lista en palabras de POR QUÉ un contrato inusual se marcó. Siempre trae la de volumen / OI (es la
-// regla que lo hace inusual) y suma las demás que cumpla. promedio = volumen promedio de la cadena; hoy = 'aaaa-mm-dd'.
-export const razonesInusual = (c, promedio, hoy) => {
-    const razones = [`volumen ${r2(c.ratio).toFixed(1)}× el open interest${c.ratio >= RATIO_FUERTE ? ' (muy por encima de lo abierto)' : ''}`];
-    if (promedio > 0 && c.volumen >= VECES_PROMEDIO * promedio) razones.push(`volumen alto vs promedio de la cadena (${(c.volumen / promedio).toFixed(1)}×)`);
-    if (c.volumen >= BLOQUE_GRANDE) razones.push(`bloque grande: ${miles(c.volumen)} contratos en el día`);
-    if (c.prima_total != null && c.prima_total >= PRIMA_GRANDE) razones.push(`prima negociada ≈ $${miles(c.prima_total)} (dinero grande)`);
+// FUENTES de cada criterio (el profesor pidió de dónde sale cada uno). Se dicen tal cual en pantalla:
+//   ESTANDAR = definición o convención conocida del mercado; EQUIPO = calibración nuestra (se puede ajustar).
+export const FUENTES = {
+    VOLUMEN_OI: {
+        fuente: 'ESTANDAR',
+        regla: `Convención común de los screeners de "actividad inusual de opciones": el volumen del día supera al open interest (entró dinero nuevo al contrato). El mínimo de ${MIN_VOLUMEN} contratos y el corte de ${MIN_RATIO}× son calibración del equipo.`,
+    },
+    RATIO_FUERTE: { fuente: 'EQUIPO', regla: `volumen ≥ ${RATIO_FUERTE} × open interest = muy por encima de lo abierto (calibración del equipo).` },
+    VS_PROMEDIO: { fuente: 'EQUIPO', regla: `volumen ≥ ${VECES_PROMEDIO} × el promedio de los contratos que operaron hoy en la cadena (calibración del equipo).` },
+    VOLUMEN_GRANDE: { fuente: 'EQUIPO', regla: `volumen del día ≥ ${miles(BLOQUE_GRANDE)} contratos (= ${miles(BLOQUE_GRANDE * 100)} acciones; 1 contrato = 100 acciones es el estándar de la OCC). El corte es del equipo.` },
+    PRIMA_GRANDE: { fuente: 'EQUIPO', regla: `prima negociada = volumen × precio medio × 100 ≥ $${miles(PRIMA_GRANDE)} (calibración del equipo).` },
+    VENCE_PRONTO: { fuente: 'EQUIPO', regla: `vence en ${DIAS_CORTO} días o menos = apuesta de muy corto plazo (calibración del equipo).` },
+};
+
+// razonesInusualDetalle: POR QUÉ un contrato inusual se marcó, cada razón con su fuente y su regla.
+// Siempre trae la de volumen / OI (es la regla que lo hace inusual) y suma las demás que cumpla.
+// promedio = volumen promedio de la cadena; hoy = 'aaaa-mm-dd'.
+export const razonesInusualDetalle = (c, promedio, hoy) => {
+    const out = [{ texto: `volumen ${r2(c.ratio).toFixed(1)}× el open interest`, ...FUENTES.VOLUMEN_OI }];
+    if (c.ratio >= RATIO_FUERTE) out.push({ texto: `muy por encima de lo abierto (≥ ${RATIO_FUERTE}×)`, ...FUENTES.RATIO_FUERTE });
+    if (promedio > 0 && c.volumen >= VECES_PROMEDIO * promedio) out.push({ texto: `volumen alto vs promedio de la cadena (${(c.volumen / promedio).toFixed(1)}×)`, ...FUENTES.VS_PROMEDIO });
+    if (c.volumen >= BLOQUE_GRANDE) out.push({ texto: `volumen grande: ${miles(c.volumen)} contratos en el día`, ...FUENTES.VOLUMEN_GRANDE });
+    if (c.prima_total != null && c.prima_total >= PRIMA_GRANDE) out.push({ texto: `prima negociada ≈ $${miles(c.prima_total)} (dinero grande)`, ...FUENTES.PRIMA_GRANDE });
     if (hoy && c.fecha_vencimiento) {
         const dias = Math.round((Date.parse(`${c.fecha_vencimiento}T00:00:00Z`) - Date.parse(`${hoy}T00:00:00Z`)) / DIA);
-        if (dias >= 0 && dias <= DIAS_CORTO) razones.push(`vence en ${dias} día${dias === 1 ? '' : 's'} (apuesta de corto plazo)`);
+        if (dias >= 0 && dias <= DIAS_CORTO) out.push({ texto: `vence en ${dias} día${dias === 1 ? '' : 's'} (apuesta de corto plazo)`, ...FUENTES.VENCE_PRONTO });
     }
-    return razones;
+    return out;
 };
+
+// razonesInusual: solo los textos (compatibilidad con quien ya leía razones[]).
+export const razonesInusual = (c, promedio, hoy) => razonesInusualDetalle(c, promedio, hoy).map((r) => r.texto);
 
 /**
  * Cálculo puro. contratos = [{ occ, tipo, strike, fecha_vencimiento, volumen, open_interest, prima }].
@@ -80,7 +99,10 @@ export const calcularActividad = (contratos, hoy = null) => {
     const inusuales = lista
         .filter((c) => c.volumen >= MIN_VOLUMEN && c.open_interest > 0 && c.ratio >= MIN_RATIO)
         .sort((a, b) => b.ratio - a.ratio || b.volumen - a.volumen)
-        .map((c) => ({ ...c, ratio: r2(c.ratio), razones: razonesInusual(c, promedio, hoy) }));
+        .map((c) => {
+            const detalle = razonesInusualDetalle(c, promedio, hoy);
+            return { ...c, ratio: r2(c.ratio), razones: detalle.map((r) => r.texto), razones_detalle: detalle };
+        });
     return {
         volumen_calls: volCall,
         volumen_puts: volPut,

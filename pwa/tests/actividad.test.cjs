@@ -2,7 +2,7 @@
 // las razones que manda el backend. Correr con: npm test (en pwa/)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { gapDelDia, razonGap, razonesDe, gapAplica, GAP_MIN } = require('../.test-build/lib/actividad.js');
+const { gapDelDia, razonGap, razonesDe, gapAplica, detalleRazones, etiquetaFuente, GAP_MIN } = require('../.test-build/lib/actividad.js');
 
 const vela = (fecha, o, c) => ({ fecha, o, h: Math.max(o, c) + 1, l: Math.min(o, c) - 1, c, v: 1e6 });
 const contrato = (extra = {}) => ({ occ: 'X', tipo: 'CALL', strike: 100, vence: '2026-12-18', volumen: 900, openInterest: 300, ratio: 3, primaTotal: null, razones: [], ...extra });
@@ -37,4 +37,15 @@ test('el gap de hoy cuenta solo en la misma dirección: gap bajista ↔ puts, ga
   assert.equal(gapAplica({ tipo: 'CALL' }, gapAbajo), false);
   assert.deepEqual(razonesDe(contrato({ tipo: 'PUT' }), gapArriba), ['volumen 3.0× el open interest']);
   assert.match(razonesDe(contrato({ tipo: 'PUT' }), gapAbajo).at(-1), /gap de precio hoy −4.0%/);
+});
+
+test('cada razón trae su fuente: usa el detalle del backend y marca el gap como definición estándar', () => {
+  const det = [{ texto: 'volumen 3.0× el open interest', fuente: 'ESTANDAR', regla: 'convención' }, { texto: 'prima negociada ≈ $1,200,000 (dinero grande)', fuente: 'EQUIPO', regla: 'calibración' }];
+  const r = detalleRazones(contrato({ tipo: 'PUT', razonesDetalle: det, razones: det.map((x) => x.texto) }), [vela('a', 99, 100), vela('b', 96, 97)]);
+  assert.deepEqual(r.map((x) => x.fuente), ['ESTANDAR', 'EQUIPO', 'ESTANDAR']);
+  assert.match(r[2].regla, /umbral de 2%/);
+  // backend viejo sin detalle: la regla base es convención del mercado y el resto del equipo
+  const viejo = detalleRazones(contrato({ razones: ['volumen 3.0× el open interest', 'vence en 3 días (apuesta de corto plazo)'] }), [vela('a', 99, 100)]);
+  assert.deepEqual(viejo.map((x) => x.fuente), ['ESTANDAR', 'EQUIPO']);
+  assert.equal(etiquetaFuente('ESTANDAR'), 'Estándar');
 });

@@ -2,7 +2,7 @@
 // bitácora. Las razones del contrato las calcula el backend (actividadOpciones.service.js → razones[]); aquí solo se
 // agrega el GAP de precio del día, que sale de las velas diarias reales que la PWA ya tiene (no cuesta otra petición).
 // FIC: Unusual-activity reasons (backend reasons + today's price gap from daily bars).
-import type { ContratoInusual, Vela } from '../types/screener';
+import type { ContratoInusual, RazonDetalle, Vela } from '../types/screener';
 
 /** Gap mínimo para mencionarlo: la apertura de hoy se separa ≥ 2% del cierre anterior (salto de precio notable). */
 export const GAP_MIN = 0.02;
@@ -36,8 +36,30 @@ export const gapAplica = (c: Pick<ContratoInusual, 'tipo'>, velas: Vela[]): bool
  * Todas las razones de un contrato: las del backend + el gap del día cuando aplica a ese contrato (gapAplica).
  * Si el backend es viejo y no manda razones, se arma la regla base con el ratio que sí llega (nunca se inventan datos).
  */
-export const razonesDe = (c: ContratoInusual, velas: Vela[]): string[] => {
-  const base = c.razones.length ? c.razones : c.ratio != null ? [`volumen ${c.ratio.toFixed(1)}× el open interest`] : [];
-  const gap = gapAplica(c, velas) ? razonGap(velas) : null;
-  return gap ? [...base, gap] : base;
+export const razonesDe = (c: ContratoInusual, velas: Vela[]): string[] => detalleRazones(c, velas).map((r) => r.texto);
+
+/** Fuente del gap: la definición (apertura contra el cierre anterior) es estándar; el 2% y la regla de dirección son del equipo. */
+export const FUENTE_GAP: Omit<RazonDetalle, 'texto'> = {
+  fuente: 'ESTANDAR',
+  regla: `Gap = la apertura se separa del cierre anterior (definición estándar del análisis técnico). El umbral de ${GAP_MIN * 100}% y la regla de dirección (gap bajista ↔ puts, gap alcista ↔ calls) son calibración del equipo.`,
 };
+
+/**
+ * Razones con su FUENTE (lo que se muestra con su ⓘ). Si el backend manda razones_detalle se usan tal cual; si es un
+ * backend viejo sin detalle, la regla base (volumen vs open interest) se marca como convención del mercado y las
+ * demás como calibración del equipo. Se agrega el gap de hoy cuando aplica a este contrato.
+ */
+export const detalleRazones = (c: ContratoInusual, velas: Vela[]): RazonDetalle[] => {
+  const base: RazonDetalle[] = c.razonesDetalle?.length
+    ? c.razonesDetalle
+    : (c.razones.length ? c.razones : c.ratio != null ? [`volumen ${c.ratio.toFixed(1)}× el open interest`] : []).map((texto, i) => ({
+      texto,
+      fuente: i === 0 ? 'ESTANDAR' : 'EQUIPO',
+      regla: i === 0 ? 'Convención común de los screeners de actividad inusual: el volumen del día supera al open interest.' : 'Calibración del equipo.',
+    }));
+  const gap = gapAplica(c, velas) ? razonGap(velas) : null;
+  return gap ? [...base, { texto: gap, ...FUENTE_GAP }] : base;
+};
+
+/** Texto corto de la fuente para pantalla. */
+export const etiquetaFuente = (f: RazonDetalle['fuente']) => (f === 'ESTANDAR' ? 'Estándar' : 'Equipo');

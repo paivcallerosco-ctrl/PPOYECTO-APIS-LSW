@@ -99,9 +99,13 @@ test('actividad: razones de cada contrato inusual (ratio fuerte, vs promedio, bl
         { occ: 'CHICO', tipo: 'PUT', strike: 90, fecha_vencimiento: '2027-01-15', volumen: 120, open_interest: 100, prima: 0.5 },
     ], '2026-11-17');
     const grande = r.inusuales.find((c) => c.occ === 'GRANDE');
-    assert.equal(grande.razones[0], 'volumen 8.0× el open interest (muy por encima de lo abierto)');
+    assert.equal(grande.razones[0], 'volumen 8.0× el open interest');
+    assert.ok(grande.razones.includes('muy por encima de lo abierto (≥ 5×)'));
     assert.ok(grande.razones.some((x) => x.startsWith('volumen alto vs promedio de la cadena')));
-    assert.ok(grande.razones.includes('bloque grande: 2,000 contratos en el día'));
+    assert.ok(grande.razones.includes('volumen grande: 2,000 contratos en el día'));
+    // cada razón trae su fuente: la base (volumen > OI) es convención del mercado; los cortes son del equipo
+    assert.deepEqual(grande.razones_detalle.map((r) => r.fuente), ['ESTANDAR', 'EQUIPO', 'EQUIPO', 'EQUIPO', 'EQUIPO', 'EQUIPO']);
+    assert.ok(grande.razones_detalle.every((r) => r.regla.length > 20));
     assert.ok(grande.razones.includes('prima negociada ≈ $1,200,000 (dinero grande)'));
     assert.ok(grande.razones.includes('vence en 3 días (apuesta de corto plazo)'));
     // el contrato chico solo cumple la regla base
@@ -124,7 +128,7 @@ test('actividad: une snapshots y open interest por símbolo OCC', async (t) => {
     assert.equal(r.total_inusuales, 1);
     assert.equal(r.inusuales[0].occ, 'WMT261218C00130000');
     assert.equal(r.inusuales[0].ratio, 3.35);
-    assert.ok(Array.isArray(r.inusuales[0].razones) && r.inusuales[0].razones[0].startsWith('volumen 3.4× el open interest'));
+    assert.ok(Array.isArray(r.inusuales[0].razones) && r.inusuales[0].razones[0] === 'volumen 3.4× el open interest');
     await assert.rejects(obtenerActividad({ ticker: 'WMT', dias: 0 }), esBoom(400));
     await assert.rejects(obtenerActividad({ ticker: 'WMT', dias: 'x' }), esBoom(400));
 });

@@ -5,7 +5,8 @@ import type { Analisis, Noticia } from '../types/screener';
 import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
-import { razonesDe } from '../lib/actividad';
+import { detalleRazones } from '../lib/actividad';
+import RazonFuente from './RazonFuente';
 import { detectarGaps, etiquetaGap } from '../lib/gaps';
 import { nombreBroker } from '../broker/broker';
 import { ordenarNoticias } from '../lib/noticiasOrden';
@@ -53,7 +54,7 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
                         <td className="num r">{n0(c.openInterest)}</td>
                         <td className="num r" style={{ color: 'var(--text-strong)' }}>{c.ratio != null ? `${c.ratio.toFixed(1)}×` : '—'}</td>
                         <td className="num r">{c.primaTotal != null ? `$${n0(c.primaTotal)}` : '—'}</td>
-                        <td className="razones-celda">{razonesDe(c, a.velas).join(' · ')}</td>
+                        <td className="razones-celda">{detalleRazones(c, a.velas).map((r, i) => <span key={r.texto}>{i ? ' · ' : ''}<RazonFuente r={r} /></span>)}</td>
                       </tr>
                     ))}
                   </tbody>
