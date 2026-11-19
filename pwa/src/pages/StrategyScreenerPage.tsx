@@ -29,6 +29,7 @@ import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
 import Semaforo from '../components/Semaforo';
+import ComoFunciona from '../components/ComoFunciona';
 import { semaforo } from '../lib/semaforo';
 import BackspreadPage from './backspreadPage';
 
@@ -327,6 +328,7 @@ export default function StrategyScreenerPage() {
               })}
             </div>
             <span className="sp" />
+            <ComoFunciona inicial={seleccion.estrategia} />
             <button type="button" className="ghost" disabled={rec.cargando} onClick={() => { limpiarRecomendaciones(); setRecargar((k) => k + 1); setElegirMejor(ticker); }}>
               {rec.cargando ? 'Buscando…' : 'Actualizar'}
             </button>
