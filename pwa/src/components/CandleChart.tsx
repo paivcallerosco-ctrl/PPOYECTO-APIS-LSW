@@ -12,6 +12,7 @@ import { n0, n2 } from '../lib/format';
 import { razonesDe } from '../lib/actividad';
 import { VELAS_CONFIRMACION } from '../lib/matematica';
 import type { ResultadoProyeccion } from './TablaProyeccion';
+import { VELAS_PROYECCION } from '../lib/proyeccionVelas';
 
 export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas' | 'proyeccion', boolean>;
 /** Lo que la gráfica tiene dibujado en este momento (según los ojitos y el rango 3M/6M). La bitácora muestra exactamente esto. */
@@ -109,11 +110,18 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
 
   // FIC: Hábiles futuros hasta el vencimiento de la operación (mín. 15, máx. 50) para dibujar la salida.
   // FIC: Future business days up to the trade's expiry (15–50) so the exit can be drawn.
+  // Con las velas de proyección encendidas la zona futura se alarga: caben las 10 velas y, a su derecha, ~150 px
+  // libres para los nombres de los niveles (así no se enciman). Despeje: (n − (10 + 1)) · ancho_slot ≥ 150 px.
+  const proyActiva = capas.proyeccion && !!proyeccion?.velas.length;
   const futuro = useMemo(() => {
     const finPlan = plan ? plan.fechaFin : ultima;
     const minimo = iso(sumarDias(deIso(ultima), 21));
-    return habilesEntre(ultima, finPlan > minimo ? iso(sumarDias(deIso(finPlan), 4)) : minimo).slice(0, 50);
-  }, [plan, ultima]);
+    const base = habilesEntre(ultima, finPlan > minimo ? iso(sumarDias(deIso(finPlan), 4)) : minimo).slice(0, 50);
+    if (!proyActiva) return base;
+    const libre = 150 / Math.max(300, ancho - PAD_L - PAD_R);
+    const necesita = Math.ceil((VELAS_PROYECCION + 1 + libre * velas.length) / (1 - libre));
+    return base.length >= necesita ? base : habilesEntre(ultima, iso(sumarDias(deIso(ultima), 140))).slice(0, necesita);
+  }, [plan, ultima, proyActiva, ancho, velas.length]);
 
   const slots = velas.length + futuro.length;
   const plotW = ancho - PAD_L - PAD_R;
@@ -343,6 +351,32 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     );
   }
 
+  // ---------- textos sin encimarse ----------
+  // Cada texto del área de precios reserva su caja; si caería encima de otro que ya está, no se dibuja (su información
+  // sigue en el tooltip). Prioridad: HOY, velas de proyección, nombres de los niveles, cruces, confluencias,
+  // indicadores y actividad de opciones.
+  type Caja = { x: number; y: number; w: number; h: number };
+  const cajas: Caja[] = [];
+  const cruza = (p: Caja, q: Caja) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+  const reservar = (c: Caja, forzar = false) => {
+    if (!forzar && cajas.some((o) => cruza(o, c))) return false;
+    cajas.push(c);
+    return true;
+  };
+  // Ancho aproximado del texto: 0.62 × tamaño de letra por carácter (fuente del sistema)
+  const cajaTexto = (tx: number, ty: number, texto: string, fs: number, ancla: 'start' | 'middle' | 'end' = 'start'): Caja => {
+    const w = texto.length * fs * 0.62 + 2;
+    return { x: ancla === 'middle' ? tx - w / 2 : ancla === 'end' ? tx - w : tx, y: ty - fs, w, h: fs + 3 };
+  };
+  reservar(cajaTexto(xZonaFut + 4, yTop + 11, 'HOY', 9.5), true);
+  const bwProy = Math.max(4, sw * 0.7);
+  const velasProy = proy.flatMap((v) => { const slot = slotDe(v.fecha); return slot == null ? [] : [{ v, cx: x(slot) }]; });
+  velasProy.forEach(({ v, cx }) => reservar({ x: cx - bwProy / 2 - 2, y: y(v.h) - 2, w: bwProy + 4, h: y(v.l) - y(v.h) + 4 }, true));
+  const nombres = capas.etiquetas && caben
+    ? etiquetas.filter((e) => e.nombre && e.clave !== 'spot' && !e.clave.startsWith('k') && !e.clave.startsWith('be'))
+      .filter((e) => { const w = e.nombre!.length * 5.6 + 10; return reservar({ x: xEje - w - 4, y: e.y - 7, w, h: 14 }); })
+    : [];
+
   const hv = hover && hover.slot < velas.length ? velas[hover.slot] : null;
   const diasAltos = [...new Set(noticias.filter((e) => e.impacto === 'ALTO').map((e) => e.idx))];
 
@@ -390,25 +424,19 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           return <rect key={`v${i}`} x={x(i) - sw * 0.36} y={yAxis - h} width={Math.max(1, sw * 0.72)} height={h} fill={v.c >= v.o ? 'var(--up)' : 'var(--down)'} opacity={0.4} />;
         })}
 
-        {/* velas de PROYECCIÓN (zona futura): huecas y punteadas para no confundirlas con las reales */}
-        {proy.length > 0 && (
+        {/* velas de PROYECCIÓN (zona futura): solo el contorno (cuerpo hueco) y mecha sólida, del color de su dirección.
+            Lo que pasó en cada una (rebote / ruptura) está en su tooltip y en la tabla de abajo. */}
+        {velasProy.length > 0 && (
           <g aria-label="Velas de proyección S/R">
-            {capas.etiquetas && <text x={xZonaFut + 4} y={yTop + 24} fontSize={9.5} fill="var(--accent)" pointerEvents="none">Proyección S/R · 2 semanas · {proyeccion!.ms.toFixed(0)} ms</text>}
-            {capas.etiquetas && proyeccion!.backtest && <text x={xZonaFut + 4} y={yTop + 36} fontSize={9} fill="var(--muted)" pointerEvents="none">Backtest: dirección {(proyeccion!.backtest.aciertoDireccion * 100).toFixed(0)}% · error {(proyeccion!.backtest.errorMedioPct * 100).toFixed(1)}%</text>}
-            {proy.map((v) => {
-              const slot = slotDe(v.fecha);
-              if (slot == null) return null;
-              const cx = x(slot);
+            {velasProy.map(({ v, cx }) => {
               const color = v.c >= v.o ? 'var(--up)' : 'var(--down)';
-              const bw = Math.max(3, sw * 0.62);
               const top = y(Math.max(v.o, v.c));
               return (
                 <g key={`p${v.fecha}`} onMouseEnter={(e) => mostrarTip(e, <><h4>PROYECCIÓN · {fechaLarga(v.fecha)}</h4><div className="kv"><span className="muted">Apertura</span><span>{n2(v.o)}</span><span className="muted">Máximo</span><span>{n2(v.h)}</span><span className="muted">Mínimo</span><span>{n2(v.l)}</span><span className="muted">Cierre</span><span>{n2(v.c)}</span></div><p><b>{v.texto}</b></p><p className="muted">Calculada a partir de la vela anterior con la tendencia, el ATR y los soportes/resistencias. No es un pronóstico.</p></>)} onMouseLeave={() => setTip(null)}>
-                  <line x1={cx} x2={cx} y1={y(v.h)} y2={y(v.l)} stroke={color} strokeDasharray="2 2" opacity={0.8} />
-                  <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1, y(Math.min(v.o, v.c)) - top)} fill="var(--bg)" stroke={color} strokeDasharray="3 2" strokeWidth={1.3} opacity={0.9} />
-                  {capas.etiquetas && v.evento !== 'SIN_NIVEL' && (
-                    <text x={cx} y={v.evento.endsWith('R') ? y(v.h) - 5 : y(v.l) + 12} fontSize={9} fontWeight={600} textAnchor="middle" fill={v.evento.startsWith('RUPTURA') ? 'var(--amber)' : 'var(--accent)'}>{v.evento.startsWith('RUPTURA') ? 'rompe' : '↩'}</text>
-                  )}
+                  <rect x={cx - bwProy / 2 - 2} y={y(v.h)} width={bwProy + 4} height={Math.max(4, y(v.l) - y(v.h))} fill="transparent" />
+                  <line x1={cx} x2={cx} y1={y(v.h)} y2={top} stroke={color} strokeWidth={1.2} />
+                  <line x1={cx} x2={cx} y1={y(Math.min(v.o, v.c))} y2={y(v.l)} stroke={color} strokeWidth={1.2} />
+                  <rect x={cx - bwProy / 2} y={top} width={bwProy} height={Math.max(1.5, y(Math.min(v.o, v.c)) - top)} fill="none" stroke={color} strokeWidth={1.4} />
                 </g>
               );
             })}
@@ -447,7 +475,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
                   {xc != null && <><circle cx={xc} cy={ycz} r={3} fill="var(--bg)" stroke={compra ? 'var(--up)' : 'var(--down)'} opacity={0.8} /><line x1={xc} y1={ycz} x2={cx} y2={yi} stroke={compra ? 'var(--up)' : 'var(--down)'} strokeDasharray="2 2" opacity={0.7} /></>}
                   <circle cx={cx} cy={yi} r={resalta ? 11 : 7} fill="none" stroke={compra ? 'var(--up)' : 'var(--down)'} strokeWidth={resalta ? 3 : 1.5} />
                   <path d={compra ? `M${cx},${yt - 6} l6,9 h-12z` : `M${cx},${yt + 6} l6,-9 h-12z`} fill={compra ? 'var(--up)' : 'var(--down)'} />
-                  {capas.etiquetas && <text x={cx} y={compra ? yt + 15 : yt - 9} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={compra ? 'var(--up)' : 'var(--down)'}>{compra ? 'COMPRA' : 'VENTA'}</text>}
+                  {capas.etiquetas && reservar(cajaTexto(cx, compra ? yt + 15 : yt - 9, compra ? 'COMPRA' : 'VENTA', 9.5, 'middle')) && <text x={cx} y={compra ? yt + 15 : yt - 9} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={compra ? 'var(--up)' : 'var(--down)'}>{compra ? 'COMPRA' : 'VENTA'}</text>}
                 </g>
               );
             })}
@@ -461,8 +489,8 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           return (
             <g key={`k${k.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>CONFLUENCIA DE {k.tipo} · {fechaLarga(a.velas[k.idx].fecha)}</h4><p>{k.motivo}</p><p className="muted">{k.fuerza === 2 ? 'Coinciden RSI y MACD: señal más fuerte' : 'Coincide una señal de indicadores'}</p></>)} onMouseLeave={() => setTip(null)}>
               <circle cx={cx} cy={yi} r={k.fuerza === 2 ? 15 : 13} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeDasharray="3 2" />
-              <text x={cx} y={yi - 19} textAnchor="middle" fontSize={11} fill="var(--accent)">{k.fuerza === 2 ? '★★' : '★'}</text>
-              {capas.etiquetas && <text x={cx} y={yi - 30} textAnchor="middle" fontSize={9} fontWeight={600} fill="var(--accent)">CONFLUENCIA</text>}
+              {reservar(cajaTexto(cx, yi - 19, k.fuerza === 2 ? '★★' : '★', 11, 'middle')) && <text x={cx} y={yi - 19} textAnchor="middle" fontSize={11} fill="var(--accent)">{k.fuerza === 2 ? '★★' : '★'}</text>}
+              {capas.etiquetas && reservar(cajaTexto(cx, yi - 30, 'CONFLUENCIA', 9, 'middle')) && <text x={cx} y={yi - 30} textAnchor="middle" fontSize={9} fontWeight={600} fill="var(--accent)">CONFLUENCIA</text>}
             </g>
           );
         })}
@@ -480,7 +508,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
             <g key={`i${s.idx}${s.tipo}`} onMouseEnter={(e) => mostrarTip(e, <><h4>{rsiS ? 'RSI' : 'MACD'} · {fechaLarga(a.velas[s.idx].fecha)}</h4><p>{s.motivo}</p><p className="muted">Cierre {n2(s.precio)}{s.tipo.startsWith('MACD') ? ` · Histograma ${s.valor.toFixed(2)}` : ''}</p></>)} onMouseLeave={() => setTip(null)}>
               <path d={`M${cx},${cy - r} l${r},${r} l${-r},${r} l${-r},${-r}z`} fill="var(--bg)" stroke={color} strokeWidth={resalta ? 2.5 : 1.5} />
               <text x={cx} y={cy + 3} textAnchor="middle" fontSize={8} fontWeight={700} fill={color}>{rsiS ? 'R' : 'M'}</text>
-              {capas.etiquetas && <text x={cx} y={alcista ? cy + r + 11 : cy - r - 4} textAnchor="middle" fontSize={9} fontWeight={600} fill={color}>{rsiS ? (alcista ? 'RSI bajo' : 'RSI alto') : (alcista ? 'MACD ↑' : 'MACD ↓')}</text>}
+              {capas.etiquetas && reservar(cajaTexto(cx, alcista ? cy + r + 11 : cy - r - 4, rsiS ? 'RSI bajo' : 'MACD ↑', 9, 'middle')) && <text x={cx} y={alcista ? cy + r + 11 : cy - r - 4} textAnchor="middle" fontSize={9} fontWeight={600} fill={color}>{rsiS ? (alcista ? 'RSI bajo' : 'RSI alto') : (alcista ? 'MACD ↑' : 'MACD ↓')}</text>}
             </g>
           );
         })}
@@ -516,14 +544,21 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
 
         {/* actividad inusual de opciones */}
         {inusuales.map((c) => {
-          const cx = x(c.slot);
           const cy = y(c.strike);
+          // Si la flecha caería encima de una vela de proyección, se recorre a la derecha hasta el primer hueco libre
+          // (queda junto a su fecha; el tooltip dice el vencimiento exacto)
+          let cx = x(c.slot);
+          for (let k = 0; k < VELAS_PROYECCION; k++) {
+            const choque = velasProy.find((p) => Math.abs(p.cx - cx) < bwProy / 2 + 7 && cy >= y(p.v.h) - 7 && cy <= y(p.v.l) + 7);
+            if (!choque) break;
+            cx = choque.cx + bwProy / 2 + 8;
+          }
           const call = c.tipo === 'CALL';
           const razones = razonesDe(c, a.velas);
           return (
             <g key={`act${c.occ}`} aria-label={`Actividad inusual ${c.tipo} ${n2(c.strike)}: ${razones.join('; ')}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p><b>¿Por qué se marcó?</b></p><ul className="razones">{razones.map((r) => <li key={r}>{r}</li>)}</ul><p className="muted">Volumen hoy {n0(c.volumen)} contra open interest {n0(c.openInterest)}.</p>{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
               <path d={call ? `M${cx},${cy - 6} l6,10 h-12z` : `M${cx},${cy + 6} l6,-10 h-12z`} fill="var(--cyan)" stroke="var(--bg)" opacity={0.9} />
-              {capas.etiquetas && c.ratio != null && <text x={cx + 8} y={cy + 3.5} fontSize={9} fontWeight={600} fill="var(--cyan)" pointerEvents="none">{c.ratio.toFixed(1)}×</text>}
+              {capas.etiquetas && c.ratio != null && reservar(cajaTexto(cx + 8, cy + 3.5, `${c.ratio.toFixed(1)}×`, 9)) && <text x={cx + 8} y={cy + 3.5} fontSize={9} fontWeight={600} fill="var(--cyan)" pointerEvents="none">{c.ratio.toFixed(1)}×</text>}
             </g>
           );
         })}
@@ -532,7 +567,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
         <line x1={PAD_L} x2={xEje} y1={y(a.spot)} y2={y(a.spot)} stroke="var(--text-strong)" strokeDasharray="1 3" opacity={0.35} />
 
         {/* nombres de los niveles en la zona futura, a la altura de su etiqueta del eje */}
-        {capas.etiquetas && caben && etiquetas.filter((e) => e.nombre && e.clave !== 'spot' && !e.clave.startsWith('k') && !e.clave.startsWith('be')).map((e) => {
+        {nombres.map((e) => {
           const w = e.nombre!.length * 5.6 + 10;
           return (
             <g key={`nom${e.clave}`} pointerEvents="none">

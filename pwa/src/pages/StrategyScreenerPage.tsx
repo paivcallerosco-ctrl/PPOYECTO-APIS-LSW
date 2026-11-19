@@ -289,6 +289,11 @@ export default function StrategyScreenerPage() {
               ))}
               {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={!corta && rango === v ? 'on' : ''} onClick={() => { setCorta(null); setRango(v as number); }}>{t}</button>)}
             </div>
+            {!corta && capas.proyeccion && proyeccion && proyeccion.velas.length > 0 && (
+              <span className="tag info" title="Velas de proyección de 2 semanas con soportes y resistencias (ver la tabla bajo la gráfica)">
+                Proyección S/R · 2 semanas · {proyeccion.ms.toFixed(0)} ms{proyeccion.backtest ? ` · backtest: dirección ${(proyeccion.backtest.aciertoDireccion * 100).toFixed(0)}% · error ${(proyeccion.backtest.errorMedioPct * 100).toFixed(1)}%` : ''}
+              </span>
+            )}
             <div className="layers" role="group" aria-label="Capas de la gráfica">
               {CHIPS.map((c) => (
                 <button key={c.id} type="button" className={`chip ${capas[c.id] ? 'on' : ''}`} style={{ color: capas[c.id] ? undefined : 'var(--dim)' }} aria-pressed={capas[c.id]} onClick={() => toggleCapa(c.id)}>
@@ -313,7 +318,7 @@ export default function StrategyScreenerPage() {
             <span><i style={{ background: 'var(--news)' }} />Noticia (R resultados · C calificación · L legal · P producto · D directivos · F fusiones)</span>
             <span><i style={{ background: 'var(--up)', opacity: 0.4, height: 8 }} />Zona de ganancia al vencimiento</span>
             <span><i style={{ borderTop: '2px dotted var(--amber)', height: 0 }} />Breakeven</span>
-            <span><i style={{ border: '1px dashed var(--accent)', background: 'transparent', height: 8 }} />Vela de proyección S/R (↩ rebote · rompe = ruptura)</span>
+            <span><i style={{ border: '1px dashed var(--accent)', background: 'transparent', height: 8 }} />Vela de proyección S/R (solo contorno; rebote o ruptura en su tooltip y en la tabla)</span>
             <span>ENTRADA y SALIDA se pueden arrastrar si tapan algo · «Etiquetas» oculta los textos</span>
           </div>
           {!corta && capas.proyeccion && proyeccion && <TablaProyeccion p={proyeccion} />}
