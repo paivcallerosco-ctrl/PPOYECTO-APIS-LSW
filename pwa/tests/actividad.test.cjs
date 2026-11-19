@@ -1,0 +1,29 @@
+// Pruebas de las razones de la actividad inusual (src/lib/actividad.ts): gap del día con velas diarias y la unión con
+// las razones que manda el backend. Correr con: npm test (en pwa/)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { gapDelDia, razonGap, razonesDe, GAP_MIN } = require('../.test-build/lib/actividad.js');
+
+const vela = (fecha, o, c) => ({ fecha, o, h: Math.max(o, c) + 1, l: Math.min(o, c) - 1, c, v: 1e6 });
+const contrato = (extra = {}) => ({ occ: 'X', tipo: 'CALL', strike: 100, vence: '2026-12-18', volumen: 900, openInterest: 300, ratio: 3, primaTotal: null, razones: [], ...extra });
+
+test('gap del día: apertura de hoy contra el cierre de ayer', () => {
+  assert.equal(gapDelDia([vela('2026-11-17', 99, 100)]), null);
+  assert.ok(Math.abs(gapDelDia([vela('2026-11-17', 99, 100), vela('2026-11-18', 103, 104)]) - 0.03) < 1e-12);
+  assert.equal(GAP_MIN, 0.02);
+});
+
+test('razón de gap: solo si |gap| ≥ 2%, con signo', () => {
+  assert.equal(razonGap([vela('a', 99, 100), vela('b', 101, 101)]), null); // +1%
+  assert.equal(razonGap([vela('a', 99, 100), vela('b', 102.5, 101)]), 'gap de precio hoy +2.5% (apertura vs cierre anterior)');
+  assert.equal(razonGap([vela('a', 99, 100), vela('b', 96, 97)]), 'gap de precio hoy −4.0% (apertura vs cierre anterior)');
+});
+
+test('razonesDe: usa las del backend y agrega el gap; sin razones del backend arma la regla base con el ratio', () => {
+  const velasSinGap = [vela('a', 99, 100), vela('b', 100.5, 101)];
+  const velasConGap = [vela('a', 99, 100), vela('b', 105, 104)];
+  assert.deepEqual(razonesDe(contrato({ razones: ['volumen 3.0× el open interest', 'bloque grande: 1,200 contratos en el día'] }), velasSinGap),
+    ['volumen 3.0× el open interest', 'bloque grande: 1,200 contratos en el día']);
+  assert.deepEqual(razonesDe(contrato(), velasConGap), ['volumen 3.0× el open interest', 'gap de precio hoy +5.0% (apertura vs cierre anterior)']);
+  assert.deepEqual(razonesDe(contrato({ ratio: null }), velasSinGap), []);
+});

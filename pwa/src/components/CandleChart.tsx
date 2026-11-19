@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Analisis, Confluencia, ContratoInusual, Cruce, EventoCalendario, Nivel, Noticia, Plan, SenalIndicador } from '../types/screener';
 import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
+import { razonesDe } from '../lib/actividad';
 
 export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
 /** Lo que la gráfica tiene dibujado en este momento (según los ojitos y el rango 3M/6M). La bitácora muestra exactamente esto. */
@@ -484,9 +485,11 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           const cx = x(c.slot);
           const cy = y(c.strike);
           const call = c.tipo === 'CALL';
+          const razones = razonesDe(c, a.velas);
           return (
-            <g key={`act${c.occ}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p>Volumen hoy <b className="num">{n0(c.volumen)}</b> contra open interest <b className="num">{n0(c.openInterest)}</b>{c.ratio != null ? <> ({c.ratio.toFixed(1)}×)</> : <> (sin open interest previo)</>}.</p>{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
+            <g key={`act${c.occ}`} aria-label={`Actividad inusual ${c.tipo} ${n2(c.strike)}: ${razones.join('; ')}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p><b>¿Por qué se marcó?</b></p><ul className="razones">{razones.map((r) => <li key={r}>{r}</li>)}</ul><p className="muted">Volumen hoy {n0(c.volumen)} contra open interest {n0(c.openInterest)}.</p>{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
               <path d={call ? `M${cx},${cy - 6} l6,10 h-12z` : `M${cx},${cy + 6} l6,-10 h-12z`} fill="var(--cyan)" stroke="var(--bg)" opacity={0.9} />
+              {capas.etiquetas && c.ratio != null && <text x={cx + 8} y={cy + 3.5} fontSize={9} fontWeight={600} fill="var(--cyan)" pointerEvents="none">{c.ratio.toFixed(1)}×</text>}
             </g>
           );
         })}

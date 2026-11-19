@@ -5,6 +5,7 @@ import type { Analisis, Noticia } from '../types/screener';
 import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
+import { razonesDe } from '../lib/actividad';
 import { nombreBroker } from '../broker/broker';
 import { ordenarNoticias } from '../lib/noticiasOrden';
 
@@ -33,7 +34,7 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
             : (
               <div className="scroll-x">
                 <table className="tbl">
-                  <thead><tr><th>Contrato</th><th>Vence</th><th className="r">Volumen</th><th className="r">Open interest</th><th className="r">Volumen / OI</th><th className="r">Prima negociada</th></tr></thead>
+                  <thead><tr><th>Contrato</th><th>Vence</th><th className="r">Volumen</th><th className="r">Open interest</th><th className="r">Volumen / OI</th><th className="r">Prima negociada</th><th>¿Por qué se marcó?</th></tr></thead>
                   <tbody>
                     {ac.inusuales.map((c) => (
                       <tr key={c.occ} title="Volumen del día mayor que los contratos abiertos: entró dinero nuevo a ese contrato">
@@ -43,6 +44,7 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
                         <td className="num r">{n0(c.openInterest)}</td>
                         <td className="num r" style={{ color: 'var(--text-strong)' }}>{c.ratio != null ? `${c.ratio.toFixed(1)}×` : '—'}</td>
                         <td className="num r">{c.primaTotal != null ? `$${n0(c.primaTotal)}` : '—'}</td>
+                        <td className="razones-celda">{razonesDe(c, a.velas).join(' · ')}</td>
                       </tr>
                     ))}
                   </tbody>

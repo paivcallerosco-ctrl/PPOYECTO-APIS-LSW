@@ -21,9 +21,35 @@ const DIA = 86400000;
 export const MIN_VOLUMEN = 100;
 // MIN_RATIO = 1 [Equipo]: volumen de hoy ≥ todo lo que estaba abierto. Es el corte típico de los "unusual options activity".
 export const MIN_RATIO = 1;
+// Umbrales de las RAZONES que se muestran en cada flecha de la gráfica (por qué se marcó el contrato) [Equipo]:
+//   RATIO_FUERTE = 5: volumen ≥ 5 veces lo abierto = apuesta muy por encima de lo normal.
+//   VECES_PROMEDIO = 5: volumen ≥ 5 veces el promedio de los contratos que operaron hoy en la cadena.
+//   BLOQUE_GRANDE = 1,000 contratos en el día (= 100,000 acciones de exposición).
+//   PRIMA_GRANDE = $1,000,000 de prima negociada en el día.
+//   DIAS_CORTO = 7: vence en una semana o menos = apuesta de muy corto plazo.
+export const RATIO_FUERTE = 5;
+export const VECES_PROMEDIO = 5;
+export const BLOQUE_GRANDE = 1000;
+export const PRIMA_GRANDE = 1_000_000;
+export const DIAS_CORTO = 7;
 const iso = (d) => d.toISOString().slice(0, 10);
 // r2: redondea a 2 decimales. x × 100 → redondea → ÷ 100 (ej. 2.456 → 245.6 → 246 → 2.46).
 const r2 = (x) => Math.round(x * 100) / 100;
+const miles = (x) => Math.round(x).toLocaleString('en-US');
+
+// razonesInusual: lista en palabras de POR QUÉ un contrato inusual se marcó. Siempre trae la de volumen / OI (es la
+// regla que lo hace inusual) y suma las demás que cumpla. promedio = volumen promedio de la cadena; hoy = 'aaaa-mm-dd'.
+export const razonesInusual = (c, promedio, hoy) => {
+    const razones = [`volumen ${r2(c.ratio).toFixed(1)}× el open interest${c.ratio >= RATIO_FUERTE ? ' (muy por encima de lo abierto)' : ''}`];
+    if (promedio > 0 && c.volumen >= VECES_PROMEDIO * promedio) razones.push(`volumen alto vs promedio de la cadena (${(c.volumen / promedio).toFixed(1)}×)`);
+    if (c.volumen >= BLOQUE_GRANDE) razones.push(`bloque grande: ${miles(c.volumen)} contratos en el día`);
+    if (c.prima_total != null && c.prima_total >= PRIMA_GRANDE) razones.push(`prima negociada ≈ $${miles(c.prima_total)} (dinero grande)`);
+    if (hoy && c.fecha_vencimiento) {
+        const dias = Math.round((Date.parse(`${c.fecha_vencimiento}T00:00:00Z`) - Date.parse(`${hoy}T00:00:00Z`)) / DIA);
+        if (dias >= 0 && dias <= DIAS_CORTO) razones.push(`vence en ${dias} día${dias === 1 ? '' : 's'} (apuesta de corto plazo)`);
+    }
+    return razones;
+};
 
 /**
  * Cálculo puro. contratos = [{ occ, tipo, strike, fecha_vencimiento, volumen, open_interest, prima }].
@@ -36,7 +62,8 @@ const r2 = (x) => Math.round(x * 100) / 100;
 //   put_call     = volumen de puts / volumen de calls  (> 1 = más gente comprando protección; < 1 = más apuestas al alza)
 // EJEMPLO: 300 contratos a $1.50 → 300 × 1.50 × 100 = $45,000 de prima pagada ese día.
 // VARIABLES: vol = volumen del día, oi = open interest, volCall / volPut = sumas por tipo.
-export const calcularActividad = (contratos) => {
+// hoy (opcional, 'aaaa-mm-dd') = para la razón "vence pronto".
+export const calcularActividad = (contratos, hoy = null) => {
     const lista = (contratos ?? []).map((c) => {
         const vol = Number(c.volumen) || 0;
         const oi = Number(c.open_interest) || 0;
@@ -46,11 +73,14 @@ export const calcularActividad = (contratos) => {
     const suma = (tipo, campo) => lista.filter((c) => c.tipo === tipo).reduce((s, c) => s + c[campo], 0);
     const volCall = suma('CALL', 'volumen');
     const volPut = suma('PUT', 'volumen');
+    // Promedio de volumen de los contratos que sí operaron hoy (para la razón "volumen alto vs promedio")
+    const operados = lista.filter((c) => c.volumen > 0);
+    const promedio = operados.length ? operados.reduce((s, c) => s + c.volumen, 0) / operados.length : 0;
     // Inusual = volumen ≥ 100 Y con OI reportado Y ratio ≥ 1. Se ordena del ratio más alto al más bajo (empate: más volumen).
     const inusuales = lista
         .filter((c) => c.volumen >= MIN_VOLUMEN && c.open_interest > 0 && c.ratio >= MIN_RATIO)
         .sort((a, b) => b.ratio - a.ratio || b.volumen - a.volumen)
-        .map((c) => ({ ...c, ratio: r2(c.ratio) }));
+        .map((c) => ({ ...c, ratio: r2(c.ratio), razones: razonesInusual(c, promedio, hoy) }));
     return {
         volumen_calls: volCall,
         volumen_puts: volPut,
@@ -99,7 +129,7 @@ export const obtenerActividad = async (query = {}, ahora = new Date()) => {
             prima: bid != null && ask != null ? (Number(bid) + Number(ask)) / 2 : (snap?.latestTrade?.p ?? null),
         });
     }
-    const r = calcularActividad(contratos);
+    const r = calcularActividad(contratos, desde);
     return {
         ticker, desde, hasta, contratos: contratos.length,
         criterio: `volumen del día ≥ ${MIN_VOLUMEN} contratos y volumen / open interest ≥ ${MIN_RATIO}`,

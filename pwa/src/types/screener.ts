@@ -110,7 +110,8 @@ export interface CalendarioEmpresa {
 }
 
 /** Actividad de opciones (volumen contra open interest). */
-export interface ContratoInusual { occ: string; tipo: 'CALL' | 'PUT'; strike: number; vence: string; volumen: number; openInterest: number; ratio: number | null; primaTotal: number | null }
+/** razones = por qué se marcó (las calcula el backend: volumen vs OI, vs promedio, bloque, prima, vence pronto). */
+export interface ContratoInusual { occ: string; tipo: 'CALL' | 'PUT'; strike: number; vence: string; volumen: number; openInterest: number; ratio: number | null; primaTotal: number | null; razones: string[] }
 export interface ActividadOpciones {
   volumenCalls: number;
   volumenPuts: number;
