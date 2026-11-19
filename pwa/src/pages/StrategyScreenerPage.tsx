@@ -30,6 +30,7 @@ import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
 import Semaforo from '../components/Semaforo';
 import ComoFunciona from '../components/ComoFunciona';
+import ProximosDias from '../components/ProximosDias';
 import { semaforo } from '../lib/semaforo';
 import BackspreadPage from './backspreadPage';
 
@@ -357,6 +358,7 @@ export default function StrategyScreenerPage() {
               ? <ScoreBreakdown ev={ev} config={config} />
               : <section className="panel" aria-label="Desglose de la calificación"><p className="muted" style={{ margin: 12, fontSize: 12.5 }}>Aquí aparece cómo se calificó el contrato con los cores.</p></section>}
           </div>
+          {ev && aSel && <ProximosDias plan={ev.plan} calendario={aSel.calendario} />}
         </section>}
 
         {a && <Bitacora a={a} visibles={visibles} resaltado={resaltado} onResaltar={setResaltado} />}

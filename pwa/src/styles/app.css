@@ -432,3 +432,10 @@ svg text { font-family: var(--font-mono); }
 .como-tabs button.on { background: var(--accent-soft); color: var(--text-strong); }
 .como-tabs i { width: 8px; height: 8px; border-radius: 2px; }
 @media (max-width: 700px) { .como-tarjeta { right: auto; left: 0; width: min(292px, calc(100vw - 32px)); } }
+/* Mejor entrada en los próximos 15 días (components/ProximosDias.tsx) */
+.proximos { margin: 10px 12px 12px; }
+.proximos-nota { margin: 6px 12px 8px; font-size: 12px; line-height: 1.45; }
+.proximos-nota .proy, .tag.proy { color: var(--amber); }
+.tag.proy { border-color: var(--amber); }
+.proximos tr.mejor-fila td { background: rgba(47, 191, 113, .12); font-weight: 600; }
+.proximos-mejor { margin: 8px 12px 12px; font-size: 12.5px; color: var(--text-strong); }
