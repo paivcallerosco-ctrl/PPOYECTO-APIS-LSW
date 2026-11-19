@@ -208,6 +208,7 @@ export default function StrategyScreenerPage() {
       {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} /></main>}
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
+      {vista === 'clase' && <main className="page"><BackspreadPage /></main>}
       {vista === 'screener' && <main className="page">
         {!a && (
           <section className="panel" aria-live="polite" style={{ padding: 16 }}>
