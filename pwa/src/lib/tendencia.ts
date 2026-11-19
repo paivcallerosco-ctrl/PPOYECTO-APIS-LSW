@@ -10,7 +10,7 @@
 // [Equipo] = regla que eligió el equipo (se puede ajustar sin romper nada).
 // =====================================================================================================
 import type { Cruce, Vela } from '../types/screener';
-import { ema } from './matematica';
+import { VELAS_CONFIRMACION, confirmar, ema } from './matematica';
 
 /** Parámetros fijos que la interfaz muestra tal cual. */
 // Parámetros fijos [Estándar]: media corta 20 días (~1 mes bursátil), media larga 50 (~2.5 meses), ADX 14
@@ -65,23 +65,34 @@ export const bollingerPctB = (cierres: number[], n = 20, k = 2): number => {
 export const puntajeTendencia = (m20: number, m50: number, spot: number): number =>
   Math.max(-1, Math.min(1, Math.tanh((m20 / m50 - 1) * 12) * 0.75 + (spot > m20 ? 0.25 : -0.25)));
 
-// FIC: Señales de cruce SMA20/SMA50: arriba = COMPRA, abajo = VENTA. Se ignoran cruces a menos de 5 días del anterior.
-// FIC: SMA20/SMA50 crossover signals, debounced by 5 bars.
+// FIC: Señales de cruce SMA20/SMA50 CONFIRMADAS: arriba = COMPRA, abajo = VENTA, marcadas VELAS_CONFIRMACION velas
+// después del cruce (ver matematica.ts). FIC: Confirmed SMA20/SMA50 crossover signals.
 // crucesMedias: COMPRA cuando la SMA20 pasa de estar abajo (o igual) a estar arriba de la SMA50; VENTA al revés.
-// Se ignora un cruce a menos de 5 velas del anterior [Equipo] para no marcar "ruido" cuando las medias van pegadas.
-// precio de la señal: mínimo de la vela en COMPRA y máximo en VENTA (para dibujar el triángulo por fuera de la vela).
-export const crucesMedias = (velas: Vela[], m20: (number | null)[], m50: (number | null)[]): Cruce[] => {
+// Se ignora un cruce a menos de 5 velas del cruce anterior [Equipo] para no marcar "ruido" cuando las medias van pegadas.
+// La señal (idx) va en la vela de confirmación y solo si la SMA20 se quedó del mismo lado; idxCruce = vela del cruce.
+// precio de la señal: mínimo de la vela de confirmación en COMPRA y máximo en VENTA (para dibujar el triángulo por fuera).
+export const crucesMedias = (velas: Vela[], m20: (number | null)[], m50: (number | null)[], confirmacion = VELAS_CONFIRMACION): Cruce[] => {
   const out: Cruce[] = [];
+  let ultimoCruce = -Infinity;
+  const arriba = (k: number) => m20[k] != null && m50[k] != null && m20[k]! > m50[k]!;
+  const abajo = (k: number) => m20[k] != null && m50[k] != null && m20[k]! < m50[k]!;
   for (let i = 1; i < velas.length; i++) {
     const a0 = m20[i - 1];
     const b0 = m50[i - 1];
     const a1 = m20[i];
     const b1 = m50[i];
     if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
-    const prev = out[out.length - 1];
-    if (prev && i - prev.idx < 5) continue;
-    if (a0 <= b0 && a1 > b1) out.push({ idx: i, tipo: 'COMPRA', precio: velas[i].l, motivo: 'SMA20 cruza arriba de SMA50' });
-    if (a0 >= b0 && a1 < b1) out.push({ idx: i, tipo: 'VENTA', precio: velas[i].h, motivo: 'SMA20 cruza abajo de SMA50' });
+    const compra = a0 <= b0 && a1 > b1;
+    const venta = a0 >= b0 && a1 < b1;
+    if (!compra && !venta) continue;
+    if (i - ultimoCruce < 5) continue;
+    ultimoCruce = i;
+    const j = confirmar(i, confirmacion, velas.length, compra ? arriba : abajo);
+    if (j == null) continue;
+    const despues = confirmacion ? ` y se sostuvo ${confirmacion} velas (confirmada el ${velas[j].fecha})` : '';
+    out.push(compra
+      ? { idx: j, idxCruce: i, tipo: 'COMPRA', precio: velas[j].l, motivo: `SMA20 cruzó arriba de SMA50 el ${velas[i].fecha}${despues}` }
+      : { idx: j, idxCruce: i, tipo: 'VENTA', precio: velas[j].h, motivo: `SMA20 cruzó abajo de SMA50 el ${velas[i].fecha}${despues}` });
   }
   return out;
 };

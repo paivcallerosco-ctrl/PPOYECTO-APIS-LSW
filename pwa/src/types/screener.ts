@@ -44,7 +44,10 @@ export interface Confluencia {
 }
 
 export interface Cruce {
+  /** Vela de la SEÑAL: la de confirmación (VELAS_CONFIRMACION velas después del cruce, si el cruce se sostuvo) */
   idx: number;
+  /** Vela donde las medias se cruzaron de verdad */
+  idxCruce: number;
   tipo: 'COMPRA' | 'VENTA';
   precio: number;
   motivo: string;

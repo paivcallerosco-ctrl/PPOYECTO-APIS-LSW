@@ -10,6 +10,7 @@ import type { Analisis, Confluencia, ContratoInusual, Cruce, EventoCalendario, N
 import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
 import { razonesDe } from '../lib/actividad';
+import { VELAS_CONFIRMACION } from '../lib/matematica';
 
 export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
 /** Lo que la gráfica tiene dibujado en este momento (según los ojitos y el rango 3M/6M). La bitácora muestra exactamente esto. */
@@ -409,8 +410,12 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
               const yi = y(a.sma20[c.idx] ?? c.precio);
               const yt = compra ? y(a.velas[c.idx].l) + 14 : y(a.velas[c.idx].h) - 14;
               const resalta = resaltado?.tipo === 'cruce' && resaltado.idx === c.idx; // desde la bitácora
+              // Cruce real (punto hueco) → señal confirmada VELAS_CONFIRMACION velas después (círculo + triángulo)
+              const xc = c.idxCruce >= ini ? x(c.idxCruce - ini) : null;
+              const ycz = y(a.sma20[c.idxCruce] ?? c.precio);
               return (
-                <g key={`c${c.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>SEÑAL DE {c.tipo} · {fechaLarga(a.velas[c.idx].fecha)}</h4><p>{c.motivo}</p><p className="muted">Cierre {n2(a.velas[c.idx].c)} · SMA20 {a.sma20[c.idx] != null ? n2(a.sma20[c.idx]!) : '—'} · SMA50 {a.sma50[c.idx] != null ? n2(a.sma50[c.idx]!) : '—'}</p></>)} onMouseLeave={() => setTip(null)}>
+                <g key={`c${c.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>SEÑAL DE {c.tipo} CONFIRMADA · {fechaLarga(a.velas[c.idx].fecha)}</h4><p>{c.motivo}</p><p className="muted">Cruce el {fechaLarga(a.velas[c.idxCruce].fecha)} (punto hueco); la señal se marca {VELAS_CONFIRMACION} velas después si el cruce se sostiene.</p><p className="muted">Cierre {n2(a.velas[c.idx].c)} · SMA20 {a.sma20[c.idx] != null ? n2(a.sma20[c.idx]!) : '—'} · SMA50 {a.sma50[c.idx] != null ? n2(a.sma50[c.idx]!) : '—'}</p></>)} onMouseLeave={() => setTip(null)}>
+                  {xc != null && <><circle cx={xc} cy={ycz} r={3} fill="var(--bg)" stroke={compra ? 'var(--up)' : 'var(--down)'} opacity={0.8} /><line x1={xc} y1={ycz} x2={cx} y2={yi} stroke={compra ? 'var(--up)' : 'var(--down)'} strokeDasharray="2 2" opacity={0.7} /></>}
                   <circle cx={cx} cy={yi} r={resalta ? 11 : 7} fill="none" stroke={compra ? 'var(--up)' : 'var(--down)'} strokeWidth={resalta ? 3 : 1.5} />
                   <path d={compra ? `M${cx},${yt - 6} l6,9 h-12z` : `M${cx},${yt + 6} l6,-9 h-12z`} fill={compra ? 'var(--up)' : 'var(--down)'} />
                   {capas.etiquetas && <text x={cx} y={compra ? yt + 15 : yt - 9} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={compra ? 'var(--up)' : 'var(--down)'}>{compra ? 'COMPRA' : 'VENTA'}</text>}
