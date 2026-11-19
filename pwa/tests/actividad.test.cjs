@@ -2,7 +2,7 @@
 // las razones que manda el backend. Correr con: npm test (en pwa/)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { gapDelDia, razonGap, razonesDe, GAP_MIN } = require('../.test-build/lib/actividad.js');
+const { gapDelDia, razonGap, razonesDe, gapAplica, GAP_MIN } = require('../.test-build/lib/actividad.js');
 
 const vela = (fecha, o, c) => ({ fecha, o, h: Math.max(o, c) + 1, l: Math.min(o, c) - 1, c, v: 1e6 });
 const contrato = (extra = {}) => ({ occ: 'X', tipo: 'CALL', strike: 100, vence: '2026-12-18', volumen: 900, openInterest: 300, ratio: 3, primaTotal: null, razones: [], ...extra });
@@ -26,4 +26,15 @@ test('razonesDe: usa las del backend y agrega el gap; sin razones del backend ar
     ['volumen 3.0× el open interest', 'bloque grande: 1,200 contratos en el día']);
   assert.deepEqual(razonesDe(contrato(), velasConGap), ['volumen 3.0× el open interest', 'gap de precio hoy +5.0% (apertura vs cierre anterior)']);
   assert.deepEqual(razonesDe(contrato({ ratio: null }), velasSinGap), []);
+});
+
+test('el gap de hoy cuenta solo en la misma dirección: gap bajista ↔ puts, gap alcista ↔ calls', () => {
+  const gapArriba = [vela('a', 99, 100), vela('b', 105, 104)];
+  const gapAbajo = [vela('a', 99, 100), vela('b', 96, 97)];
+  assert.equal(gapAplica({ tipo: 'CALL' }, gapArriba), true);
+  assert.equal(gapAplica({ tipo: 'PUT' }, gapArriba), false);
+  assert.equal(gapAplica({ tipo: 'PUT' }, gapAbajo), true);
+  assert.equal(gapAplica({ tipo: 'CALL' }, gapAbajo), false);
+  assert.deepEqual(razonesDe(contrato({ tipo: 'PUT' }), gapArriba), ['volumen 3.0× el open interest']);
+  assert.match(razonesDe(contrato({ tipo: 'PUT' }), gapAbajo).at(-1), /gap de precio hoy −4.0%/);
 });

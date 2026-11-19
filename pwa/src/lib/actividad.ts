@@ -22,11 +22,22 @@ export const razonGap = (velas: Vela[]): string | null => {
 };
 
 /**
- * Todas las razones de un contrato: las del backend + el gap del día. Si el backend es viejo y no manda razones,
- * se arma la regla base con el ratio que sí llega (nunca se inventan datos).
+ * ¿El gap de HOY es razón de este contrato? Regla [Equipo]: los contratos de la lista se negociaron hoy (el día del
+ * gap) y el gap cuenta solo si va en la MISMA dirección que el contrato: gap bajista ↔ PUT (apuesta a la baja),
+ * gap alcista ↔ CALL (apuesta al alza). Un put con gap alcista no se marca por el gap.
+ */
+export const gapAplica = (c: Pick<ContratoInusual, 'tipo'>, velas: Vela[]): boolean => {
+  const g = gapDelDia(velas);
+  if (g == null || Math.abs(g) < GAP_MIN) return false;
+  return g < 0 ? c.tipo === 'PUT' : c.tipo === 'CALL';
+};
+
+/**
+ * Todas las razones de un contrato: las del backend + el gap del día cuando aplica a ese contrato (gapAplica).
+ * Si el backend es viejo y no manda razones, se arma la regla base con el ratio que sí llega (nunca se inventan datos).
  */
 export const razonesDe = (c: ContratoInusual, velas: Vela[]): string[] => {
   const base = c.razones.length ? c.razones : c.ratio != null ? [`volumen ${c.ratio.toFixed(1)}× el open interest`] : [];
-  const gap = razonGap(velas);
+  const gap = gapAplica(c, velas) ? razonGap(velas) : null;
   return gap ? [...base, gap] : base;
 };

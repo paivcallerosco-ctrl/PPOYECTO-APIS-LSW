@@ -6,6 +6,7 @@ import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
 import { razonesDe } from '../lib/actividad';
+import { detectarGaps, etiquetaGap } from '../lib/gaps';
 import { nombreBroker } from '../broker/broker';
 import { ordenarNoticias } from '../lib/noticiasOrden';
 
@@ -18,6 +19,8 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
     : [...a.noticias].reverse();
   const ac = a.actividad;
   const broker = nombreBroker();
+  // Gap de hoy: evento inusual de precio por sí mismo (aunque ningún contrato haya salido inusual)
+  const gapHoy = detectarGaps(a.velas.slice(-2))[0] ?? null;
   return (
     <div className="bottom">
       <section className="panel inst" aria-label="Actividad inusual de opciones">
@@ -27,6 +30,12 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
             {ac ? <>Hoy: {n0(ac.volumenCalls)} calls y {n0(ac.volumenPuts)} puts negociadas · Put/Call {ac.putCall != null ? n2(ac.putCall) : '—'}</> : `Opciones de ${broker}`}
           </span>
         </div>
+        {gapHoy && (
+          <p className={`evento-gap ${gapHoy.tipo === 'ALCISTA' ? 'up' : 'down'}`} role="status">
+            <b>Evento inusual de hoy: {etiquetaGap(gapHoy)}</b> — abrió en {n2(gapHoy.apertura)} contra el cierre anterior de {n2(gapHoy.cierrePrevio)}
+            ({gapHoy.rellenado ? 'ya se rellenó hoy' : 'sigue abierto'}). Cuenta como razón solo para los {gapHoy.tipo === 'ALCISTA' ? 'calls (gap alcista ↔ calls)' : 'puts (gap bajista ↔ puts)'}.
+          </p>
+        )}
         {!ac
           ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>{broker === 'Alpaca' ? 'No llegaron los datos de opciones de esta empresa.' : `Sin datos: ${broker} no entregó la actividad de opciones de esta empresa.`}</p>
           : !ac.inusuales.length

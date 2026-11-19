@@ -7,9 +7,10 @@
 // FIC: Pure-SVG candlestick chart with collision-free labels and draggable entry/exit callouts.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Analisis, Confluencia, ContratoInusual, Cruce, EventoCalendario, Nivel, Noticia, Plan, SenalIndicador } from '../types/screener';
+import type { Gap } from '../lib/gaps';
 import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
-import { razonesDe } from '../lib/actividad';
+import { gapAplica, razonesDe } from '../lib/actividad';
 import { VELAS_CONFIRMACION } from '../lib/matematica';
 import type { ResultadoProyeccion } from './TablaProyeccion';
 import { VELAS_PROYECCION } from '../lib/proyeccionVelas';
@@ -25,6 +26,8 @@ export interface Visibles {
   noticias: Noticia[];
   inusuales: ContratoInusual[];
   calendario: EventoCalendario[];
+  /** Gaps ≥ 2% del rango visible (evento inusual de precio) */
+  gaps: Gap[];
 }
 export interface Resaltado { tipo: 'news' | 'cruce' | 'indicador'; idx: number }
 
@@ -263,8 +266,9 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
       noticias: capas.noticias ? noticias : [],
       inusuales: inusuales.map(({ slot: _s, despues: _d, ...c }) => c),
       calendario: capas.calendario ? cal.map(({ slot: _s, ...e }) => e) : [],
+      gaps: capas.gaps ? detectarGaps(a.velas).filter((g) => g.idx - 1 >= ini) : [],
     });
-  }, [a, ini, pMin, pMax, futuro, capas.sr, capas.tendencia, capas.indicadores, capas.noticias, capas.actividad, capas.calendario]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [a, ini, pMin, pMax, futuro, capas.sr, capas.tendencia, capas.indicadores, capas.noticias, capas.actividad, capas.calendario, capas.gaps]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- etiquetas del eje derecho (sin encimarse) ----------
   const crudas: Omit<Etiqueta, 'y'>[] = [];
@@ -592,7 +596,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           const call = c.tipo === 'CALL';
           const razones = razonesDe(c, a.velas);
           return (
-            <g key={`act${c.occ}`} aria-label={`Actividad inusual ${c.tipo} ${n2(c.strike)}: ${razones.join('; ')}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p><b>¿Por qué se marcó?</b></p><ul className="razones">{razones.map((r) => <li key={r}>{r}</li>)}</ul><p className="muted">Volumen hoy {n0(c.volumen)} contra open interest {n0(c.openInterest)}.</p>{gapHoy && <p className="muted">Hoy hubo {etiquetaGap(gapHoy)}: está marcado en la gráfica (franja junto a la última vela).</p>}{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
+            <g key={`act${c.occ}`} aria-label={`Actividad inusual ${c.tipo} ${n2(c.strike)}: ${razones.join('; ')}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p><b>¿Por qué se marcó?</b></p><ul className="razones">{razones.map((r) => <li key={r}>{r}</li>)}</ul><p className="muted">Volumen hoy {n0(c.volumen)} contra open interest {n0(c.openInterest)}.</p>{gapHoy && <p className="muted">Hoy hubo {etiquetaGap(gapHoy)} (marcado en la gráfica). {gapAplica(c, a.velas) ? `Cuenta como razón de este ${c.tipo.toLowerCase()}: va en la misma dirección.` : `No cuenta para este ${c.tipo.toLowerCase()}: el gap va en la dirección contraria (gap bajista ↔ puts, alcista ↔ calls).`}</p>}{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
               <path d={call ? `M${cx},${cy - 6} l6,10 h-12z` : `M${cx},${cy + 6} l6,-10 h-12z`} fill="var(--cyan)" stroke="var(--bg)" opacity={0.9} />
               {capas.etiquetas && c.ratio != null && reservar(cajaTexto(cx + 8, cy + 3.5, `${c.ratio.toFixed(1)}×`, 9)) && <text x={cx + 8} y={cy + 3.5} fontSize={9} fontWeight={600} fill="var(--cyan)" pointerEvents="none">{c.ratio.toFixed(1)}×</text>}
             </g>

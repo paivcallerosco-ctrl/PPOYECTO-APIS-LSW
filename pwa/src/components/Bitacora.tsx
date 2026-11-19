@@ -101,6 +101,16 @@ const filasDe = (a: Analisis, v: Visibles): Fila[] => {
     });
   }
 
+  // Gaps ≥ 2%: evento inusual de PRECIO (lo pidió el profesor); misma lista que dibuja la gráfica
+  for (const g of v.gaps ?? []) {
+    const alcista = g.tipo === 'ALCISTA';
+    filas.push({
+      clave: `gap-${g.fecha}`, fecha: g.fecha, core: 'actividad', senal: `Gap ${alcista ? '↑' : '↓'} ${alcista ? '+' : '−'}${(Math.abs(g.pct) * 100).toFixed(1)}%`,
+      tono: alcista ? 'up' : 'down', nivel: null, precio: g.apertura,
+      detalle: `evento inusual de precio: cierre anterior ${n2(g.cierrePrevio)} → apertura ${n2(g.apertura)} · ${g.rellenado ? `rellenado el ${g.rellenado}` : 'sigue abierto'}`,
+    });
+  }
+
   v.noticias.forEach((n, i) => {
     filas.push({
       clave: `not-${i}-${n.fecha}`, fecha: n.fecha, core: 'noticias', senal: `${n.tipo.toLowerCase()} · ${n.tono.toLowerCase()}`,

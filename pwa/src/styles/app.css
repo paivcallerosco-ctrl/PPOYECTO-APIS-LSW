@@ -443,3 +443,4 @@ svg text { font-family: var(--font-mono); }
 .proy-tabla { margin: 0 12px 10px; font-size: 12.5px; }
 .proy-tabla summary { cursor: pointer; padding: 6px 0; }
 .proy-tabla .amber { color: var(--amber); }
+.evento-gap { margin: 8px 12px 0; padding: 6px 8px; font-size: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2, transparent); }
