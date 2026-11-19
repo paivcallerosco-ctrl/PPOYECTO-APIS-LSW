@@ -95,8 +95,8 @@ export default function RecomendacionesMercado({ onAbrir, onTickers }: Props) {
                 {lista.map((x, i) => (
                   <button key={x.ticker} type="button" className="mreco-empresa" onClick={() => onAbrir(x.ticker, e.id)}
                     title={x.motivo ?? ''} aria-label={`${x.ticker}, ${e.nombre}: abrir en el Screener con el contrato listo`}>
-                    <span className="mreco-lugar num">{i + 1}</span>
-                    <Semaforo s={semaforoPuntaje(x.puntaje)} />
+                    {/* El semáforo va dentro de la celda del lugar para no cambiar las columnas de la fila */}
+                    <span className="mreco-lugar num">{i + 1} <Semaforo s={semaforoPuntaje(x.puntaje)} /></span>
                     <span className="mreco-tk">
                       <b className="num">{x.ticker}</b>
                       <span className="num muted">{precioDe(x)}</span>

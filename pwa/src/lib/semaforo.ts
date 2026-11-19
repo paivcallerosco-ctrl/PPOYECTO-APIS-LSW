@@ -31,6 +31,8 @@ export interface Semaforo {
 }
 
 const pct0 = (x: number) => `${Math.round(x * 100)}%`;
+// Compatibilidad con 1 decimal TRUNCADO: 61.96 se muestra 61.9 (redondeado diría "62.0" y parecería que sí llega a 62).
+const c1 = (x: number) => (Math.floor(x * 10) / 10).toFixed(1);
 
 /**
  * Semáforo de una estrategia. ev = su evaluación (null si no hay contrato). descartada = motivo del recomendador
@@ -49,16 +51,16 @@ export const semaforo = (ev: Evaluacion | null, extra: { descartada?: string | n
     return { luz: 'ROJO', titulo: 'No cumple', motivo: `liquidez baja (${liq.sub.toFixed(0)}/100, mínimo ${U.liquidezMinima}): la orden se llenaría caro o no se llenaría` };
   }
   if (ev.compatibilidad < U.compatMinima) {
-    return { luz: 'ROJO', titulo: 'No cumple', motivo: `compatibilidad ${ev.compatibilidad.toFixed(1)} (mínimo ${U.compatMinima})` };
+    return { luz: 'ROJO', titulo: 'No cumple', motivo: `compatibilidad ${c1(ev.compatibilidad)} (mínimo ${U.compatMinima})` };
   }
   const avisos: string[] = [];
-  if (ev.compatibilidad < U.compatVerde) avisos.push(`compatibilidad media ${ev.compatibilidad.toFixed(1)} (verde desde ${U.compatVerde})`);
+  if (ev.compatibilidad < U.compatVerde) avisos.push(`compatibilidad media ${c1(ev.compatibilidad)} (verde desde ${U.compatVerde})`);
   if (ev.mc.probabilidad < U.probVerde) avisos.push(`probabilidad de ganar ${pct0(ev.mc.probabilidad)} (verde desde ${pct0(U.probVerde)})`);
   if (!ev.plan.cotizado) avisos.push('alguna pata sin cotización real (precio estimado)');
   const sinDatos = ev.puntajes.filter((p) => p.sinDatos).length;
   if (sinDatos >= U.coresSinDatos) avisos.push(`${sinDatos} cores sin datos (calificación parcial)`);
   if (avisos.length) return { luz: 'AMARILLO', titulo: 'Cumple con advertencias', motivo: avisos.join(' · ') };
-  return { luz: 'VERDE', titulo: 'Cumple', motivo: `compatibilidad ${ev.compatibilidad.toFixed(1)} y probabilidad de ganar ${pct0(ev.mc.probabilidad)}, sin vetos` };
+  return { luz: 'VERDE', titulo: 'Cumple', motivo: `compatibilidad ${c1(ev.compatibilidad)} y probabilidad de ganar ${pct0(ev.mc.probabilidad)}, sin vetos` };
 };
 
 /**

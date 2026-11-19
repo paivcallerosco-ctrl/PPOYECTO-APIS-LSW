@@ -160,7 +160,8 @@
 }
 .mreco-empresa:hover { border-color: var(--accent); background: var(--panel-3); }
 .mreco-empresa:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mreco-lugar { color: var(--dim); font-size: 11px; }
+.mreco-lugar { color: var(--dim); font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+.mreco-lugar .semaforo > i { margin-top: 0; width: 9px; height: 9px; }
 .mreco-tk { display: flex; flex-direction: column; gap: 2px; }
 .mreco-tk b { color: var(--text-strong); font-size: 13px; }
 .mreco-tk span { font-size: 11px; }
