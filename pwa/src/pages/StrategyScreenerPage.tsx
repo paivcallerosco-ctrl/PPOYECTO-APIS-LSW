@@ -4,7 +4,7 @@
 // contrato del recomendador ya armado. También se puede escribir cualquier ticker en el buscador de arriba.
 // Si los datos de la empresa no llegan, se muestra el motivo y un botón para reintentar (no hay datos de demostración).
 // FIC: Single strategy-screener page (3 modes) with real data only.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { nombreBroker } from '../broker/broker';
 import type { CoreConfig, Evaluacion, Modo, PlanInput, StrategyId } from '../types/screener';
 import TopBar, { type Vista } from '../components/TopBar';
@@ -26,7 +26,7 @@ import useRecomendaciones, { limpiarRecomendaciones } from '../hooks/useRecomend
 import type { FilaRecomendada } from '../lib/recomendador';
 import { analizar } from '../lib/analisis';
 import { configInicial, evaluar, lecturas } from '../lib/cores';
-import { ESTRATEGIAS, colorEstrategia, construirPlan } from '../lib/strategies';
+import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
 import Semaforo from '../components/Semaforo';
 import ComoFunciona from '../components/ComoFunciona';
@@ -158,13 +158,6 @@ export default function StrategyScreenerPage() {
   const datosSel = seleccion.ticker === ticker ? mercado.datos : datosDe(seleccion.ticker);
   const aSel = datosSel ? analizar(datosSel) : null;
   const ev = aSel && seleccion.fila?.override ? evaluar(aSel, seleccion.estrategia, config, { ...seleccion.fila.override, ...override }) : null;
-  // Tabla de los próximos N días: si un día el contrato ya vencería, se rola al siguiente vencimiento con cadena REAL ya
-  // cargada. Mismo contrato del recomendador (y lo editado en el panel) con otro vencimiento; los strikes se vuelven a
-  // elegir en la cadena de esa fecha (por delta), igual que el plan original.
-  const planPara = useCallback((vence: string) => {
-    if (!aSel || !seleccion.fila?.override) return null;
-    return construirPlan(aSel, seleccion.estrategia, { ...seleccion.fila.override, ...override, vence, strikePrincipal: undefined, strikeSecundario: undefined });
-  }, [aSel, seleccion.estrategia, seleccion.fila, override]);
   // Lo que se guarda: el body del recomendador tal cual si no se cambió nada en el panel; si se cambió, el que arma la pantalla
   const bodyBackend = seleccion.fila?.body && Object.keys(override).length === 0 ? seleccion.fila.body : null;
 
@@ -365,7 +358,7 @@ export default function StrategyScreenerPage() {
               ? <ScoreBreakdown ev={ev} config={config} />
               : <section className="panel" aria-label="Desglose de la calificación"><p className="muted" style={{ margin: 12, fontSize: 12.5 }}>Aquí aparece cómo se calificó el contrato con los cores.</p></section>}
           </div>
-          {ev && aSel && <ProximosDias plan={ev.plan} calendario={aSel.calendario} vencimientos={Object.keys(aSel.cadenas)} planPara={planPara} />}
+          {ev && aSel && <ProximosDias plan={ev.plan} calendario={aSel.calendario} />}
         </section>}
 
         {a && <Bitacora a={a} visibles={visibles} resaltado={resaltado} onResaltar={setResaltado} />}
