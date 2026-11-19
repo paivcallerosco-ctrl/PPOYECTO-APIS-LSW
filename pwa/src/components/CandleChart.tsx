@@ -11,8 +11,12 @@ import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes 
 import { n0, n2 } from '../lib/format';
 import { razonesDe } from '../lib/actividad';
 import { VELAS_CONFIRMACION } from '../lib/matematica';
+import { proyeccionPrecio } from '../lib/proyeccion';
 
-export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
+// Color del cono de proyección (Monte Carlo): azul claro, distinto de medias, soportes y la operación
+const COLOR_CONO = '#8ab4f8';
+
+export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas' | 'proyeccion', boolean>;
 /** Lo que la gráfica tiene dibujado en este momento (según los ojitos y el rango 3M/6M). La bitácora muestra exactamente esto. */
 export interface Visibles {
   sr: Nivel[];
@@ -111,6 +115,15 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     const minimo = iso(sumarDias(deIso(ultima), 21));
     return habilesEntre(ultima, finPlan > minimo ? iso(sumarDias(deIso(finPlan), 4)) : minimo).slice(0, 50);
   }, [plan, ultima]);
+
+  // Cono de proyección Monte Carlo (solo visual): percentiles 10/50/90 del precio por día hábil hasta el vencimiento del
+  // contrato, con la IV del plan. Se mide cuánto tarda en calcularse (se muestra en la etiqueta).
+  const cono = useMemo(() => {
+    if (!plan) return null;
+    const t0 = performance.now();
+    const pts = proyeccionPrecio(a.spot, plan.iv, ultima, futuro.filter((f) => f <= plan.fechaFin), a.perfil.ticker);
+    return { pts, ms: performance.now() - t0, iv: plan.iv };
+  }, [a.spot, a.perfil.ticker, plan?.iv, plan?.fechaFin, ultima, futuro]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const slots = velas.length + futuro.length;
   const plotW = ancho - PAD_L - PAD_R;
@@ -301,11 +314,11 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     const estiloArrastre = { cursor: arrastrando ? 'grabbing' : 'grab', touchAction: 'none' as const };
     op = (
       <g>
-        <rect x={xE} y={yTop} width={Math.max(0, xS - xE)} height={PRICE_H} fill="var(--down)" opacity={0.05} />
+        <rect x={xE} y={yTop} width={Math.max(0, xS - xE)} height={PRICE_H} fill="var(--down)" opacity={0.05} pointerEvents="none" />
         {plan.zonasGanancia.map(([lo, hi], k) => {
           const y1 = y(Math.min(hi, pMax));
           const y2 = y(Math.max(lo, pMin));
-          return y2 > y1 ? <rect key={k} x={xE} y={y1} width={Math.max(0, xS - xE)} height={y2 - y1} fill="var(--up)" opacity={0.11} /> : null;
+          return y2 > y1 ? <rect key={k} x={xE} y={y1} width={Math.max(0, xS - xE)} height={y2 - y1} fill="var(--up)" opacity={0.11} pointerEvents="none" /> : null;
         })}
         {bes.map((b) => <line key={`be${b}`} x1={xE} x2={xEje} y1={y(b)} y2={y(b)} stroke="var(--amber)" strokeDasharray="2 3" strokeWidth={1.2} />)}
         {[...new Set(strikes)].map((k) => {
@@ -385,6 +398,30 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           const h = (v.v / vMax) * (VOL_H - 6);
           return <rect key={`v${i}`} x={x(i) - sw * 0.36} y={yAxis - h} width={Math.max(1, sw * 0.72)} height={h} fill={v.c >= v.o ? 'var(--up)' : 'var(--down)'} opacity={0.4} />;
         })}
+
+        {/* cono de proyección Monte Carlo (zona futura): banda P10–P90 y línea punteada P50; cada día tiene su tooltip */}
+        {capas.proyeccion && cono && cono.pts.length > 0 && (() => {
+          const lim = (v: number) => Math.min(yTop + PRICE_H, Math.max(yTop, y(v)));
+          const pts = cono.pts.map((p) => ({ ...p, cx: x(slotDe(p.fecha) ?? slots - 1) }));
+          const banda = [`${xHoy},${lim(a.spot)}`, ...pts.map((p) => `${p.cx},${lim(p.p90)}`), ...[...pts].reverse().map((p) => `${p.cx},${lim(p.p10)}`)].join(' ');
+          const media = [`${xHoy},${lim(a.spot)}`, ...pts.map((p) => `${p.cx},${lim(p.p50)}`)].join(' ');
+          const ult = pts[pts.length - 1];
+          return (
+            <g aria-label="Cono de proyección Monte Carlo">
+              <polygon points={banda} fill={COLOR_CONO} opacity={0.13} pointerEvents="none" />
+              <polyline points={media} fill="none" stroke={COLOR_CONO} strokeWidth={1.5} strokeDasharray="5 3" pointerEvents="none" />
+              <polyline points={[`${xHoy},${lim(a.spot)}`, ...pts.map((p) => `${p.cx},${lim(p.p90)}`)].join(' ')} fill="none" stroke={COLOR_CONO} strokeWidth={0.8} opacity={0.6} pointerEvents="none" />
+              <polyline points={[`${xHoy},${lim(a.spot)}`, ...pts.map((p) => `${p.cx},${lim(p.p10)}`)].join(' ')} fill="none" stroke={COLOR_CONO} strokeWidth={0.8} opacity={0.6} pointerEvents="none" />
+              {capas.etiquetas && <text x={xZonaFut + 4} y={yTop + 24} fontSize={9.5} fill={COLOR_CONO} pointerEvents="none">Proyección (Monte Carlo, IV {(cono.iv * 100).toFixed(0)}%) · {cono.ms.toFixed(0)} ms</text>}
+              {capas.etiquetas && <text x={ult.cx - 4} y={lim(ult.p50) - 5} fontSize={9} textAnchor="end" fill={COLOR_CONO} pointerEvents="none">P50 {n2(ult.p50)}</text>}
+              {pts.map((p) => (
+                <rect key={`cono${p.fecha}`} x={p.cx - sw / 2} y={lim(p.p90)} width={sw} height={Math.max(4, lim(p.p10) - lim(p.p90))} fill="transparent"
+                  onMouseEnter={(e) => mostrarTip(e, <><h4>PROYECCIÓN · {fechaLarga(p.fecha)}</h4><p>Monte Carlo con la IV real ({(cono.iv * 100).toFixed(1)}%), {Math.round(p.t * 365)} días desde hoy:</p><div className="kv"><span className="muted">P90 (optimista)</span><span>{n2(p.p90)}</span><span className="muted">P50 (mediana)</span><span>{n2(p.p50)}</span><span className="muted">P10 (pesimista)</span><span>{n2(p.p10)}</span></div><p className="muted">8 de cada 10 caminos simulados quedan entre P10 y P90. Es una proyección, no un pronóstico. Calculado en {cono.ms.toFixed(1)} ms.</p></>)}
+                  onMouseLeave={() => setTip(null)} />
+              ))}
+            </g>
+          );
+        })()}
 
         {/* velas */}
         {velas.map((v, i) => {
