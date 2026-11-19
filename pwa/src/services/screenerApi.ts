@@ -3,6 +3,7 @@
 // FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
 import { esperarAbortable } from '../lib/esperarAbortable';
 import { mapaConRespaldo } from '../lib/mapaConRespaldo';
+import type { VelaIntradia } from '../lib/intradia';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
@@ -168,6 +169,13 @@ export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal
   const r = await fetchConReintento<{ ticker: string; barras: { t: string; o: number; h: number; l: number; c: number; v: number }[] }>(
     `/mercado/barras?ticker=${encodeURIComponent(ticker)}&dias=${dias}`, { signal });
   return r.barras.map((b) => ({ fecha: b.t.slice(0, 10), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+};
+
+/** GET /mercado/barras?timeframe=5Min|30Min…: velas intradía reales (Alpaca, feed IEX). Solo para la vista 5H / 1D / 1S. */
+export const getBarrasIntradia = async (ticker: string, timeframe: '5Min' | '15Min' | '30Min' | '1Hour', limite: number, signal?: AbortSignal): Promise<VelaIntradia[]> => {
+  const r = await fetchConReintento<{ barras: VelaIntradia[] }>(
+    `/mercado/barras?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}&limite=${limite}`, { signal });
+  return r.barras.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
 };
 
 /** Contrato exacto de una señal pasada (Alpaca, historia de opciones desde feb 2024). exacto=false → la bitácora deja el strike "≈". */

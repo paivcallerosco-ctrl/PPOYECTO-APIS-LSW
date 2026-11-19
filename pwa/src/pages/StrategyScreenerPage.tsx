@@ -13,6 +13,9 @@ import OrdenesPage from './OrdenesPage';
 import useMercado, { datosDe, pedir, pedirCadena, useEmpresas, useMercadoVarios } from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
 import CandleChart, { type Capas, type Resaltado, type Visibles } from '../components/CandleChart';
+import IntradayChart from '../components/IntradayChart';
+import useIntradia from '../hooks/useIntradia';
+import { CONFIG_CORTA, type TemporalidadCorta } from '../lib/intradia';
 import Bitacora from '../components/Bitacora';
 import CoresPanel, { CORES_CON_OJO, tieneOjo, type CoreConOjo } from '../components/CoresPanel';
 import type { FilaTabla } from '../components/StrategyList';
@@ -88,6 +91,8 @@ export default function StrategyScreenerPage() {
   const [visibles, setVisibles] = useState<Visibles | null>(null); // lo que la gráfica tiene dibujado; la bitácora muestra lo mismo
   const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true });
   const [rango, setRango] = useState(126);
+  // Temporalidad corta (5H, 1D, 1S) = vista intradía; null = vista diaria (3M / 6M). Solo cambia la gráfica.
+  const [corta, setCorta] = useState<TemporalidadCorta | null>(null);
   // Cambios que la persona hace en el panel sobre el contrato del recomendador
   const [override, setOverride] = useState<Partial<PlanInput>>({});
   const [resaltado, setResaltado] = useState<Resaltado | null>(null);
@@ -102,6 +107,7 @@ export default function StrategyScreenerPage() {
     inicio?.estrategia ? { ticker: inicio.ticker, estrategia: inicio.estrategia } : null);
 
   const mercado = useMercado(ticker, vista === 'screener');
+  const intradia = useIntradia(ticker, vista === 'screener' ? corta : null);
   const a = mercado.datos ? analizar(mercado.datos) : null;
 
   // Contratos del recomendador del backend para la empresa abierta (sus 4 estrategias)
@@ -259,10 +265,13 @@ export default function StrategyScreenerPage() {
         {a && <section className="panel" aria-label="Gráfica histórica de velas">
           <div className="chart-bar">
             <b className="num" style={{ color: 'var(--text-strong)' }}>{ticker}</b>
-            <span className="muted" style={{ fontSize: 12 }}>Diario</span>
+            <span className="muted" style={{ fontSize: 12 }}>{corta ? CONFIG_CORTA[corta].nombre : 'Diario'}</span>
             <span className="tag ok" title={`Precios y opciones de ${nombreBroker()}; noticias de Alpaca`}>Mercado: {nombreBroker()} · Noticias: Alpaca{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
             <div className="seg">
-              {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={rango === v ? 'on' : ''} onClick={() => setRango(v as number)}>{t}</button>)}
+              {(['5H', '1D', '1S'] as TemporalidadCorta[]).map((t) => (
+                <button key={t} type="button" className={corta === t ? 'on' : ''} title={CONFIG_CORTA[t].nombre} onClick={() => setCorta(t)}>{t}</button>
+              ))}
+              {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={!corta && rango === v ? 'on' : ''} onClick={() => { setCorta(null); setRango(v as number); }}>{t}</button>)}
             </div>
             <div className="layers" role="group" aria-label="Capas de la gráfica">
               {CHIPS.map((c) => (
@@ -272,7 +281,13 @@ export default function StrategyScreenerPage() {
               ))}
             </div>
           </div>
-          <CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} />
+          {corta && (intradia.barras
+            ? <IntradayChart ticker={ticker} temp={corta} barras={intradia.barras} />
+            : <p className={intradia.error ? 'down' : 'muted'} style={{ margin: 16, fontSize: 12.5 }} role="status">
+                {intradia.error ? `No llegaron las velas intradía de ${ticker}: ${intradia.error}` : `Cargando velas intradía de ${ticker}…`}
+              </p>)}
+          {/* La vista diaria se queda montada (oculta) en 5H / 1D / 1S: la bitácora sigue mostrando lo de las velas diarias */}
+          <div hidden={!!corta}><CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} /></div>
           <div className="legend">
             <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
             <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>

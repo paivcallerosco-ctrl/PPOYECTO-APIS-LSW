@@ -206,7 +206,8 @@ export const obtenerSpot = async (tickers) => {
 // obtenerBars: VARIABLES: symbols = tickers, timeframe = tamaño de la vela ('1Day' = diaria), limit = cuántas velas,
 //   feed 'iex' = datos gratuitos, adjustment 'split' = precios ajustados por splits, dias = cuántos días hacia atrás.
 //   end = ahora − 15 minutos: el plan gratuito no deja pedir los últimos 15 minutos. Se pide de 100 en 100 tickers.
-export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, feed = 'iex', adjustment = 'split', dias = 40 } = {}) => {
+//   inicio / fin (opcionales, ISO con hora) = ventana exacta para velas intradía (5Min, 1Hour…); sin ellas se usa `dias`.
+export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, feed = 'iex', adjustment = 'split', dias = 40, inicio, fin } = {}) => {
     llaves();
     const lista = (Array.isArray(symbols) ? symbols : [symbols])
         .map((x) => String(x).trim().toUpperCase()).filter(Boolean);
@@ -216,8 +217,8 @@ export const obtenerBars = async ({ symbols, timeframe = '1Day', limit = 25, fee
     end.setMinutes(end.getMinutes() - 15);
     const start = new Date();
     start.setDate(start.getDate() - dias);
-    const startStr = start.toISOString().slice(0, 10);
-    const endStr = end.toISOString().slice(0, 10);
+    const startStr = inicio ?? start.toISOString().slice(0, 10);
+    const endStr = fin ?? end.toISOString().slice(0, 10);
 
     const grupos = [];
     for (let i = 0; i < lista.length; i += 100) grupos.push(lista.slice(i, i + 100));

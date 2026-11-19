@@ -12,10 +12,10 @@
 import { OK } from '../../../middlewares/resp.handler.js';
 import * as MercadoService from '../services/mercado.service.js';
 
-// GET /mercado/barras: velas diarias de una acción (las usa la gráfica de la PWA).
+// GET /mercado/barras: velas diarias (o intradía con ?timeframe=5Min…) de una acción para la gráfica de la PWA.
 export const getBarras = async (req, res, next) => {
     try {
-        res.status(200).json(OK('Velas diarias de la empresa.', await MercadoService.obtenerBarras(req.query)));
+        res.status(200).json(OK('Velas de la empresa (diarias o intradía según timeframe).', await MercadoService.obtenerBarras(req.query)));
     } catch (error) {
         next(error);
     }
