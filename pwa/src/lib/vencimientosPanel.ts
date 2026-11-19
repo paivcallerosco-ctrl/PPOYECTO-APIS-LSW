@@ -4,6 +4,14 @@
 // FIC: Pure helpers for picking any real expiration (nearest to N days, usual-range warning).
 import type { StrategyId } from '../types/screener';
 
+/** Plazo máximo del contrato al armarlo en el panel: 1 año (365 días) [pedido del profesor]. Es el mismo valor que
+ * MAX_DIAS_CONTRATO del backend (src/api/v2/services/vencimientos.service.js); si cambia, cambiar los dos.
+ * La LEAPS del PMCC es la pata larga y no se elige aquí (por definición dura más de un año). */
+export const DIAS_MAX_CONTRATO = 365;
+
+/** Solo los vencimientos de 1 a DIAS_MAX_CONTRATO días. */
+export const dentroDelMaximo = (lista: VencimientoReal[]): VencimientoReal[] => lista.filter((v) => v.dias >= 1 && v.dias <= DIAS_MAX_CONTRATO);
+
 export interface VencimientoReal { fecha: string; dias: number; tipo: 'SEMANAL' | 'MENSUAL' | 'TRIMESTRAL'; contratos: number }
 
 /**

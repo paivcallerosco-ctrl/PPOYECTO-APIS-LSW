@@ -4,7 +4,7 @@
 import { esperarAbortable } from '../lib/esperarAbortable';
 import { mapaConRespaldo } from '../lib/mapaConRespaldo';
 import type { VelaIntradia } from '../lib/intradia';
-import type { VencimientoReal } from '../lib/vencimientosPanel';
+import { DIAS_MAX_CONTRATO, type VencimientoReal } from '../lib/vencimientosPanel';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
@@ -179,9 +179,9 @@ export const getBarrasIntradia = async (ticker: string, timeframe: '5Min' | '15M
   return r.barras.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
 };
 
-/** GET /cadenas-opciones/:ticker/vencimientos: todas las fechas de vencimiento reales que Alpaca lista (≈ 6 meses). */
+/** GET /cadenas-opciones/:ticker/vencimientos: todas las fechas de vencimiento reales que Alpaca lista hasta 1 año. */
 export const getVencimientos = async (ticker: string, signal?: AbortSignal): Promise<VencimientoReal[]> => {
-  const r = await fetchConReintento<{ vencimientos: VencimientoReal[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vencimientos`, { signal });
+  const r = await fetchConReintento<{ vencimientos: VencimientoReal[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vencimientos?dias=${DIAS_MAX_CONTRATO}`, { signal });
   return r.vencimientos ?? [];
 };
 

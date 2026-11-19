@@ -15,7 +15,7 @@ import { cancelarOrden, ejecutarPosicion, eliminarPosicion, ErrorApi, guardarPos
 import { useSesion } from './ApiRecomendaciones';
 import { strikesTxt } from './StrategyList';
 import useVencimientos from '../hooks/useVencimientos';
-import { avisoVencimiento, vencimientoMasCercano } from '../lib/vencimientosPanel';
+import { DIAS_MAX_CONTRATO, avisoVencimiento, dentroDelMaximo, vencimientoMasCercano } from '../lib/vencimientosPanel';
 
 interface Props {
   ev: Evaluacion;
@@ -67,8 +67,9 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
   // mensuales de siempre. El PMCC solo ofrece fechas antes de su LEAPS (la corta debe vencer primero).
   const reales = useVencimientos(p.ticker);
   const venceLeaps = ev.estrategia === 'pmcc' ? p.piernas.find((x) => x.accion === 'COMPRA' && x.tipo === 'CALL')?.vence ?? null : null;
-  const opcionesVence = (reales.lista ?? mensuales.map((v) => ({ fecha: v, dias: diasEntre(p.hoy, v), tipo: 'MENSUAL' as const, contratos: 0 })))
-    .filter((v) => v.dias >= 1 && (!venceLeaps || v.fecha < venceLeaps));
+  // Máximo 1 año (DIAS_MAX_CONTRATO): fechas más lejanas no se ofrecen.
+  const opcionesVence = dentroDelMaximo(reales.lista ?? mensuales.map((v) => ({ fecha: v, dias: diasEntre(p.hoy, v), tipo: 'MENSUAL' as const, contratos: 0 })))
+    .filter((v) => !venceLeaps || v.fecha < venceLeaps);
   if (!opcionesVence.some((v) => v.fecha === p.input.vence)) opcionesVence.push({ fecha: p.input.vence, dias: diasEntre(p.hoy, p.input.vence), tipo: 'MENSUAL', contratos: 0 });
   opcionesVence.sort((x, y) => x.fecha.localeCompare(y.fecha));
   const [diasTxt, setDiasTxt] = useState('');
@@ -139,18 +140,20 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
           </select>
         </div>
         <div className="field">
-          <label htmlFor="op-dias">Días al vencimiento <em>{reales.lista ? 'elige el real más cercano' : 'esperando la lista real'}</em></label>
-          <input id="op-dias" type="number" min={1} max={800} placeholder={String(p.dteFin)} value={diasTxt} disabled={!reales.lista}
+          <label htmlFor="op-dias">Días al vencimiento <em>{reales.lista ? `máx. ${DIAS_MAX_CONTRATO} (1 año) · elige el real más cercano` : 'esperando la lista real'}</em></label>
+          <input id="op-dias" type="number" min={1} max={DIAS_MAX_CONTRATO} placeholder={String(p.dteFin)} value={diasTxt} disabled={!reales.lista}
             onChange={(e) => {
               setDiasTxt(e.target.value);
               const n = Number(e.target.value);
-              const v = Number.isInteger(n) && n >= 1 ? vencimientoMasCercano(opcionesVence, n) : null;
+              // Más de 1 año no se permite: se avisa en rojo y no se cambia la fecha
+              const v = Number.isInteger(n) && n >= 1 && n <= DIAS_MAX_CONTRATO ? vencimientoMasCercano(opcionesVence, n) : null;
               if (v && v.fecha !== p.input.vence) elegirVence(v.fecha);
             }} />
         </div>
       </div>
 
       {avisoVence && <p className="aviso-vence" role="status">⚠ {avisoVence}</p>}
+      {Number(diasTxt) > DIAS_MAX_CONTRATO && <p className="down" role="alert" style={{ margin: '6px 12px 0', fontSize: 12 }}>Máximo 1 año ({DIAS_MAX_CONTRATO} días): el vencimiento no se cambió.</p>}
       {reales.error && <p className="muted" style={{ margin: '4px 12px 0', fontSize: 11.5 }}>No llegó la lista de vencimientos reales ({reales.error}); se muestran solo los mensuales.</p>}
       <div className="legs scroll-x">
         <table className="tbl">

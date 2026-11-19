@@ -3,7 +3,7 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as datos from '../src/api/v2/services/brokers/alpaca.datos.js';
-import { agruparVencimientos, obtenerVencimientos, limpiarCacheVencimientos, DIAS_MAX } from '../src/api/v2/services/vencimientos.service.js';
+import { agruparVencimientos, obtenerVencimientos, limpiarCacheVencimientos, DIAS_MAX, MAX_DIAS_CONTRATO, DIAS_POR_DEFECTO } from '../src/api/v2/services/vencimientos.service.js';
 
 const esBoom = (status) => (e) => e.isBoom && e.output.statusCode === status;
 beforeEach(() => limpiarCacheVencimientos());
@@ -31,6 +31,17 @@ test('obtenerVencimientos: pide solo calls en la ventana y usa caché', async (t
     assert.deepEqual(llamadas[0], { ticker: 'AAPL', desde: '2026-11-19', hasta: '2027-01-18', tipo: 'call' });
     await obtenerVencimientos('AAPL', { dias: '60' }, ahora);
     assert.equal(llamadas.length, 1, 'la segunda vez sale de la caché');
+});
+
+test('máximo 1 año: 365 es el tope y el valor por defecto', async (t) => {
+    assert.equal(MAX_DIAS_CONTRATO, 365);
+    assert.equal(DIAS_MAX, 365);
+    assert.equal(DIAS_POR_DEFECTO, 365);
+    const pedidas = [];
+    t.mock.method(datos, 'obtenerContratos', async (_t, opc) => { pedidas.push(opc); return [{ expiration_date: '2027-06-18' }]; });
+    await obtenerVencimientos('AAPL', {}, new Date('2026-11-19T15:00:00Z'));
+    assert.equal(pedidas[0].hasta, '2027-11-19');
+    await assert.rejects(obtenerVencimientos('AAPL', { dias: '366' }), esBoom(400));
 });
 
 test('obtenerVencimientos: validaciones y 404 sin opciones listadas', async (t) => {

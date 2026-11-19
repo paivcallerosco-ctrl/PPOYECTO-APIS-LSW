@@ -30,7 +30,8 @@ export interface Semaforo {
   motivo: string;
 }
 
-const pct0 = (x: number) => `${Math.round(x * 100)}%`;
+// Porcentaje TRUNCADO: 49.6% se muestra 49% (redondeado diría "50%" y parecería que sí llega al 50%).
+const pct0 = (x: number) => `${Math.floor(x * 100 + 1e-9)}%`;
 // Compatibilidad con 1 decimal TRUNCADO: 61.96 se muestra 61.9 (redondeado diría "62.0" y parecería que sí llega a 62).
 const c1 = (x: number) => (Math.floor(x * 10) / 10).toFixed(1);
 

@@ -4,7 +4,7 @@
 //   trimestrales) en una ventana de días, con cuántos días faltan y cuántos contratos tiene cada una.
 // POR QUÉ: el panel operativo de la PWA solo ofrecía los 5 vencimientos mensuales; con esta lista la persona puede
 //   armar el contrato con CUALQUIER vencimiento real (la cadena de esa fecha se pide aparte con /:ticker/vivo).
-// Ruta: GET /cadenas-opciones/:ticker/vencimientos?dias=180
+// Ruta: GET /cadenas-opciones/:ticker/vencimientos?dias=365 (máximo 1 año)
 // =====================================================================================================
 import boom from '@hapi/boom';
 import * as datos from './brokers/alpaca.datos.js';
@@ -12,10 +12,11 @@ import * as datos from './brokers/alpaca.datos.js';
 // ticker: letras y punto (BRK.B), hasta 10 (igual que la cadena en vivo)
 const TICKER_VALIDO = /^[A-Za-z][A-Za-z.]{0,9}$/;
 const DIA = 86400000;
-// Ventana por defecto 180 días [Equipo]: cubre las patas cortas de las 4 estrategias (≈ 1 a 3 meses) con margen;
-// máximo 800 días (≈ 2 años) para ver también las LEAPS.
-export const DIAS_POR_DEFECTO = 180;
-export const DIAS_MAX = 800;
+// MAX_DIAS_CONTRATO = 365 [pedido del profesor]: un contrato armado en el panel dura máximo 1 año. Es el máximo y
+// el valor por defecto de la ventana. Mismo valor que DIAS_MAX_CONTRATO de la PWA (pwa/src/lib/vencimientosPanel.ts).
+export const MAX_DIAS_CONTRATO = 365;
+export const DIAS_POR_DEFECTO = MAX_DIAS_CONTRATO;
+export const DIAS_MAX = MAX_DIAS_CONTRATO;
 // Caché en memoria de 1 hora por ticker y ventana: las fechas listadas casi no cambian en el día y la lista completa
 // puede pedir varias páginas a Alpaca.
 const TTL_MS = 60 * 60 * 1000;

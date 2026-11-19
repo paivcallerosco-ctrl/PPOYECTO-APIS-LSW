@@ -51,7 +51,7 @@ router.get('/:ticker/vivo', CadenaVivoController.getCadenaVivo);
  *       Caché de 1 hora por ticker. No guarda nada.
  *     parameters:
  *       - { in: path, name: ticker, required: true, schema: { type: string }, example: AAPL }
- *       - { in: query, name: dias, schema: { type: integer, default: 180, minimum: 1, maximum: 800 }, description: Ventana de hoy a hoy + dias }
+ *       - { in: query, name: dias, schema: { type: integer, default: 365, minimum: 1, maximum: 365 }, description: "Ventana de hoy a hoy + dias (máximo 1 año: un contrato dura como mucho 365 días)" }
  *     responses:
  *       200: { description: "{ ticker, desde, hasta, total, vencimientos: [{ fecha, dias, tipo: SEMANAL|MENSUAL|TRIMESTRAL, contratos }] }" }
  *       400: { description: ticker o dias inválidos }

@@ -2,7 +2,7 @@
 // Correr con: npm test (en pwa/)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { vencimientoMasCercano, avisoVencimiento, RANGO_DTE } = require('../.test-build/lib/vencimientosPanel.js');
+const { vencimientoMasCercano, avisoVencimiento, RANGO_DTE, DIAS_MAX_CONTRATO, dentroDelMaximo } = require('../.test-build/lib/vencimientosPanel.js');
 
 // Fechas reales de AAPL del 19 nov 2026 (respuesta de GET /cadenas-opciones/AAPL/vencimientos)
 const LISTA = [
@@ -37,4 +37,14 @@ test('aviso amarillo fuera del rango usual de cada estrategia; dentro del rango 
 test('PMCC: la corta debe vencer antes que la LEAPS', () => {
   assert.match(avisoVencimiento('pmcc', 30, { fecha: '2028-01-21', venceLeaps: '2028-01-21' }), /ANTES que la LEAPS/);
   assert.equal(avisoVencimiento('pmcc', 30, { fecha: '2026-12-18', venceLeaps: '2028-01-21' }), null);
+});
+
+test('máximo 1 año: fuera las fechas de más de 365 días (y las de hoy)', () => {
+  assert.equal(DIAS_MAX_CONTRATO, 365);
+  const lista = [...LISTA, { fecha: '2027-11-19', dias: 365, tipo: 'SEMANAL', contratos: 10 }, { fecha: '2027-12-17', dias: 393, tipo: 'MENSUAL', contratos: 40 }, { fecha: '2026-11-19', dias: 0, tipo: 'SEMANAL', contratos: 5 }];
+  const r = dentroDelMaximo(lista);
+  assert.ok(r.every((v) => v.dias >= 1 && v.dias <= 365));
+  assert.equal(r[r.length - 1].fecha, '2027-11-19');
+  // pedir 500 días toma el más cercano a 365 dentro de lo permitido
+  assert.equal(vencimientoMasCercano(r, Math.min(500, DIAS_MAX_CONTRATO)).fecha, '2027-11-19');
 });

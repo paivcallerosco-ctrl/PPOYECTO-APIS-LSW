@@ -21,6 +21,7 @@ test('amarillo: compatibilidad media, probabilidad baja, precios estimados o dat
   assert.equal(semaforo(ev({ compat: 55 })).luz, 'AMARILLO');
   assert.match(semaforo(ev({ compat: 61.96 })).motivo, /compatibilidad media 61\.9 \(verde desde 62\)/); // truncado, no "62.0"
   assert.match(semaforo(ev({ prob: 0.4 })).motivo, /probabilidad de ganar 40%/);
+  assert.match(semaforo(ev({ prob: 0.496 })).motivo, /probabilidad de ganar 49% \(verde desde 50%\)/); // truncado, no "50%"
   assert.match(semaforo(ev({ cotizado: false })).motivo, /sin cotización real/);
   assert.match(semaforo(ev({ sinDatos: 2 })).motivo, /2 cores sin datos/);
   assert.equal(semaforo(ev({ sinDatos: 1 })).luz, 'VERDE');
