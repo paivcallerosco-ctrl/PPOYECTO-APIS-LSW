@@ -440,3 +440,6 @@ svg text { font-family: var(--font-mono); }
 .proximos tr.mejor-fila td { background: rgba(47, 191, 113, .12); font-weight: 600; }
 .proximos-mejor { margin: 8px 12px 12px; font-size: 12.5px; color: var(--text-strong); }
 .aviso-vence { margin: 6px 12px 0; padding: 6px 8px; font-size: 12px; color: var(--amber); border: 1px solid rgba(227, 160, 59, 0.35); background: var(--amber-soft); border-radius: var(--radius); }
+.proy-tabla { margin: 0 12px 10px; font-size: 12.5px; }
+.proy-tabla summary { cursor: pointer; padding: 6px 0; }
+.proy-tabla .amber { color: var(--amber); }

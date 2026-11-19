@@ -11,8 +11,9 @@ import { fechaCorta, fechaLarga, habilesEntre, iso, deIso, sumarDias, nombreMes 
 import { n0, n2 } from '../lib/format';
 import { razonesDe } from '../lib/actividad';
 import { VELAS_CONFIRMACION } from '../lib/matematica';
+import type { ResultadoProyeccion } from './TablaProyeccion';
 
-export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas', boolean>;
+export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas' | 'proyeccion', boolean>;
 /** Lo que la gráfica tiene dibujado en este momento (según los ojitos y el rango 3M/6M). La bitácora muestra exactamente esto. */
 export interface Visibles {
   sr: Nivel[];
@@ -35,6 +36,8 @@ interface Props {
   onResaltar: (r: Resaltado | null) => void;
   /** Avisa qué está dibujado, para que la bitácora muestre lo mismo */
   onVisibles?: (v: Visibles) => void;
+  /** Velas de proyección S/R de las próximas 2 semanas (lib/proyeccionVelas.ts) */
+  proyeccion?: ResultadoProyeccion | null;
 }
 
 const PAD_L = 8;
@@ -78,7 +81,7 @@ const acomodar = (xs: Omit<Etiqueta, 'y'>[], min: number, max: number): Etiqueta
 type Arrastrable = 'entrada' | 'salida';
 interface Desplazamiento { dx: number; dy: number }
 
-export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltado, onResaltar, onVisibles }: Props) {
+export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltado, onResaltar, onVisibles, proyeccion }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [ancho, setAncho] = useState(1100);
   const [hover, setHover] = useState<{ slot: number; x: number; y: number } | null>(null);
@@ -135,7 +138,8 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
   const strikes = plan && capas.operacion ? plan.piernas.filter((p) => p.tipo !== 'ACCION').map((p) => p.strike) : [];
   const bes = plan && capas.operacion ? plan.breakevens.filter((b) => b > a.spot * 0.7 && b < a.spot * 1.3) : [];
   const niveles = capas.sr ? [...a.soportes, ...a.resistencias].map((l) => l.precio) : [];
-  const valores = [...velas.flatMap((v) => [v.h, v.l]), ...strikes, ...bes, ...niveles];
+  const proy = capas.proyeccion && proyeccion ? proyeccion.velas : [];
+  const valores = [...velas.flatMap((v) => [v.h, v.l]), ...strikes, ...bes, ...niveles, ...proy.flatMap((v) => [v.h, v.l])];
   let pMin = Math.min(...valores);
   let pMax = Math.max(...valores);
   const pad = (pMax - pMin) * 0.05;
@@ -301,11 +305,11 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     const estiloArrastre = { cursor: arrastrando ? 'grabbing' : 'grab', touchAction: 'none' as const };
     op = (
       <g>
-        <rect x={xE} y={yTop} width={Math.max(0, xS - xE)} height={PRICE_H} fill="var(--down)" opacity={0.05} />
+        <rect x={xE} y={yTop} width={Math.max(0, xS - xE)} height={PRICE_H} fill="var(--down)" opacity={0.05} pointerEvents="none" />
         {plan.zonasGanancia.map(([lo, hi], k) => {
           const y1 = y(Math.min(hi, pMax));
           const y2 = y(Math.max(lo, pMin));
-          return y2 > y1 ? <rect key={k} x={xE} y={y1} width={Math.max(0, xS - xE)} height={y2 - y1} fill="var(--up)" opacity={0.11} /> : null;
+          return y2 > y1 ? <rect key={k} x={xE} y={y1} width={Math.max(0, xS - xE)} height={y2 - y1} fill="var(--up)" opacity={0.11} pointerEvents="none" /> : null;
         })}
         {bes.map((b) => <line key={`be${b}`} x1={xE} x2={xEje} y1={y(b)} y2={y(b)} stroke="var(--amber)" strokeDasharray="2 3" strokeWidth={1.2} />)}
         {[...new Set(strikes)].map((k) => {
@@ -385,6 +389,31 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           const h = (v.v / vMax) * (VOL_H - 6);
           return <rect key={`v${i}`} x={x(i) - sw * 0.36} y={yAxis - h} width={Math.max(1, sw * 0.72)} height={h} fill={v.c >= v.o ? 'var(--up)' : 'var(--down)'} opacity={0.4} />;
         })}
+
+        {/* velas de PROYECCIÓN (zona futura): huecas y punteadas para no confundirlas con las reales */}
+        {proy.length > 0 && (
+          <g aria-label="Velas de proyección S/R">
+            {capas.etiquetas && <text x={xZonaFut + 4} y={yTop + 24} fontSize={9.5} fill="var(--accent)" pointerEvents="none">Proyección S/R · 2 semanas · {proyeccion!.ms.toFixed(0)} ms</text>}
+            {capas.etiquetas && proyeccion!.backtest && <text x={xZonaFut + 4} y={yTop + 36} fontSize={9} fill="var(--muted)" pointerEvents="none">Backtest: dirección {(proyeccion!.backtest.aciertoDireccion * 100).toFixed(0)}% · error {(proyeccion!.backtest.errorMedioPct * 100).toFixed(1)}%</text>}
+            {proy.map((v) => {
+              const slot = slotDe(v.fecha);
+              if (slot == null) return null;
+              const cx = x(slot);
+              const color = v.c >= v.o ? 'var(--up)' : 'var(--down)';
+              const bw = Math.max(3, sw * 0.62);
+              const top = y(Math.max(v.o, v.c));
+              return (
+                <g key={`p${v.fecha}`} onMouseEnter={(e) => mostrarTip(e, <><h4>PROYECCIÓN · {fechaLarga(v.fecha)}</h4><div className="kv"><span className="muted">Apertura</span><span>{n2(v.o)}</span><span className="muted">Máximo</span><span>{n2(v.h)}</span><span className="muted">Mínimo</span><span>{n2(v.l)}</span><span className="muted">Cierre</span><span>{n2(v.c)}</span></div><p><b>{v.texto}</b></p><p className="muted">Calculada a partir de la vela anterior con la tendencia, el ATR y los soportes/resistencias. No es un pronóstico.</p></>)} onMouseLeave={() => setTip(null)}>
+                  <line x1={cx} x2={cx} y1={y(v.h)} y2={y(v.l)} stroke={color} strokeDasharray="2 2" opacity={0.8} />
+                  <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1, y(Math.min(v.o, v.c)) - top)} fill="var(--bg)" stroke={color} strokeDasharray="3 2" strokeWidth={1.3} opacity={0.9} />
+                  {capas.etiquetas && v.evento !== 'SIN_NIVEL' && (
+                    <text x={cx} y={v.evento.endsWith('R') ? y(v.h) - 5 : y(v.l) + 12} fontSize={9} fontWeight={600} textAnchor="middle" fill={v.evento.startsWith('RUPTURA') ? 'var(--amber)' : 'var(--accent)'}>{v.evento.startsWith('RUPTURA') ? 'rompe' : '↩'}</text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        )}
 
         {/* velas */}
         {velas.map((v, i) => {

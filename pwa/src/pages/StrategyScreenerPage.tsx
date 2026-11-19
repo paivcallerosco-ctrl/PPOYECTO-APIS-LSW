@@ -4,7 +4,7 @@
 // contrato del recomendador ya armado. También se puede escribir cualquier ticker en el buscador de arriba.
 // Si los datos de la empresa no llegan, se muestra el motivo y un botón para reintentar (no hay datos de demostración).
 // FIC: Single strategy-screener page (3 modes) with real data only.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { nombreBroker } from '../broker/broker';
 import type { CoreConfig, Evaluacion, Modo, PlanInput, StrategyId } from '../types/screener';
 import TopBar, { type Vista } from '../components/TopBar';
@@ -29,6 +29,8 @@ import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
 import Semaforo from '../components/Semaforo';
+import TablaProyeccion, { type ResultadoProyeccion } from '../components/TablaProyeccion';
+import { backtestProyeccion, proyectarVelas } from '../lib/proyeccionVelas';
 import ComoFunciona from '../components/ComoFunciona';
 import ProximosDias from '../components/ProximosDias';
 import { semaforo } from '../lib/semaforo';
@@ -53,6 +55,8 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'noticias', nombre: 'Noticias', color: 'var(--news)' },
   { id: 'calendario', nombre: 'Calendario', color: 'var(--muted)' },
   { id: 'operacion', nombre: 'Operación', color: 'var(--accent)' },
+  // Velas de proyección de 2 semanas con soportes/resistencias (solo visual: no es un core)
+  { id: 'proyeccion', nombre: 'Proyección', color: 'var(--accent)' },
   { id: 'volumen', nombre: 'Volumen', color: 'var(--dim)' },
   { id: 'etiquetas', nombre: 'Etiquetas', color: 'var(--text)' },
 ];
@@ -82,7 +86,7 @@ const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | nul
 };
 const limpiarHash = () => { try { window.history.replaceState(null, '', '#/screener'); } catch { /* sin history */ } };
 
-type Extra = 'operacion' | 'volumen' | 'etiquetas';
+type Extra = 'operacion' | 'volumen' | 'etiquetas' | 'proyeccion';
 
 export default function StrategyScreenerPage() {
   const [vista, setVista] = useState<Vista>(vistaDeHash);
@@ -93,7 +97,7 @@ export default function StrategyScreenerPage() {
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
   const [ojos, setOjos] = useState<Record<CoreConOjo, boolean>>(ojosIniciales);
   const [visibles, setVisibles] = useState<Visibles | null>(null); // lo que la gráfica tiene dibujado; la bitácora muestra lo mismo
-  const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true });
+  const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true, proyeccion: true });
   const [rango, setRango] = useState(126);
   // Temporalidad corta (5H, 1D, 1S) = vista intradía; null = vista diaria (3M / 6M). Solo cambia la gráfica.
   const [corta, setCorta] = useState<TemporalidadCorta | null>(null);
@@ -113,6 +117,14 @@ export default function StrategyScreenerPage() {
   const mercado = useMercado(ticker, vista === 'screener');
   const intradia = useIntradia(ticker, vista === 'screener' ? corta : null);
   const a = mercado.datos ? analizar(mercado.datos) : null;
+  // Velas de proyección S/R (2 semanas) y su backtest en la historia real; se mide el tiempo de cálculo
+  const proyeccion = useMemo<ResultadoProyeccion | null>(() => {
+    if (!a) return null;
+    const t0 = performance.now();
+    const velas = proyectarVelas(a.velas, { soportes: a.soportes, resistencias: a.resistencias });
+    const backtest = backtestProyeccion(a.velas);
+    return { velas, backtest, ms: performance.now() - t0 };
+  }, [a]);
 
   // Contratos del recomendador del backend para la empresa abierta (sus 4 estrategias)
   const { empresas } = useEmpresas();
@@ -169,7 +181,7 @@ export default function StrategyScreenerPage() {
 
   const capas: Capas = {
     sr: ojos.sr, tendencia: ojos.tendencia, indicadores: ojos.indicadores, noticias: ojos.noticias, actividad: ojos.actividad,
-    calendario: ojos.calendario, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
+    calendario: ojos.calendario, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas, proyeccion: extra.proyeccion,
   };
 
   // Clic en la pestaña de una estrategia: se arma su contrato (o se muestra por qué no hay)
@@ -291,7 +303,7 @@ export default function StrategyScreenerPage() {
                 {intradia.error ? `No llegaron las velas intradía de ${ticker}: ${intradia.error}` : `Cargando velas intradía de ${ticker}…`}
               </p>)}
           {/* La vista diaria se queda montada (oculta) en 5H / 1D / 1S: la bitácora sigue mostrando lo de las velas diarias */}
-          <div hidden={!!corta}><CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} /></div>
+          <div hidden={!!corta}><CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} proyeccion={proyeccion} /></div>
           <div className="legend">
             <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
             <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>
@@ -301,8 +313,10 @@ export default function StrategyScreenerPage() {
             <span><i style={{ background: 'var(--news)' }} />Noticia (R resultados · C calificación · L legal · P producto · D directivos · F fusiones)</span>
             <span><i style={{ background: 'var(--up)', opacity: 0.4, height: 8 }} />Zona de ganancia al vencimiento</span>
             <span><i style={{ borderTop: '2px dotted var(--amber)', height: 0 }} />Breakeven</span>
+            <span><i style={{ border: '1px dashed var(--accent)', background: 'transparent', height: 8 }} />Vela de proyección S/R (↩ rebote · rompe = ruptura)</span>
             <span>ENTRADA y SALIDA se pueden arrastrar si tapan algo · «Etiquetas» oculta los textos</span>
           </div>
+          {!corta && capas.proyeccion && proyeccion && <TablaProyeccion p={proyeccion} />}
         </section>}
 
         {/* CONTRATO: justo debajo de la gráfica. Una pestaña por estrategia; el panel operativo trae el contrato del
