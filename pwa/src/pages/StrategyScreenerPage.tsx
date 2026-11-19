@@ -56,15 +56,14 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
 
 const vistaDeHash = (): Vista => {
   const h = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return h === 'screener' || h === 'posiciones' || h === 'ordenes' ? h : 'mapa';
-/*
+
   return h === 'screener' ||
     h === 'posiciones' ||
     h === 'ordenes' ||
-    h === 'clase' 
+    h === 'clase'
     ? h
     : 'mapa';
-};*/
+};
 
 const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | null => {
   const [ruta, qs = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
