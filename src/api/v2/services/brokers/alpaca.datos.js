@@ -73,3 +73,35 @@ export const obtenerContratos = async (ticker, { desde, hasta, tipo } = {}) => {
     }
     return out;
 };
+
+// Operaciones INDIVIDUALES (trades) de una acción entre dos instantes ISO. feed 'sip' = todas las bolsas con 15 min de
+// retraso en el plan gratuito. Cada trade: { t, p (precio), s (acciones), x (bolsa), c (condiciones; "I" = odd lot,
+// operación de menos de 100 acciones) }. maxPaginas limita las páginas de 10,000 (muestra).
+export const obtenerTradesAccion = async (ticker, { inicio, fin, feed = 'sip', maxPaginas = 3 }) => {
+    llaves();
+    const params = new URLSearchParams({ start: inicio, end: fin, limit: '10000', feed });
+    const out = [];
+    let completo = false;
+    for (let pagina = 0; pagina < maxPaginas; pagina++) {
+        const data = await fetchJson(`${config.ALPACA_DATA_URL}/v2/stocks/${encodeURIComponent(String(ticker).toUpperCase())}/trades?${params}`);
+        out.push(...(data?.trades ?? []));
+        if (!data?.next_page_token) { completo = true; break; }
+        params.set('page_token', data.next_page_token);
+    }
+    return { trades: out, completo };
+};
+
+// Operaciones individuales de varios contratos de opciones (símbolos OCC). Cada trade: { t, p, s (contratos), x
+// (bolsa), c (condición) }. Regresa { [occ]: [trades] }. Historial "indicative" del plan gratuito (OPRA en vivo es de pago).
+export const obtenerTradesOpciones = async (simbolos, { inicio, fin, maxPaginas = 5 }) => {
+    llaves();
+    const params = new URLSearchParams({ symbols: simbolos.join(','), start: inicio, end: fin, limit: '10000' });
+    const out = {};
+    for (let pagina = 0; pagina < maxPaginas; pagina++) {
+        const data = await fetchJson(`${config.ALPACA_DATA_URL}/v1beta1/options/trades?${params}`);
+        for (const [occ, lista] of Object.entries(data?.trades ?? {})) (out[occ] ??= []).push(...(lista ?? []));
+        if (!data?.next_page_token) break;
+        params.set('page_token', data.next_page_token);
+    }
+    return out;
+};

@@ -2,7 +2,7 @@
 // las razones que manda el backend. Correr con: npm test (en pwa/)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { gapDelDia, razonGap, razonesDe, gapAplica, detalleRazones, etiquetaFuente, GAP_MIN } = require('../.test-build/lib/actividad.js');
+const { gapDelDia, razonGap, razonesDe, gapAplica, detalleRazones, etiquetaFuente, mezclarOperaciones, GAP_MIN } = require('../.test-build/lib/actividad.js');
 
 const vela = (fecha, o, c) => ({ fecha, o, h: Math.max(o, c) + 1, l: Math.min(o, c) - 1, c, v: 1e6 });
 const contrato = (extra = {}) => ({ occ: 'X', tipo: 'CALL', strike: 100, vence: '2026-12-18', volumen: 900, openInterest: 300, ratio: 3, primaTotal: null, razones: [], ...extra });
@@ -48,4 +48,19 @@ test('cada razón trae su fuente: usa el detalle del backend y marca el gap como
   const viejo = detalleRazones(contrato({ razones: ['volumen 3.0× el open interest', 'vence en 3 días (apuesta de corto plazo)'] }), [vela('a', 99, 100)]);
   assert.deepEqual(viejo.map((x) => x.fuente), ['ESTANDAR', 'EQUIPO']);
   assert.equal(etiquetaFuente('ESTANDAR'), 'Estándar');
+});
+
+test('mezclarOperaciones: agrega bloques/sweeps a su contrato y el resumen de odd lots, sin repetir razones', () => {
+  const act = { volumenCalls: 1, volumenPuts: 1, openInterestCalls: 1, openInterestPuts: 1, putCall: 1, totalInusuales: 2,
+    inusuales: [contrato({ occ: 'A', razones: ['volumen 3.0× el open interest'] }), contrato({ occ: 'B', razones: ['volumen 2.0× el open interest'] })] };
+  const sweep = { texto: 'sweep: 1 vez la orden se repartió en 3+ bolsas en el mismo segundo', fuente: 'ESTANDAR', regla: 'r' };
+  const op = { sesion: '2026-11-19', nota: 'n', accion: { operaciones: 100, odd_lots: 80, pct_operaciones_odd: 80, pct_acciones_odd: 30, bloques: 1, mayor: 12000 },
+    contratos: { A: { razones_detalle: [sweep] }, B: { razones_detalle: [] } } };
+  const r = mezclarOperaciones(act, op);
+  assert.deepEqual(r.inusuales[0].razones, ['volumen 3.0× el open interest', sweep.texto]);
+  assert.deepEqual(r.inusuales[0].razonesDetalle.map((x) => x.fuente), ['ESTANDAR', 'ESTANDAR']);
+  assert.deepEqual(r.inusuales[1].razones, ['volumen 2.0× el open interest']);
+  assert.equal(r.operaciones.pctOperacionesOdd, 80);
+  assert.deepEqual(mezclarOperaciones(r, op).inusuales[0].razones.length, 2); // no se repite
+  assert.equal(act.inusuales[0].razones.length, 1); // la original no cambia
 });

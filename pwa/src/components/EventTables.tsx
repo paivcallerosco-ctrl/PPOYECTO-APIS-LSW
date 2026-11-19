@@ -37,6 +37,15 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
             ({gapHoy.rellenado ? 'ya se rellenó hoy' : 'sigue abierto'}). Cuenta como razón solo para los {gapHoy.tipo === 'ALCISTA' ? 'calls (gap alcista ↔ calls)' : 'puts (gap bajista ↔ puts)'}.
           </p>
         )}
+        {ac?.operaciones && (
+          <p className="evento-gap" role="note">
+            <b>Operaciones de la acción</b> (sesión {ac.operaciones.sesion}, muestra de {ac.operaciones.operaciones.toLocaleString('en-US')} operaciones):{' '}
+            {ac.operaciones.pctOperacionesOdd != null ? `${ac.operaciones.pctOperacionesOdd}% de las operaciones fueron odd lots (menos de 100 acciones), ${ac.operaciones.pctAccionesOdd ?? '—'}% del volumen` : 'sin operaciones'}
+            {ac.operaciones.bloques ? ` · ${ac.operaciones.bloques} bloque${ac.operaciones.bloques === 1 ? '' : 's'} de 10,000+ acciones (el mayor, ${ac.operaciones.mayor.toLocaleString('en-US')})` : ''}.{' '}
+            <span className="fuente fuente-ESTANDAR" title="Lote redondo = 100 acciones; odd lot = menos de 100 (Alpaca las marca con la condición I). Bloque = 10,000 acciones o más en una sola operación." tabIndex={0}>Estándar ⓘ</span>{' '}
+            <span className="muted">Dato de contexto: hoy en día la mayoría de las operaciones de acciones son odd lots, así que un % alto es normal. {ac.operaciones.nota}</span>
+          </p>
+        )}
         {!ac
           ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>{broker === 'Alpaca' ? 'No llegaron los datos de opciones de esta empresa.' : `Sin datos: ${broker} no entregó la actividad de opciones de esta empresa.`}</p>
           : !ac.inusuales.length

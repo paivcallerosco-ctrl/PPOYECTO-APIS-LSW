@@ -10,8 +10,9 @@ import { DIAS_VELAS, MIN_VELAS } from '../lib/analisis';
 import type { PerfilEmpresa } from '../types/screener';
 import { diasEntre, vencimientos } from '../lib/dates';
 import { EMPRESAS_RESPALDO } from '../lib/empresasRespaldo';
+import { mezclarOperaciones } from '../lib/actividad';
 import {
-  getActividad, getBarras, getCadena, getCalendario, getEmpresas, getFinanciero, getNombreEmpresa, getNoticias, getVolatilidad,
+  getActividad, getBarras, getCadena, getCalendario, getEmpresas, getFinanciero, getNombreEmpresa, getNoticias, getOperaciones, getVolatilidad,
 } from '../services/screenerApi';
 
 export interface EstadoMercado {
@@ -95,7 +96,11 @@ const descargar = async (ticker: string): Promise<{ datos: DatosReales; extras: 
   let financieroError: string | null = null;
   const extras: Promise<Extras> = Promise.all([
     getCalendario(ticker).catch(() => null),
-    getActividad(ticker).catch(() => null),
+    // Actividad inusual y, encima, las operaciones individuales de sus contratos (bloques, sweeps, odd lots).
+    // Si las operaciones fallan, la actividad se queda como estaba.
+    getActividad(ticker)
+      .then((act) => getOperaciones(ticker, act.inusuales.map((c) => c.occ)).then((op) => mezclarOperaciones(act, op)).catch(() => act))
+      .catch(() => null),
     getFinanciero(ticker).catch((e) => { financieroError = motivo(e); return null; }),
   ]).then(([calendario, actividad, financiero]) => ({ calendario, actividad, financiero, financieroError }));
   let noticiasError: string | null = null;

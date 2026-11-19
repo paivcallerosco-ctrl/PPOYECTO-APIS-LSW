@@ -2,7 +2,7 @@
 // bitácora. Las razones del contrato las calcula el backend (actividadOpciones.service.js → razones[]); aquí solo se
 // agrega el GAP de precio del día, que sale de las velas diarias reales que la PWA ya tiene (no cuesta otra petición).
 // FIC: Unusual-activity reasons (backend reasons + today's price gap from daily bars).
-import type { ContratoInusual, RazonDetalle, Vela } from '../types/screener';
+import type { ActividadOpciones, ContratoInusual, RazonDetalle, Vela } from '../types/screener';
 
 /** Gap mínimo para mencionarlo: la apertura de hoy se separa ≥ 2% del cierre anterior (salto de precio notable). */
 export const GAP_MIN = 0.02;
@@ -63,3 +63,31 @@ export const detalleRazones = (c: ContratoInusual, velas: Vela[]): RazonDetalle[
 
 /** Texto corto de la fuente para pantalla. */
 export const etiquetaFuente = (f: RazonDetalle['fuente']) => (f === 'ESTANDAR' ? 'Estándar' : 'Equipo');
+
+/** Respuesta de GET /opciones/operaciones (lo que usa mezclarOperaciones). */
+export interface OperacionesApi {
+  sesion: string;
+  nota: string;
+  accion: { operaciones: number; odd_lots: number; pct_operaciones_odd: number | null; pct_acciones_odd: number | null; bloques: number; mayor: number };
+  contratos: Record<string, { razones_detalle: RazonDetalle[] }>;
+}
+
+/**
+ * Agrega a la actividad lo que dicen las operaciones individuales: las razones de bloques y sweeps a CADA contrato
+ * (al final de sus razones, sin repetir) y el resumen de odd lots de la acción. No cambia la actividad original.
+ */
+export const mezclarOperaciones = (act: ActividadOpciones, op: OperacionesApi): ActividadOpciones => ({
+  ...act,
+  inusuales: act.inusuales.map((c) => {
+    const extra = op.contratos[c.occ]?.razones_detalle ?? [];
+    if (!extra.length) return c;
+    const base: RazonDetalle[] = c.razonesDetalle?.length ? c.razonesDetalle : c.razones.map((texto, i) => ({ texto, fuente: i === 0 ? 'ESTANDAR' : 'EQUIPO', regla: i === 0 ? 'Convención común de los screeners de actividad inusual: el volumen del día supera al open interest.' : 'Calibración del equipo.' }));
+    const nuevos = extra.filter((r) => !base.some((b) => b.texto === r.texto));
+    const detalle = [...base, ...nuevos];
+    return { ...c, razonesDetalle: detalle, razones: detalle.map((r) => r.texto) };
+  }),
+  operaciones: {
+    sesion: op.sesion, nota: op.nota, operaciones: op.accion.operaciones, oddLots: op.accion.odd_lots,
+    pctOperacionesOdd: op.accion.pct_operaciones_odd, pctAccionesOdd: op.accion.pct_acciones_odd, bloques: op.accion.bloques, mayor: op.accion.mayor,
+  },
+});

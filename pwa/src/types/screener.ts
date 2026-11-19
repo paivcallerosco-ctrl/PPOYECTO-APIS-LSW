@@ -125,6 +125,20 @@ export interface ActividadOpciones {
   putCall: number | null;
   inusuales: ContratoInusual[];
   totalInusuales: number;
+  /** Operaciones individuales de la acción en la sesión (GET /opciones/operaciones); null si no llegaron */
+  operaciones?: OperacionesAccion | null;
+}
+
+/** Resumen de las operaciones individuales de la acción (muestra de la última hora, feed SIP con 15 min de retraso). */
+export interface OperacionesAccion {
+  sesion: string;
+  nota: string;
+  operaciones: number;
+  oddLots: number;
+  pctOperacionesOdd: number | null;
+  pctAccionesOdd: number | null;
+  bloques: number;
+  mayor: number;
 }
 
 /** Fundamentales de los reportes 10-K a la SEC (y el precio de Alpaca). */

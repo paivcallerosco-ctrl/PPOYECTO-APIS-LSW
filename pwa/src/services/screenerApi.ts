@@ -262,6 +262,17 @@ export const getActividad = async (ticker: string, signal?: AbortSignal): Promis
   };
 };
 
+export interface RespuestaOperaciones {
+  sesion: string;
+  nota: string;
+  accion: { operaciones: number; odd_lots: number; pct_operaciones_odd: number | null; pct_acciones_odd: number | null; bloques: number; mayor: number };
+  contratos: Record<string, { operaciones: number; contratos: number; mayor: number; bloques: number; sweeps: number; razones_detalle: { texto: string; fuente: 'ESTANDAR' | 'EQUIPO'; regla: string }[] }>;
+}
+
+/** GET /opciones/operaciones: operaciones individuales del día (odd lots de la acción; bloques y sweeps de los contratos marcados). */
+export const getOperaciones = (ticker: string, contratos: string[], signal?: AbortSignal) =>
+  fetchConReintento<RespuestaOperaciones>(`/opciones/operaciones?ticker=${encodeURIComponent(ticker)}&contratos=${contratos.slice(0, 15).map(encodeURIComponent).join(',')}`, { signal });
+
 /** Fundamentales de los reportes 10-K a la SEC. */
 export const getFinanciero = async (ticker: string, signal?: AbortSignal): Promise<Financiero> => {
   const r = await fetchConReintento<{ cap_mercado: number | null; pe: number | null; deuda_ebitda: number | null; altman_z: number | null; altman_zona: Financiero['altmanZona']; piotroski: number; piotroski_evaluados: number; crec_ingresos: number | null; margen_operativo: number | null; fecha_reporte: string }>(

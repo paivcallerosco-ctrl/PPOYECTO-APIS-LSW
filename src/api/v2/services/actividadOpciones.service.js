@@ -49,6 +49,7 @@ export const FUENTES = {
     VOLUMEN_GRANDE: { fuente: 'EQUIPO', regla: `volumen del día ≥ ${miles(BLOQUE_GRANDE)} contratos (= ${miles(BLOQUE_GRANDE * 100)} acciones; 1 contrato = 100 acciones es el estándar de la OCC). El corte es del equipo.` },
     PRIMA_GRANDE: { fuente: 'EQUIPO', regla: `prima negociada = volumen × precio medio × 100 ≥ $${miles(PRIMA_GRANDE)} (calibración del equipo).` },
     VENCE_PRONTO: { fuente: 'EQUIPO', regla: `vence en ${DIAS_CORTO} días o menos = apuesta de muy corto plazo (calibración del equipo).` },
+    NO_ESTANDAR: { fuente: 'ESTANDAR', regla: 'OCC: un contrato estándar entrega 100 acciones (multiplicador 100). Los contratos ajustados por splits, fusiones o dividendos especiales entregan otra cantidad; Alpaca lo dice en size / multiplier.' },
 };
 
 // razonesInusualDetalle: POR QUÉ un contrato inusual se marcó, cada razón con su fuente y su regla.
@@ -64,6 +65,8 @@ export const razonesInusualDetalle = (c, promedio, hoy) => {
         const dias = Math.round((Date.parse(`${c.fecha_vencimiento}T00:00:00Z`) - Date.parse(`${hoy}T00:00:00Z`)) / DIA);
         if (dias >= 0 && dias <= DIAS_CORTO) out.push({ texto: `vence en ${dias} día${dias === 1 ? '' : 's'} (apuesta de corto plazo)`, ...FUENTES.VENCE_PRONTO });
     }
+    // Contrato que NO entrega 100 acciones (ajustado): "el contrato no tenía las 100 acciones correspondientes"
+    if (c.tamano != null && c.tamano !== 100) out.push({ texto: `contrato no estándar: entrega ${c.tamano} acciones por contrato (no 100)`, ...FUENTES.NO_ESTANDAR });
     return out;
 };
 
@@ -137,6 +140,8 @@ export const obtenerActividad = async (query = {}, ahora = new Date()) => {
     }
     // Mapa símbolo OCC → open interest, para buscar rápido el OI de cada contrato.
     const oiPorOcc = new Map(contratosOi.map((c) => [c.symbol, Number(c.open_interest) || 0]));
+    // Acciones que entrega cada contrato (size; si no viene, multiplier). Estándar = 100.
+    const tamanoPorOcc = new Map(contratosOi.map((c) => [c.symbol, Number(c.size ?? c.multiplier) || null]));
     const contratos = [];
     for (const [occ, snap] of Object.entries(cadena?.snapshots ?? {})) {
         let meta;
@@ -147,6 +152,7 @@ export const obtenerActividad = async (query = {}, ahora = new Date()) => {
             occ, tipo: meta.tipo, strike: meta.strike, fecha_vencimiento: meta.fecha_vencimiento,
             volumen: snap?.dailyBar?.v ?? 0,
             open_interest: esAlpaca ? (oiPorOcc.get(occ) ?? 0) : (snap?.openInterest ?? 0),
+            tamano: esAlpaca ? (tamanoPorOcc.get(occ) ?? null) : null,
             // prima = punto medio (bid + ask) / 2; si no hay cotización, el último precio negociado.
             prima: bid != null && ask != null ? (Number(bid) + Number(ask)) / 2 : (snap?.latestTrade?.p ?? null),
         });
