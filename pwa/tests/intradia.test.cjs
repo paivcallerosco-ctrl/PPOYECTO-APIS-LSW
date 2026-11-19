@@ -56,7 +56,8 @@ test('aviso: sesión de hoy con mercado abierto = sin aviso; fin de semana = úl
 test('eje X: marcas HH:MM y la fecha al empezar cada sesión', () => {
   const velas = [...sesion5m('2026-11-17'), ...sesion5m('2026-11-18')].filter((_, i) => i % 6 === 0);
   const m = marcasEje(velas, 8);
-  assert.equal(m[0].texto, '09:30');
+  assert.deepEqual(m[0], { i: 0, texto: '17/11', nuevaSesion: true }); // con varias sesiones la primera también lleva fecha
+  assert.equal(marcasEje(sesion5m('2026-11-18'), 8)[0].texto, '09:30'); // una sola sesión: empieza con la hora
   assert.ok(m.some((x) => x.nuevaSesion && x.texto === '18/11'));
   assert.ok(m.every((x) => x.nuevaSesion || /^\d\d:\d\d$/.test(x.texto)));
 });

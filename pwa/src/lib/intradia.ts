@@ -105,12 +105,14 @@ export const marcasEje = (velas: VelaIntradia[], maxMarcas = 8): { i: number; te
   if (!velas.length) return [];
   const paso = Math.max(1, Math.ceil(velas.length / maxMarcas));
   const out: { i: number; texto: string; nuevaSesion: boolean }[] = [];
+  // Con varias sesiones (1S, o 5H temprano en el día) cada sesión empieza con su fecha, también la primera
+  const varias = partesNY(velas[0].t).fecha !== partesNY(velas[velas.length - 1].t).fecha;
   let anterior = '';
   velas.forEach((b, i) => {
     const { fecha } = partesNY(b.t);
     const nueva = fecha !== anterior;
     anterior = fecha;
-    if (nueva && i > 0) out.push({ i, texto: `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`, nuevaSesion: true });
+    if (nueva && (i > 0 || varias)) out.push({ i, texto: `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`, nuevaSesion: true });
     else if (i % paso === 0 && !out.some((m) => Math.abs(m.i - i) < paso / 2)) out.push({ i, texto: horaMinuto(b.t), nuevaSesion: false });
   });
   return out;
