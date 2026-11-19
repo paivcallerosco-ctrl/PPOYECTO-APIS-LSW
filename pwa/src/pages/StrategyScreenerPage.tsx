@@ -28,6 +28,8 @@ import { analizar } from '../lib/analisis';
 import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
+import Semaforo from '../components/Semaforo';
+import { semaforo } from '../lib/semaforo';
 import BackspreadPage from './backspreadPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
@@ -312,6 +314,7 @@ export default function StrategyScreenerPage() {
                 return (
                   <button key={e.id} type="button" role="tab" aria-selected={activa} className={`contrato-tab ${activa ? 'on' : ''}`}
                     onClick={() => elegirEstrategia(e.id, tabla)} title={descartada && !tabla ? descartada.motivo : undefined}>
+                    <Semaforo s={semaforo(tabla?.ev ?? null, { descartada: descartada && !tabla ? descartada.motivo : null, error: tabla?.error })} />
                     <i style={{ background: e.color }} />
                     <span className="nom">{e.nombre}</span>
                     {tabla?.ev
@@ -329,6 +332,11 @@ export default function StrategyScreenerPage() {
             </button>
           </div>
           {rec.error && <p className="down" style={{ margin: '8px 12px 0', fontSize: 12 }}>No se pudo consultar el recomendador: {rec.error}</p>}
+          {/* Semáforo de la estrategia elegida con su motivo (en rojo si no cumple) */}
+          {seleccion.ticker === ticker && (() => {
+            const s = semaforo(ev, { descartada: sinContrato?.motivo ?? null });
+            return s ? <div className="semaforo-linea" role="status"><Semaforo s={s} detalle /></div> : null;
+          })()}
           <div className="contrato-cuerpo">
             {ev
               ? <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0} bodyBackend={bodyBackend}

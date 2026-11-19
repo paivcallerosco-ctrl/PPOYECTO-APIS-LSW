@@ -7,6 +7,8 @@ import { useEffect, useState } from 'react';
 import { getRecomendaciones, type EmpresaRecomendada, type RespuestaRecomendaciones } from '../services/screenerApi';
 import type { StrategyId } from '../types/screener';
 import { ESTRATEGIAS } from '../lib/strategies';
+import { semaforoPuntaje } from '../lib/semaforo';
+import Semaforo from './Semaforo';
 
 interface Props {
   /** Abre el Screener con la empresa y la estrategia (contrato del recomendador precargado). */
@@ -94,6 +96,7 @@ export default function RecomendacionesMercado({ onAbrir, onTickers }: Props) {
                   <button key={x.ticker} type="button" className="mreco-empresa" onClick={() => onAbrir(x.ticker, e.id)}
                     title={x.motivo ?? ''} aria-label={`${x.ticker}, ${e.nombre}: abrir en el Screener con el contrato listo`}>
                     <span className="mreco-lugar num">{i + 1}</span>
+                    <Semaforo s={semaforoPuntaje(x.puntaje)} />
                     <span className="mreco-tk">
                       <b className="num">{x.ticker}</b>
                       <span className="num muted">{precioDe(x)}</span>

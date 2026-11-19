@@ -411,3 +411,14 @@ svg text { font-family: var(--font-mono); }
 .tip ul.razones { margin: 2px 0 6px; padding-left: 16px; }
 .tip ul.razones li { margin: 1px 0; }
 .razones-celda { font-size: 11.5px; color: var(--text); min-width: 220px; }
+/* Semáforo de compatibilidad (lib/semaforo.ts) */
+.semaforo { display: inline-flex; align-items: flex-start; gap: 6px; }
+.semaforo > i { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 2px; box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+.semaforo.luz-VERDE > i { background: #2fbf71; }
+.semaforo.luz-AMARILLO > i { background: #f0b429; }
+.semaforo.luz-ROJO > i { background: #e5484d; }
+.semaforo-txt { font-size: 12.5px; line-height: 1.35; }
+.luz-VERDE .semaforo-txt b { color: #2fbf71; }
+.luz-AMARILLO .semaforo-txt { color: #f0b429; }
+.luz-ROJO .semaforo-txt { color: #e5484d; }
+.semaforo-linea { margin: 8px 12px 0; }
