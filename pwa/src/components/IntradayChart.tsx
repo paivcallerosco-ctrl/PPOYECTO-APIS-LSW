@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { avisoSesion, horaMinuto, marcasEje, partesNY, recortarIntradia, type TemporalidadCorta, type VelaIntradia } from '../lib/intradia';
 import { n0, n2 } from '../lib/format';
+import { detectarGaps, etiquetaGap } from '../lib/gaps';
 
 interface Props { ticker: string; temp: TemporalidadCorta; barras: VelaIntradia[] }
 
@@ -61,6 +62,9 @@ export default function IntradayChart({ ticker, temp, barras }: Props) {
   for (let t = Math.ceil(pMin / paso) * paso; t <= pMax; t += paso) ticks.push(t);
   const vMax = Math.max(1, ...velas.map((v) => v.v));
   const marcas = marcasEje(velas, Math.max(4, Math.floor(plotW / 90)));
+  // Gaps entre sesiones (≥ 2%, mismo criterio que la gráfica diaria): la primera vela del día contra el cierre anterior
+  const gaps = detectarGaps(velas.map((v) => ({ fecha: v.t, o: v.o, h: v.h, l: v.l, c: v.c })))
+    .filter((g) => partesNY(velas[g.idx].t).fecha !== partesNY(velas[g.idx - 1].t).fecha);
   const media = velas.map((_, i) => (i + 1 < VENTANA_MEDIA ? null : velas.slice(i + 1 - VENTANA_MEDIA, i + 1).reduce((s, v) => s + v.c, 0) / VENTANA_MEDIA));
   const puntosMedia = media.map((m, i) => (m == null ? null : `${x(i).toFixed(1)},${y(m).toFixed(1)}`)).filter(Boolean).join(' ');
   const ultima = velas[velas.length - 1];
@@ -106,6 +110,18 @@ export default function IntradayChart({ ticker, temp, barras }: Props) {
             <g key={v.t}>
               <line x1={x(i)} x2={x(i)} y1={y(v.h)} y2={y(v.l)} stroke={c} />
               <rect x={x(i) - bw / 2} y={top} width={bw} height={Math.max(1, y(Math.min(v.o, v.c)) - top)} fill={c} />
+            </g>
+          );
+        })}
+        {gaps.map((g) => {
+          const alcista = g.tipo === 'ALCISTA';
+          const color = alcista ? 'var(--up)' : 'var(--down)';
+          const yA = y(Math.max(g.cierrePrevio, g.apertura));
+          const yB = y(Math.min(g.cierrePrevio, g.apertura));
+          return (
+            <g key={`gap${g.idx}`}>
+              <rect x={x(g.idx - 1)} y={yA} width={Math.max(4, x(g.idx) - x(g.idx - 1))} height={Math.max(2, yB - yA)} fill={color} opacity={0.25} stroke={color} strokeOpacity={0.6} />
+              <text x={x(g.idx)} y={alcista ? yA - 5 : yB + 12} textAnchor="middle" fontSize={9} fontWeight={700} fill={color}>{etiquetaGap(g)}</text>
             </g>
           );
         })}

@@ -13,8 +13,9 @@ import { razonesDe } from '../lib/actividad';
 import { VELAS_CONFIRMACION } from '../lib/matematica';
 import type { ResultadoProyeccion } from './TablaProyeccion';
 import { VELAS_PROYECCION } from '../lib/proyeccionVelas';
+import { detectarGaps, etiquetaGap } from '../lib/gaps';
 
-export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas' | 'proyeccion', boolean>;
+export type Capas = Record<'sr' | 'tendencia' | 'indicadores' | 'noticias' | 'actividad' | 'calendario' | 'operacion' | 'volumen' | 'etiquetas' | 'proyeccion' | 'gaps', boolean>;
 /** Lo que la gráfica tiene dibujado en este momento (según los ojitos y el rango 3M/6M). La bitácora muestra exactamente esto. */
 export interface Visibles {
   sr: Nivel[];
@@ -369,6 +370,14 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     return { x: ancla === 'middle' ? tx - w / 2 : ancla === 'end' ? tx - w : tx, y: ty - fs, w, h: fs + 3 };
   };
   reservar(cajaTexto(xZonaFut + 4, yTop + 11, 'HOY', 9.5), true);
+  // Los rombos de RSI/MACD (con su letra) también apartan su lugar, para que ninguna etiqueta caiga encima
+  if (capas.indicadores) {
+    for (const sI of senalesInd) {
+      const alc = sI.tipo === 'RSI_SOBREVENTA' || sI.tipo === 'MACD_ALCISTA';
+      const cyI = alc ? y(a.velas[sI.idx].l) + 30 : y(a.velas[sI.idx].h) - 30;
+      reservar({ x: x(sI.idx - ini) - 7, y: cyI - 7, w: 14, h: 14 }, true);
+    }
+  }
   const bwProy = Math.max(4, sw * 0.7);
   const velasProy = proy.flatMap((v) => { const slot = slotDe(v.fecha); return slot == null ? [] : [{ v, cx: x(slot) }]; });
   velasProy.forEach(({ v, cx }) => reservar({ x: cx - bwProy / 2 - 2, y: y(v.h) - 2, w: bwProy + 4, h: y(v.l) - y(v.h) + 4 }, true));
@@ -376,6 +385,11 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     ? etiquetas.filter((e) => e.nombre && e.clave !== 'spot' && !e.clave.startsWith('k') && !e.clave.startsWith('be'))
       .filter((e) => { const w = e.nombre!.length * 5.6 + 10; return reservar({ x: xEje - w - 4, y: e.y - 7, w, h: 14 }); })
     : [];
+
+  // Gaps de precio (≥ 2%, mismo umbral que la razón "gap" de la actividad inusual) dentro del rango visible
+  const gaps = capas.gaps ? detectarGaps(a.velas).filter((g) => g.idx - 1 >= ini) : [];
+  // Gap de HOY (la última vela): es el mismo que menciona la razón "gap" de las flechas de actividad inusual
+  const gapHoy = detectarGaps(a.velas.slice(-2))[0] ?? null;
 
   const hv = hover && hover.slot < velas.length ? velas[hover.slot] : null;
   const diasAltos = [...new Set(noticias.filter((e) => e.impacto === 'ALTO').map((e) => e.idx))];
@@ -452,6 +466,28 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
             <g key={v.fecha}>
               <line x1={x(i)} x2={x(i)} y1={y(v.h)} y2={y(v.l)} stroke={c} />
               <rect x={x(i) - bw / 2} y={top} width={bw} height={Math.max(1, y(Math.min(v.o, v.c)) - top)} fill={c} />
+            </g>
+          );
+        })}
+
+        {/* gaps: franja entre el cierre de la vela anterior y la apertura de la vela con gap */}
+        {gaps.map((g) => {
+          const x0 = x(g.idx - 1 - ini);
+          const x1 = x(g.idx - ini);
+          const yA = y(Math.max(g.cierrePrevio, g.apertura));
+          const yB = y(Math.min(g.cierrePrevio, g.apertura));
+          const alcista = g.tipo === 'ALCISTA';
+          const color = alcista ? 'var(--up)' : 'var(--down)';
+          const txt = etiquetaGap(g);
+          const ty = alcista ? yA - 5 : yB + 12;
+          return (
+            <g key={`gap${g.idx}`} onMouseEnter={(e) => mostrarTip(e, <><h4>GAP {alcista ? 'ALCISTA' : 'BAJISTA'} · {fechaLarga(g.fecha)}</h4><p>Cierre anterior <b>{n2(g.cierrePrevio)}</b> → apertura <b>{n2(g.apertura)}</b> ({alcista ? '+' : '−'}{(Math.abs(g.pct) * 100).toFixed(1)}%).</p><p className="muted">{g.rellenado ? `Rellenado el ${fechaLarga(g.rellenado)}: el precio regresó a ${n2(g.cierrePrevio)}.` : `Sigue abierto: el precio no ha regresado a ${n2(g.cierrePrevio)}.`}</p><p className="muted">Gap = la vela abre 2% o más lejos del cierre anterior (mismo criterio que la razón "gap" de la actividad inusual).</p></>)} onMouseLeave={() => setTip(null)}>
+              <rect x={x0} y={yA} width={Math.max(4, x1 - x0)} height={Math.max(2, yB - yA)} fill={color} opacity={0.25} stroke={color} strokeOpacity={0.6} />
+              {capas.etiquetas && reservar(cajaTexto(x1, ty, txt, 9, 'middle')) && (() => {
+                const c = cajaTexto(x1, ty, txt, 9, 'middle');
+                // Fondo oscuro detrás del texto para que se lea aunque quede sobre velas
+                return <><rect x={c.x - 2} y={c.y - 1} width={c.w + 4} height={c.h + 1} rx={2} fill="var(--bg)" opacity={0.85} pointerEvents="none" /><text x={x1} y={ty} textAnchor="middle" fontSize={9} fontWeight={700} fill={color} pointerEvents="none">{txt}</text></>;
+              })()}
             </g>
           );
         })}
@@ -556,7 +592,7 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
           const call = c.tipo === 'CALL';
           const razones = razonesDe(c, a.velas);
           return (
-            <g key={`act${c.occ}`} aria-label={`Actividad inusual ${c.tipo} ${n2(c.strike)}: ${razones.join('; ')}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p><b>¿Por qué se marcó?</b></p><ul className="razones">{razones.map((r) => <li key={r}>{r}</li>)}</ul><p className="muted">Volumen hoy {n0(c.volumen)} contra open interest {n0(c.openInterest)}.</p>{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
+            <g key={`act${c.occ}`} aria-label={`Actividad inusual ${c.tipo} ${n2(c.strike)}: ${razones.join('; ')}`} onMouseEnter={(ev) => mostrarTip(ev, <><h4>ACTIVIDAD INUSUAL · {c.tipo} {n2(c.strike)} · vence {fechaLarga(c.vence)}</h4><p><b>¿Por qué se marcó?</b></p><ul className="razones">{razones.map((r) => <li key={r}>{r}</li>)}</ul><p className="muted">Volumen hoy {n0(c.volumen)} contra open interest {n0(c.openInterest)}.</p>{gapHoy && <p className="muted">Hoy hubo {etiquetaGap(gapHoy)}: está marcado en la gráfica (franja junto a la última vela).</p>}{c.primaTotal != null && <p className="muted">Prima negociada ≈ ${n0(c.primaTotal)}</p>}{c.despues && <p className="muted">Vence después del área visible.</p>}</>)} onMouseLeave={() => setTip(null)}>
               <path d={call ? `M${cx},${cy - 6} l6,10 h-12z` : `M${cx},${cy + 6} l6,-10 h-12z`} fill="var(--cyan)" stroke="var(--bg)" opacity={0.9} />
               {capas.etiquetas && c.ratio != null && reservar(cajaTexto(cx + 8, cy + 3.5, `${c.ratio.toFixed(1)}×`, 9)) && <text x={cx + 8} y={cy + 3.5} fontSize={9} fontWeight={600} fill="var(--cyan)" pointerEvents="none">{c.ratio.toFixed(1)}×</text>}
             </g>
