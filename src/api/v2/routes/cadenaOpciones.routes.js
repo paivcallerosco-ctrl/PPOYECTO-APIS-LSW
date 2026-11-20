@@ -41,6 +41,28 @@ router.get('/:ticker/vivo', CadenaVivoController.getCadenaVivo);
 
 /**
  * @openapi
+ * /cadenas-opciones/{ticker}/vencimientos:
+ *   get:
+ *     tags: [Cadenas]
+ *     summary: Todas las fechas de vencimiento reales que Alpaca lista para el ticker (semanales, mensuales y trimestrales)
+ *     description: >
+ *       Lo usa el panel operativo de la PWA para armar el contrato con cualquier vencimiento real. Cada fecha trae los
+ *       días que faltan, su tipo y cuántas calls tiene listadas. La cadena de una fecha se pide con /{ticker}/vivo.
+ *       Caché de 1 hora por ticker. No guarda nada.
+ *     parameters:
+ *       - { in: path, name: ticker, required: true, schema: { type: string }, example: AAPL }
+ *       - { in: query, name: dias, schema: { type: integer, default: 365, minimum: 1, maximum: 365 }, description: "Ventana de hoy a hoy + dias (máximo 1 año: un contrato dura como mucho 365 días)" }
+ *     responses:
+ *       200: { description: "{ ticker, desde, hasta, total, vencimientos: [{ fecha, dias, tipo: SEMANAL|MENSUAL|TRIMESTRAL, contratos }] }" }
+ *       400: { description: ticker o dias inválidos }
+ *       404: { description: Alpaca no tiene opciones listadas en esa ventana }
+ *       502: { description: Alpaca no respondió }
+ */
+// Lista de vencimientos reales (también antes de /:id por la misma razón)
+router.get('/:ticker/vencimientos', CadenaVivoController.getVencimientos);
+
+/**
+ * @openapi
  * /cadenas-opciones:
  *   get:
  *     tags: [Cadenas]

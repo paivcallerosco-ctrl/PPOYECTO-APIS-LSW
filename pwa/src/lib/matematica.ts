@@ -43,3 +43,20 @@ export const volHistorica = (cierres: number[], n = 20): number => {
   const varianza = r.reduce((a, b) => a + (b - media) ** 2, 0) / (r.length - 1);
   return Math.sqrt(varianza * 252);
 };
+
+// VELAS_CONFIRMACION = 2 [Equipo] · "confirmación de tendencia": una señal de cruce NO se marca en la vela del cruce,
+// sino N velas después y solo si el cruce se sostuvo todas esas velas (la línea rápida sigue del mismo lado de la
+// lenta). Si se regresa antes, era ruido y no hay señal. Se entra 2 velas más tarde, pero se evitan los cruces falsos
+// cuando las medias van pegadas. La usan los cruces de medias (tendencia.ts) y del MACD (indicadores.ts); la gráfica,
+// la bitácora y los contratos históricos que la bitácora pide al backend usan estas mismas señales.
+export const VELAS_CONFIRMACION = 2;
+
+/**
+ * Vela de confirmación de un cruce en `idx`: idx + n si `sigue(k)` es verdadero en TODAS las velas idx…idx+n y esa
+ * vela ya existe; null si el cruce se deshizo antes o todavía no pasan n velas (señal pendiente).
+ */
+export const confirmar = (idx: number, n: number, total: number, sigue: (k: number) => boolean): number | null => {
+  if (idx + n >= total) return null;
+  for (let k = idx; k <= idx + n; k++) if (!sigue(k)) return null;
+  return idx + n;
+};

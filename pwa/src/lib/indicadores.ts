@@ -9,7 +9,7 @@
 // [Equipo] = regla que eligió el equipo (se puede ajustar sin romper nada).
 // =====================================================================================================
 import type { SenalIndicador, Vela } from '../types/screener';
-import { ema } from './matematica';
+import { VELAS_CONFIRMACION, confirmar, ema } from './matematica';
 
 /** Parámetros fijos (guía §4.1.4): se escriben en la interfaz para que el usuario sepa exactamente qué se calcula. */
 // Parámetros fijos [Estándar]: RSI 14 (J. Welles Wilder, 1978), MACD 12/26/9 (Gerald Appel), ATR 14 (Wilder).
@@ -116,8 +116,16 @@ export const senalesIndicadores = (velas: Vela[]): SenalIndicador[] => {
       if (r0 < 70 && r1 >= 70) poner(i, 'RSI_SOBRECOMPRA', `RSI ${n} entra a sobrecompra (${r1.toFixed(0)})`, r1);
       if (r0 > 30 && r1 <= 30) poner(i, 'RSI_SOBREVENTA', `RSI ${n} entra a sobreventa (${r1.toFixed(0)})`, r1);
     }
-    if (hist[i - 1] <= 0 && hist[i] > 0) poner(i, 'MACD_ALCISTA', 'El histograma del MACD pasa a positivo', hist[i]);
-    if (hist[i - 1] >= 0 && hist[i] < 0) poner(i, 'MACD_BAJISTA', 'El histograma del MACD pasa a negativo', hist[i]);
+    // MACD = cruce de la línea MACD con su señal: igual que las medias, se marca en la vela de confirmación
+    // (VELAS_CONFIRMACION después) y solo si el histograma se quedó del mismo lado todas esas velas.
+    if (hist[i - 1] <= 0 && hist[i] > 0) {
+      const j = confirmar(i, VELAS_CONFIRMACION, c.length, (k) => hist[k] > 0);
+      if (j != null) poner(j, 'MACD_ALCISTA', `El histograma del MACD pasó a positivo y se sostuvo ${VELAS_CONFIRMACION} velas`, hist[j]);
+    }
+    if (hist[i - 1] >= 0 && hist[i] < 0) {
+      const j = confirmar(i, VELAS_CONFIRMACION, c.length, (k) => hist[k] < 0);
+      if (j != null) poner(j, 'MACD_BAJISTA', `El histograma del MACD pasó a negativo y se sostuvo ${VELAS_CONFIRMACION} velas`, hist[j]);
+    }
   }
   return out.sort((x, y) => x.idx - y.idx);
 };

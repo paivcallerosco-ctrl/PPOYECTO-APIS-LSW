@@ -4,7 +4,7 @@
 // contrato del recomendador ya armado. También se puede escribir cualquier ticker en el buscador de arriba.
 // Si los datos de la empresa no llegan, se muestra el motivo y un botón para reintentar (no hay datos de demostración).
 // FIC: Single strategy-screener page (3 modes) with real data only.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { nombreBroker } from '../broker/broker';
 import type { CoreConfig, Evaluacion, Modo, PlanInput, StrategyId } from '../types/screener';
 import TopBar, { type Vista } from '../components/TopBar';
@@ -13,6 +13,9 @@ import OrdenesPage from './OrdenesPage';
 import useMercado, { datosDe, pedir, pedirCadena, useEmpresas, useMercadoVarios } from '../hooks/useMercado';
 import QuoteHeader from '../components/QuoteHeader';
 import CandleChart, { type Capas, type Resaltado, type Visibles } from '../components/CandleChart';
+import IntradayChart from '../components/IntradayChart';
+import useIntradia from '../hooks/useIntradia';
+import { CONFIG_CORTA, type TemporalidadCorta } from '../lib/intradia';
 import Bitacora from '../components/Bitacora';
 import CoresPanel, { CORES_CON_OJO, tieneOjo, type CoreConOjo } from '../components/CoresPanel';
 import type { FilaTabla } from '../components/StrategyList';
@@ -25,6 +28,13 @@ import { analizar } from '../lib/analisis';
 import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
+import Semaforo from '../components/Semaforo';
+import TablaProyeccion, { type ResultadoProyeccion } from '../components/TablaProyeccion';
+import { backtestProyeccion, proyectarVelas } from '../lib/proyeccionVelas';
+import ComoFunciona from '../components/ComoFunciona';
+import ProximosDias from '../components/ProximosDias';
+import { semaforo } from '../lib/semaforo';
+import BackspreadPage from './backspreadPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
 const TEXTO_ESTADO: Record<Evaluacion['estado'], string> = { OPERABLE: 'OPERABLE', VIGILAR: 'VIGILAR', NO_RECOMENDADA: 'NO RECOM.', BLOQUEADA: 'BLOQUEADA' };
@@ -45,6 +55,10 @@ const CHIPS: { id: keyof Capas; nombre: string; color: string }[] = [
   { id: 'noticias', nombre: 'Noticias', color: 'var(--news)' },
   { id: 'calendario', nombre: 'Calendario', color: 'var(--muted)' },
   { id: 'operacion', nombre: 'Operación', color: 'var(--accent)' },
+  // Velas de proyección de 2 semanas con soportes/resistencias (solo visual: no es un core)
+  { id: 'proyeccion', nombre: 'Proyección', color: 'var(--accent)' },
+  // Gaps de precio ≥ 2% (franja entre el cierre anterior y la apertura)
+  { id: 'gaps', nombre: 'Gaps', color: 'var(--amber)' },
   { id: 'volumen', nombre: 'Volumen', color: 'var(--dim)' },
   { id: 'etiquetas', nombre: 'Etiquetas', color: 'var(--text)' },
 ];
@@ -74,7 +88,7 @@ const pedidoDeHash = (): { ticker: string; estrategia: StrategyId | null } | nul
 };
 const limpiarHash = () => { try { window.history.replaceState(null, '', '#/screener'); } catch { /* sin history */ } };
 
-type Extra = 'operacion' | 'volumen' | 'etiquetas';
+type Extra = 'operacion' | 'volumen' | 'etiquetas' | 'proyeccion' | 'gaps';
 
 export default function StrategyScreenerPage() {
   const [vista, setVista] = useState<Vista>(vistaDeHash);
@@ -85,8 +99,10 @@ export default function StrategyScreenerPage() {
   const [config, setConfig] = useState<Record<string, CoreConfig>>(configInicial);
   const [ojos, setOjos] = useState<Record<CoreConOjo, boolean>>(ojosIniciales);
   const [visibles, setVisibles] = useState<Visibles | null>(null); // lo que la gráfica tiene dibujado; la bitácora muestra lo mismo
-  const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true });
+  const [extra, setExtra] = useState<Record<Extra, boolean>>({ operacion: true, volumen: true, etiquetas: true, proyeccion: true, gaps: true });
   const [rango, setRango] = useState(126);
+  // Temporalidad corta (5H, 1D, 1S) = vista intradía; null = vista diaria (3M / 6M). Solo cambia la gráfica.
+  const [corta, setCorta] = useState<TemporalidadCorta | null>(null);
   // Cambios que la persona hace en el panel sobre el contrato del recomendador
   const [override, setOverride] = useState<Partial<PlanInput>>({});
   const [resaltado, setResaltado] = useState<Resaltado | null>(null);
@@ -101,7 +117,16 @@ export default function StrategyScreenerPage() {
     inicio?.estrategia ? { ticker: inicio.ticker, estrategia: inicio.estrategia } : null);
 
   const mercado = useMercado(ticker, vista === 'screener');
+  const intradia = useIntradia(ticker, vista === 'screener' ? corta : null);
   const a = mercado.datos ? analizar(mercado.datos) : null;
+  // Velas de proyección S/R (2 semanas) y su backtest en la historia real; se mide el tiempo de cálculo
+  const proyeccion = useMemo<ResultadoProyeccion | null>(() => {
+    if (!a) return null;
+    const t0 = performance.now();
+    const velas = proyectarVelas(a.velas, { soportes: a.soportes, resistencias: a.resistencias });
+    const backtest = backtestProyeccion(a.velas);
+    return { velas, backtest, ms: performance.now() - t0 };
+  }, [a]);
 
   // Contratos del recomendador del backend para la empresa abierta (sus 4 estrategias)
   const { empresas } = useEmpresas();
@@ -158,7 +183,7 @@ export default function StrategyScreenerPage() {
 
   const capas: Capas = {
     sr: ojos.sr, tendencia: ojos.tendencia, indicadores: ojos.indicadores, noticias: ojos.noticias, actividad: ojos.actividad,
-    calendario: ojos.calendario, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas,
+    calendario: ojos.calendario, operacion: extra.operacion, volumen: extra.volumen, etiquetas: extra.etiquetas, proyeccion: extra.proyeccion, gaps: extra.gaps,
   };
 
   // Clic en la pestaña de una estrategia: se arma su contrato (o se muestra por qué no hay)
@@ -207,6 +232,7 @@ export default function StrategyScreenerPage() {
       {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} /></main>}
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
+      {vista === 'clase' && <main className="page"><BackspreadPage /></main>}
       {vista === 'screener' && <main className="page">
         {!a && (
           <section className="panel" aria-live="polite" style={{ padding: 16 }}>
@@ -257,11 +283,19 @@ export default function StrategyScreenerPage() {
         {a && <section className="panel" aria-label="Gráfica histórica de velas">
           <div className="chart-bar">
             <b className="num" style={{ color: 'var(--text-strong)' }}>{ticker}</b>
-            <span className="muted" style={{ fontSize: 12 }}>Diario</span>
+            <span className="muted" style={{ fontSize: 12 }}>{corta ? CONFIG_CORTA[corta].nombre : 'Diario'}</span>
             <span className="tag ok" title={`Precios y opciones de ${nombreBroker()}; noticias de Alpaca`}>Mercado: {nombreBroker()} · Noticias: Alpaca{a.ivFuente === 'ALPACA' ? '' : ' · sin IV hoy'}</span>
             <div className="seg">
-              {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={rango === v ? 'on' : ''} onClick={() => setRango(v as number)}>{t}</button>)}
+              {(['5H', '1D', '1S'] as TemporalidadCorta[]).map((t) => (
+                <button key={t} type="button" className={corta === t ? 'on' : ''} title={CONFIG_CORTA[t].nombre} onClick={() => setCorta(t)}>{t}</button>
+              ))}
+              {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={!corta && rango === v ? 'on' : ''} onClick={() => { setCorta(null); setRango(v as number); }}>{t}</button>)}
             </div>
+            {!corta && capas.proyeccion && proyeccion && proyeccion.velas.length > 0 && (
+              <span className="tag info" title="Velas de proyección de 2 semanas con soportes y resistencias (ver la tabla bajo la gráfica)">
+                Proyección S/R · 2 semanas · {proyeccion.ms.toFixed(0)} ms{proyeccion.backtest ? ` · backtest: dirección ${(proyeccion.backtest.aciertoDireccion * 100).toFixed(0)}% · error ${(proyeccion.backtest.errorMedioPct * 100).toFixed(1)}%` : ''}
+              </span>
+            )}
             <div className="layers" role="group" aria-label="Capas de la gráfica">
               {CHIPS.map((c) => (
                 <button key={c.id} type="button" className={`chip ${capas[c.id] ? 'on' : ''}`} style={{ color: capas[c.id] ? undefined : 'var(--dim)' }} aria-pressed={capas[c.id]} onClick={() => toggleCapa(c.id)}>
@@ -270,7 +304,13 @@ export default function StrategyScreenerPage() {
               ))}
             </div>
           </div>
-          <CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} />
+          {corta && (intradia.barras
+            ? <IntradayChart ticker={ticker} temp={corta} barras={intradia.barras} />
+            : <p className={intradia.error ? 'down' : 'muted'} style={{ margin: 16, fontSize: 12.5 }} role="status">
+                {intradia.error ? `No llegaron las velas intradía de ${ticker}: ${intradia.error}` : `Cargando velas intradía de ${ticker}…`}
+              </p>)}
+          {/* La vista diaria se queda montada (oculta) en 5H / 1D / 1S: la bitácora sigue mostrando lo de las velas diarias */}
+          <div hidden={!!corta}><CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} proyeccion={proyeccion} /></div>
           <div className="legend">
             <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
             <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>
@@ -280,8 +320,11 @@ export default function StrategyScreenerPage() {
             <span><i style={{ background: 'var(--news)' }} />Noticia (R resultados · C calificación · L legal · P producto · D directivos · F fusiones)</span>
             <span><i style={{ background: 'var(--up)', opacity: 0.4, height: 8 }} />Zona de ganancia al vencimiento</span>
             <span><i style={{ borderTop: '2px dotted var(--amber)', height: 0 }} />Breakeven</span>
+            <span><i style={{ border: '1px dashed var(--accent)', background: 'transparent', height: 8 }} />Vela de proyección S/R (solo contorno; rebote o ruptura en su tooltip y en la tabla)</span>
+            <span><i style={{ background: 'var(--up)', opacity: 0.35, height: 8 }} />Gap ≥ 2% (verde ↑ / rojo ↓; el tooltip dice si ya se rellenó)</span>
             <span>ENTRADA y SALIDA se pueden arrastrar si tapan algo · «Etiquetas» oculta los textos</span>
           </div>
+          {!corta && capas.proyeccion && proyeccion && <TablaProyeccion p={proyeccion} />}
         </section>}
 
         {/* CONTRATO: justo debajo de la gráfica. Una pestaña por estrategia; el panel operativo trae el contrato del
@@ -295,6 +338,7 @@ export default function StrategyScreenerPage() {
                 return (
                   <button key={e.id} type="button" role="tab" aria-selected={activa} className={`contrato-tab ${activa ? 'on' : ''}`}
                     onClick={() => elegirEstrategia(e.id, tabla)} title={descartada && !tabla ? descartada.motivo : undefined}>
+                    <Semaforo s={semaforo(tabla?.ev ?? null, { descartada: descartada && !tabla ? descartada.motivo : null, error: tabla?.error })} />
                     <i style={{ background: e.color }} />
                     <span className="nom">{e.nombre}</span>
                     {tabla?.ev
@@ -307,14 +351,20 @@ export default function StrategyScreenerPage() {
               })}
             </div>
             <span className="sp" />
+            <ComoFunciona inicial={seleccion.estrategia} />
             <button type="button" className="ghost" disabled={rec.cargando} onClick={() => { limpiarRecomendaciones(); setRecargar((k) => k + 1); setElegirMejor(ticker); }}>
               {rec.cargando ? 'Buscando…' : 'Actualizar'}
             </button>
           </div>
           {rec.error && <p className="down" style={{ margin: '8px 12px 0', fontSize: 12 }}>No se pudo consultar el recomendador: {rec.error}</p>}
+          {/* Semáforo de la estrategia elegida con su motivo (en rojo si no cumple) */}
+          {seleccion.ticker === ticker && (() => {
+            const s = semaforo(ev, { descartada: sinContrato?.motivo ?? null });
+            return s ? <div className="semaforo-linea" role="status"><Semaforo s={s} detalle /></div> : null;
+          })()}
           <div className="contrato-cuerpo">
             {ev
-              ? <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0} bodyBackend={bodyBackend}
+              ? <OperationPanel key={`${seleccion.ticker}-${seleccion.estrategia}-${animar}`} ev={ev} animar={animar > 0} bodyBackend={bodyBackend} venceRecomendado={seleccion.fila?.override?.vence ?? null}
                   editado={Object.keys(override).length > 0} onCambiar={(o) => setOverride((x) => ({ ...x, ...o }))} onRestablecer={() => setOverride({})} />
               : (
                 <aside className="panel ops" aria-label="Panel operativo">
@@ -330,6 +380,7 @@ export default function StrategyScreenerPage() {
               ? <ScoreBreakdown ev={ev} config={config} />
               : <section className="panel" aria-label="Desglose de la calificación"><p className="muted" style={{ margin: 12, fontSize: 12.5 }}>Aquí aparece cómo se calificó el contrato con los cores.</p></section>}
           </div>
+          {ev && aSel && <ProximosDias plan={ev.plan} calendario={aSel.calendario} />}
         </section>}
 
         {a && <Bitacora a={a} visibles={visibles} resaltado={resaltado} onResaltar={setResaltado} />}

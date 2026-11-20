@@ -5,6 +5,9 @@ import type { Analisis, Noticia } from '../types/screener';
 import type { Resaltado } from './CandleChart';
 import { fechaCorta } from '../lib/dates';
 import { n0, n2 } from '../lib/format';
+import { detalleRazones } from '../lib/actividad';
+import RazonFuente from './RazonFuente';
+import { detectarGaps, etiquetaGap } from '../lib/gaps';
 import { nombreBroker } from '../broker/broker';
 import { ordenarNoticias } from '../lib/noticiasOrden';
 
@@ -17,6 +20,8 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
     : [...a.noticias].reverse();
   const ac = a.actividad;
   const broker = nombreBroker();
+  // Gap de hoy: evento inusual de precio por sí mismo (aunque ningún contrato haya salido inusual)
+  const gapHoy = detectarGaps(a.velas.slice(-2))[0] ?? null;
   return (
     <div className="bottom">
       <section className="panel inst" aria-label="Actividad inusual de opciones">
@@ -26,6 +31,21 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
             {ac ? <>Hoy: {n0(ac.volumenCalls)} calls y {n0(ac.volumenPuts)} puts negociadas · Put/Call {ac.putCall != null ? n2(ac.putCall) : '—'}</> : `Opciones de ${broker}`}
           </span>
         </div>
+        {gapHoy && (
+          <p className={`evento-gap ${gapHoy.tipo === 'ALCISTA' ? 'up' : 'down'}`} role="status">
+            <b>Evento inusual de hoy: {etiquetaGap(gapHoy)}</b> — abrió en {n2(gapHoy.apertura)} contra el cierre anterior de {n2(gapHoy.cierrePrevio)}
+            ({gapHoy.rellenado ? 'ya se rellenó hoy' : 'sigue abierto'}). Cuenta como razón solo para los {gapHoy.tipo === 'ALCISTA' ? 'calls (gap alcista ↔ calls)' : 'puts (gap bajista ↔ puts)'}.
+          </p>
+        )}
+        {ac?.operaciones && (
+          <p className="evento-gap" role="note">
+            <b>Operaciones de la acción</b> (sesión {ac.operaciones.sesion}, muestra de {ac.operaciones.operaciones.toLocaleString('en-US')} operaciones):{' '}
+            {ac.operaciones.pctOperacionesOdd != null ? `${ac.operaciones.pctOperacionesOdd}% de las operaciones fueron odd lots (menos de 100 acciones), ${ac.operaciones.pctAccionesOdd ?? '—'}% del volumen` : 'sin operaciones'}
+            {ac.operaciones.bloques ? ` · ${ac.operaciones.bloques} bloque${ac.operaciones.bloques === 1 ? '' : 's'} de 10,000+ acciones (el mayor, ${ac.operaciones.mayor.toLocaleString('en-US')})` : ''}.{' '}
+            <span className="fuente fuente-ESTANDAR" title="Lote redondo = 100 acciones; odd lot = menos de 100 (Alpaca las marca con la condición I). Bloque = 10,000 acciones o más en una sola operación." tabIndex={0}>Estándar ⓘ</span>{' '}
+            <span className="muted">Dato de contexto: hoy en día la mayoría de las operaciones de acciones son odd lots, así que un % alto es normal. {ac.operaciones.nota}</span>
+          </p>
+        )}
         {!ac
           ? <p className="muted" style={{ margin: '8px 12px 12px', fontSize: 12 }}>{broker === 'Alpaca' ? 'No llegaron los datos de opciones de esta empresa.' : `Sin datos: ${broker} no entregó la actividad de opciones de esta empresa.`}</p>
           : !ac.inusuales.length
@@ -33,7 +53,7 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
             : (
               <div className="scroll-x">
                 <table className="tbl">
-                  <thead><tr><th>Contrato</th><th>Vence</th><th className="r">Volumen</th><th className="r">Open interest</th><th className="r">Volumen / OI</th><th className="r">Prima negociada</th></tr></thead>
+                  <thead><tr><th>Contrato</th><th>Vence</th><th className="r">Volumen</th><th className="r">Open interest</th><th className="r">Volumen / OI</th><th className="r">Prima negociada</th><th>¿Por qué se marcó?</th></tr></thead>
                   <tbody>
                     {ac.inusuales.map((c) => (
                       <tr key={c.occ} title="Volumen del día mayor que los contratos abiertos: entró dinero nuevo a ese contrato">
@@ -43,6 +63,7 @@ export default function EventTables({ a, noticiasOriginales, errorNoticias, resa
                         <td className="num r">{n0(c.openInterest)}</td>
                         <td className="num r" style={{ color: 'var(--text-strong)' }}>{c.ratio != null ? `${c.ratio.toFixed(1)}×` : '—'}</td>
                         <td className="num r">{c.primaTotal != null ? `$${n0(c.primaTotal)}` : '—'}</td>
+                        <td className="razones-celda">{detalleRazones(c, a.velas).map((r, i) => <span key={r.texto}>{i ? ' · ' : ''}<RazonFuente r={r} /></span>)}</td>
                       </tr>
                     ))}
                   </tbody>

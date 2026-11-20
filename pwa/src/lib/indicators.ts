@@ -1,7 +1,7 @@
 // FIC: Indicadores técnicos con los parámetros canónicos del proyecto (RSI 14, MACD 12/26/9, EMA 20, ADX 14,
 // Bollinger 20/2) y detección de soportes/resistencias por pivotes agrupados con tolerancia por ATR.
 // FIC: Technical indicators with the project's canonical parameters plus pivot-based support/resistance.
-import type { Cruce, Nivel, Vela } from '../types/screener';
+import type { Nivel, Vela } from '../types/screener';
 
 export const sma = (xs: number[], n: number): (number | null)[] =>
   xs.map((_, i) => (i + 1 < n ? null : xs.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n));
@@ -119,20 +119,5 @@ export const nivelesSR = (velas: Vela[], ventana = 3): { soportes: Nivel[]; resi
   return { soportes, resistencias };
 };
 
-// FIC: Señales de cruce SMA20/SMA50: arriba = COMPRA, abajo = VENTA. Se ignoran cruces a menos de 5 días del anterior.
-// FIC: SMA20/SMA50 crossover signals, debounced by 5 bars.
-export const crucesMedias = (velas: Vela[], m20: (number | null)[], m50: (number | null)[]): Cruce[] => {
-  const out: Cruce[] = [];
-  for (let i = 1; i < velas.length; i++) {
-    const a0 = m20[i - 1];
-    const b0 = m50[i - 1];
-    const a1 = m20[i];
-    const b1 = m50[i];
-    if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
-    const prev = out[out.length - 1];
-    if (prev && i - prev.idx < 5) continue;
-    if (a0 <= b0 && a1 > b1) out.push({ idx: i, tipo: 'COMPRA', precio: velas[i].l, motivo: 'SMA20 cruza arriba de SMA50' });
-    if (a0 >= b0 && a1 < b1) out.push({ idx: i, tipo: 'VENTA', precio: velas[i].h, motivo: 'SMA20 cruza abajo de SMA50' });
-  }
-  return out;
-};
+// Cruces SMA20/SMA50: una sola regla para toda la PWA (con confirmación de tendencia), la de lib/tendencia.ts.
+export { crucesMedias } from './tendencia';

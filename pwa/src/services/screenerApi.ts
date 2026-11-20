@@ -3,6 +3,8 @@
 // FIC: HTTP services to the team backend (native fetch, optional AbortSignal, retry on 5xx/429, Bearer token).
 import { esperarAbortable } from '../lib/esperarAbortable';
 import { mapaConRespaldo } from '../lib/mapaConRespaldo';
+import type { VelaIntradia } from '../lib/intradia';
+import { DIAS_MAX_CONTRATO, type VencimientoReal } from '../lib/vencimientosPanel';
 import type { ActividadOpciones, CalendarioEmpresa, Contrato, Financiero, IvReal, Noticia, PerfilEmpresa, StrategyId, Vela } from '../types/screener';
 
 // En desarrollo Vite redirige /api al backend (ver vite.config.ts), así no hay problemas de CORS.
@@ -170,6 +172,19 @@ export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal
   return r.barras.map((b) => ({ fecha: b.t.slice(0, 10), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
 };
 
+/** GET /mercado/barras?timeframe=5Min|30Min…: velas intradía reales (Alpaca, feed IEX). Solo para la vista 5H / 1D / 1S. */
+export const getBarrasIntradia = async (ticker: string, timeframe: '5Min' | '15Min' | '30Min' | '1Hour', limite: number, signal?: AbortSignal): Promise<VelaIntradia[]> => {
+  const r = await fetchConReintento<{ barras: VelaIntradia[] }>(
+    `/mercado/barras?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}&limite=${limite}`, { signal });
+  return r.barras.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+};
+
+/** GET /cadenas-opciones/:ticker/vencimientos: todas las fechas de vencimiento reales que Alpaca lista hasta 1 año. */
+export const getVencimientos = async (ticker: string, signal?: AbortSignal): Promise<VencimientoReal[]> => {
+  const r = await fetchConReintento<{ vencimientos: VencimientoReal[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vencimientos?dias=${DIAS_MAX_CONTRATO}`, { signal });
+  return r.vencimientos ?? [];
+};
+
 /** Contrato exacto de una señal pasada (Alpaca, historia de opciones desde feb 2024). exacto=false → la bitácora deja el strike "≈". */
 export interface ContratoSenal {
   fecha: string;
@@ -238,14 +253,25 @@ export const getCalendario = async (ticker: string, signal?: AbortSignal): Promi
 export const getActividad = async (ticker: string, signal?: AbortSignal): Promise<ActividadOpciones> => {
   const r = await fetchConReintento<{
     volumen_calls: number; volumen_puts: number; open_interest_calls: number; open_interest_puts: number; put_call_volumen: number | null; total_inusuales: number;
-    inusuales: { occ: string; tipo: 'CALL' | 'PUT'; strike: number; fecha_vencimiento: string; volumen: number; open_interest: number; ratio: number | null; prima_total: number | null }[];
+    inusuales: { occ: string; tipo: 'CALL' | 'PUT'; strike: number; fecha_vencimiento: string; volumen: number; open_interest: number; ratio: number | null; prima_total: number | null; razones?: string[]; razones_detalle?: { texto: string; fuente: 'ESTANDAR' | 'EQUIPO'; regla: string }[] }[];
   }>(`/opciones/actividad-inusual?ticker=${encodeURIComponent(ticker)}`, { signal });
   return {
     volumenCalls: r.volumen_calls, volumenPuts: r.volumen_puts, openInterestCalls: r.open_interest_calls, openInterestPuts: r.open_interest_puts,
     putCall: r.put_call_volumen, totalInusuales: r.total_inusuales,
-    inusuales: (r.inusuales ?? []).map((c) => ({ occ: c.occ, tipo: c.tipo, strike: c.strike, vence: c.fecha_vencimiento, volumen: c.volumen, openInterest: c.open_interest, ratio: c.ratio, primaTotal: c.prima_total })),
+    inusuales: (r.inusuales ?? []).map((c) => ({ occ: c.occ, tipo: c.tipo, strike: c.strike, vence: c.fecha_vencimiento, volumen: c.volumen, openInterest: c.open_interest, ratio: c.ratio, primaTotal: c.prima_total, razones: Array.isArray(c.razones) ? c.razones : [], razonesDetalle: Array.isArray(c.razones_detalle) ? c.razones_detalle : undefined })),
   };
 };
+
+export interface RespuestaOperaciones {
+  sesion: string;
+  nota: string;
+  accion: { operaciones: number; odd_lots: number; pct_operaciones_odd: number | null; pct_acciones_odd: number | null; bloques: number; mayor: number };
+  contratos: Record<string, { operaciones: number; contratos: number; mayor: number; bloques: number; sweeps: number; razones_detalle: { texto: string; fuente: 'ESTANDAR' | 'EQUIPO'; regla: string }[] }>;
+}
+
+/** GET /opciones/operaciones: operaciones individuales del día (odd lots de la acción; bloques y sweeps de los contratos marcados). */
+export const getOperaciones = (ticker: string, contratos: string[], signal?: AbortSignal) =>
+  fetchConReintento<RespuestaOperaciones>(`/opciones/operaciones?ticker=${encodeURIComponent(ticker)}&contratos=${contratos.slice(0, 15).map(encodeURIComponent).join(',')}`, { signal });
 
 /** Fundamentales de los reportes 10-K a la SEC. */
 export const getFinanciero = async (ticker: string, signal?: AbortSignal): Promise<Financiero> => {

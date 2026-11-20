@@ -19,18 +19,22 @@ const router = Router();
  * /mercado/barras:
  *   get:
  *     tags: [Mercado]
- *     summary: Velas diarias (OHLCV) de una empresa para la gráfica de la PWA
+ *     summary: Velas (OHLCV) de una empresa para la gráfica de la PWA, diarias o intradía
  *     description: >
- *       Pide las barras diarias al broker (sin x-broker, Alpaca con feed IEX) y las regresa de la más vieja a la más
- *       nueva. Las usa la gráfica de velas del screener (pwa/).
+ *       Pide las barras al broker (sin x-broker, Alpaca con feed IEX) y las regresa de la más vieja a la más
+ *       nueva. Las usa la gráfica de velas del screener (pwa/). Sin timeframe (o 1Day) son diarias; con 5Min, 15Min,
+ *       30Min o 1Hour son intradía (solo para la vista 5H / 1D / 1S de la gráfica). Fuera de horario regresa la
+ *       última sesión disponible.
  *     parameters:
  *       - { in: query, name: ticker, required: true, schema: { type: string }, example: TSLA }
- *       - { in: query, name: dias, required: false, schema: { type: integer, default: 200, minimum: 20, maximum: 500 }, description: "Días hábiles" }
+ *       - { in: query, name: dias, required: false, schema: { type: integer, default: 200, minimum: 20, maximum: 500 }, description: "Días hábiles (solo 1Day)" }
+ *       - { in: query, name: timeframe, required: false, schema: { type: string, enum: [1Day, 5Min, 15Min, 30Min, 1Hour], default: 1Day } }
+ *       - { in: query, name: limite, required: false, schema: { type: integer, minimum: 10, maximum: 1000 }, description: "Velas intradía más recientes (solo intradía)" }
  *     responses:
  *       200:
- *         description: "{ ticker, broker, temporalidad, total, ultima_barra, barras: [{ t, o, h, l, c, v }] }"
+ *         description: "{ ticker, broker, temporalidad, timeframe, intradia, total, ultima_barra, barras: [{ t, o, h, l, c, v }] }"
  *       400:
- *         description: Falta ticker, ticker inválido o dias fuera de rango
+ *         description: Falta ticker, ticker inválido, timeframe desconocido, o dias / limite fuera de rango
  *       404:
  *         description: El broker no tiene barras de ese ticker
  *       503:

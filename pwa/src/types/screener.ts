@@ -44,7 +44,10 @@ export interface Confluencia {
 }
 
 export interface Cruce {
+  /** Vela de la SEÑAL: la de confirmación (VELAS_CONFIRMACION velas después del cruce, si el cruce se sostuvo) */
   idx: number;
+  /** Vela donde las medias se cruzaron de verdad */
+  idxCruce: number;
   tipo: 'COMPRA' | 'VENTA';
   precio: number;
   motivo: string;
@@ -110,7 +113,10 @@ export interface CalendarioEmpresa {
 }
 
 /** Actividad de opciones (volumen contra open interest). */
-export interface ContratoInusual { occ: string; tipo: 'CALL' | 'PUT'; strike: number; vence: string; volumen: number; openInterest: number; ratio: number | null; primaTotal: number | null }
+/** razones = por qué se marcó (las calcula el backend: volumen vs OI, vs promedio, bloque, prima, vence pronto). */
+/** Una razón con su fuente: ESTANDAR = definición/convención del mercado; EQUIPO = calibración nuestra. regla = de dónde sale. */
+export interface RazonDetalle { texto: string; fuente: 'ESTANDAR' | 'EQUIPO'; regla: string }
+export interface ContratoInusual { occ: string; tipo: 'CALL' | 'PUT'; strike: number; vence: string; volumen: number; openInterest: number; ratio: number | null; primaTotal: number | null; razones: string[]; razonesDetalle?: RazonDetalle[] }
 export interface ActividadOpciones {
   volumenCalls: number;
   volumenPuts: number;
@@ -119,6 +125,20 @@ export interface ActividadOpciones {
   putCall: number | null;
   inusuales: ContratoInusual[];
   totalInusuales: number;
+  /** Operaciones individuales de la acción en la sesión (GET /opciones/operaciones); null si no llegaron */
+  operaciones?: OperacionesAccion | null;
+}
+
+/** Resumen de las operaciones individuales de la acción (muestra de la última hora, feed SIP con 15 min de retraso). */
+export interface OperacionesAccion {
+  sesion: string;
+  nota: string;
+  operaciones: number;
+  oddLots: number;
+  pctOperacionesOdd: number | null;
+  pctAccionesOdd: number | null;
+  bloques: number;
+  mayor: number;
 }
 
 /** Fundamentales de los reportes 10-K a la SEC (y el precio de Alpaca). */

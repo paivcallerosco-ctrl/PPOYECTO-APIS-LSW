@@ -407,3 +407,45 @@ svg text { font-family: var(--font-mono); }
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.intradia-aviso { margin: 4px 12px 8px; font-size: 12px; color: var(--amber); }
+.tip ul.razones { margin: 2px 0 6px; padding-left: 16px; }
+.tip ul.razones li { margin: 1px 0; }
+.razones-celda { font-size: 11.5px; color: var(--text); min-width: 220px; }
+/* Semáforo de compatibilidad (lib/semaforo.ts) */
+.semaforo { display: inline-flex; align-items: flex-start; gap: 6px; }
+.semaforo > i { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 2px; box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+.semaforo.luz-VERDE > i { background: #2fbf71; }
+.semaforo.luz-AMARILLO > i { background: #f0b429; }
+.semaforo.luz-ROJO > i { background: #e5484d; }
+.semaforo-txt { font-size: 12.5px; line-height: 1.35; }
+.luz-VERDE .semaforo-txt b { color: #2fbf71; }
+.luz-AMARILLO .semaforo-txt { color: #f0b429; }
+.luz-ROJO .semaforo-txt { color: #e5484d; }
+.semaforo-linea { margin: 8px 12px 0; }
+/* "¿Cómo funciona?" (components/ComoFunciona.tsx) */
+.como-funciona { position: relative; }
+.como-tarjeta { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 292px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.como-tarjeta p { margin: 6px 0 0; font-size: 12px; line-height: 1.4; }
+.como-tarjeta p.como-ej { font-size: 11px; margin-top: 2px; }
+.como-tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
+.como-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--muted); font-size: 11.5px; cursor: pointer; }
+.como-tabs button.on { background: var(--accent-soft); color: var(--text-strong); }
+.como-tabs i { width: 8px; height: 8px; border-radius: 2px; }
+@media (max-width: 700px) { .como-tarjeta { right: auto; left: 0; width: min(292px, calc(100vw - 32px)); } }
+/* Mejor entrada en los próximos 15 días (components/ProximosDias.tsx) */
+.proximos { margin: 10px 12px 12px; }
+.proximos-nota { margin: 6px 12px 8px; font-size: 12px; line-height: 1.45; }
+.proximos-nota .proy, .tag.proy { color: var(--amber); }
+.tag.proy { border-color: var(--amber); }
+.proximos tr.mejor-fila td { background: rgba(47, 191, 113, .12); font-weight: 600; }
+.proximos-mejor { margin: 8px 12px 12px; font-size: 12.5px; color: var(--text-strong); }
+.aviso-vence { margin: 6px 12px 0; padding: 6px 8px; font-size: 12px; color: var(--amber); border: 1px solid rgba(227, 160, 59, 0.35); background: var(--amber-soft); border-radius: var(--radius); }
+.proy-tabla { margin: 0 12px 10px; font-size: 12.5px; }
+.proy-tabla summary { cursor: pointer; padding: 6px 0; }
+.proy-tabla .amber { color: var(--amber); }
+.evento-gap { margin: 8px 12px 0; padding: 6px 8px; font-size: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2, transparent); }
+/* Fuente de cada razón de actividad inusual (Estándar / Equipo) */
+.fuente { display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 600; white-space: nowrap; cursor: help; }
+.fuente-ESTANDAR { color: var(--cyan); border: 1px solid rgba(63, 182, 201, 0.45); }
+.fuente-EQUIPO { color: var(--amber); border: 1px solid rgba(227, 160, 59, 0.45); }
+.tip ul.razones .regla { font-size: 11px; }

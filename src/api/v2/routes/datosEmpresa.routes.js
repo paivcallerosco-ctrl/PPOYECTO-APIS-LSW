@@ -47,12 +47,34 @@ calendarioRouter.get('/', C.getCalendario);
  *       - { in: query, name: ticker, required: true, schema: { type: string }, example: WMT }
  *       - { in: query, name: dias, schema: { type: integer, default: 60, minimum: 1, maximum: 180 }, description: Vencimientos de hoy a N días }
  *     responses:
- *       200: { description: "{ ticker, contratos, volumen_calls, volumen_puts, open_interest_calls, open_interest_puts, put_call_volumen, inusuales[], total_inusuales }" }
+ *       200: { description: "{ ticker, contratos, volumen_calls, volumen_puts, open_interest_calls, open_interest_puts, put_call_volumen, inusuales[] (cada uno con razones[] y razones_detalle[{ texto, fuente: ESTANDAR|EQUIPO, regla }]: por qué se marcó y de dónde sale cada criterio), total_inusuales }" }
  *       400: { description: ticker o dias inválidos }
  *       502: { description: Alpaca no respondió }
  */
 // Actividad inusual: contratos con volumen ≥ 100 y volumen/OI ≥ 1 (hoy se negoció más que todo lo abierto: alguien apostó fuerte).
 opcionesRouter.get('/actividad-inusual', C.getActividadInusual);
+
+/**
+ * @openapi
+ * /opciones/operaciones:
+ *   get:
+ *     tags: [Datos de empresa]
+ *     summary: Operaciones individuales del día (odd lots de la acción, bloques y sweeps de los contratos)
+ *     description: >
+ *       Lee cada operación (trade) de Alpaca de la sesión más reciente (feed SIP, 15 min de retraso). Acción: muestra
+ *       de la última hora con el % de operaciones de menos de 100 acciones (odd lots, condición "I") y bloques de
+ *       10,000+ acciones. Contratos (máx. 15, los de /actividad-inusual): operación más grande, bloques (una operación de
+ *       100+ contratos) y sweeps (3+ bolsas en el mismo segundo), con razones_detalle[{ texto, fuente, regla }]. Caché 5 min.
+ *     parameters:
+ *       - { in: query, name: ticker, required: true, schema: { type: string }, example: TSLA }
+ *       - { in: query, name: contratos, schema: { type: string }, description: "Símbolos OCC separados por coma (máx. 15, del mismo ticker)", example: TSLA261218C00400000 }
+ *     responses:
+ *       200: { description: "{ ticker, sesion, ventana, nota, accion: { operaciones, acciones, odd_lots, pct_operaciones_odd, pct_acciones_odd, bloques, mayor, muestra_min }, contratos: { OCC: { operaciones, contratos, mayor, bloques, sweeps, razones_detalle[] } } }" }
+ *       400: { description: ticker inválido, símbolo OCC inválido, de otro ticker o más de 15 }
+ *       502: { description: Alpaca no respondió }
+ */
+// Operaciones individuales: el detalle fino de por qué se marcó un contrato (odd lots, bloques, sweeps).
+opcionesRouter.get('/operaciones', C.getOperaciones);
 
 /**
  * @openapi

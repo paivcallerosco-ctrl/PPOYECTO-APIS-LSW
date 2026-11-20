@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Analisis } from '../types/screener';
 import type { Resaltado, Visibles } from './CandleChart';
 import { n0, n2 } from '../lib/format';
+import { detalleRazones, etiquetaFuente } from '../lib/actividad';
 import { strikeReferencia, strikesListados } from '../lib/strikes';
 import { getContratosHistoricos, type ContratoSenal } from '../services/screenerApi';
 
@@ -96,7 +97,17 @@ const filasDe = (a: Analisis, v: Visibles): Fila[] => {
     filas.push({
       clave: `act-${k.occ}`, fecha: null, core: 'actividad', senal: `${k.tipo} inusual`, tono: k.tipo === 'CALL' ? 'up' : 'down',
       nivel: k.strike, precio: a.spot,
-      detalle: `vence ${k.vence} · volumen ${n0(k.volumen)} contra open interest ${n0(k.openInterest)}${k.ratio != null ? ` (${k.ratio.toFixed(1)}x)` : ''}`,
+      detalle: `vence ${k.vence} · volumen ${n0(k.volumen)} · por qué:${detalleRazones(k, a.velas).map((r) => `${r.texto} [${etiquetaFuente(r.fuente)}]`).join('; ')}`,
+    });
+  }
+
+  // Gaps ≥ 2%: evento inusual de PRECIO (lo pidió el profesor); misma lista que dibuja la gráfica
+  for (const g of v.gaps ?? []) {
+    const alcista = g.tipo === 'ALCISTA';
+    filas.push({
+      clave: `gap-${g.fecha}`, fecha: g.fecha, core: 'actividad', senal: `Gap ${alcista ? '↑' : '↓'} ${alcista ? '+' : '−'}${(Math.abs(g.pct) * 100).toFixed(1)}%`,
+      tono: alcista ? 'up' : 'down', nivel: null, precio: g.apertura,
+      detalle: `evento inusual de precio: cierre anterior ${n2(g.cierrePrevio)} → apertura ${n2(g.apertura)} · ${g.rellenado ? `rellenado el ${g.rellenado}` : 'sigue abierto'}`,
     });
   }
 
