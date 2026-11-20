@@ -85,33 +85,35 @@ type Extras = Pick<DatosReales, 'calendario' | 'actividad' | 'financiero' | 'fin
 /**
  * Primero lo necesario para dibujar (precios, noticias, IV y cadenas) y la pantalla se muestra; calendario, actividad
  * de opciones y fundamentales (los más lentos) llegan después en `extras` y se agregan sin bloquear.
+ * `broker`: si se indica, todo se pide con ESE broker (x-broker) en vez del activo; lo usa useMercadoBroker para
+ * calificar en Mercado la columna del otro broker. Sin broker funciona igual que antes.
  */
-const descargar = async (ticker: string): Promise<{ datos: DatosReales; extras: Promise<Extras> }> => {
+export const descargar = async (ticker: string, broker?: string): Promise<{ datos: DatosReales; extras: Promise<Extras> }> => {
   // La lista de empresas (base de datos) se pide al mismo tiempo que las velas: si la base está lenta o caída,
   // la gráfica no la espera (cargarEmpresas nunca falla: sin base usa la lista de respaldo)
-  const [velas] = await Promise.all([getBarras(ticker, DIAS_VELAS), cargarEmpresas()]);
+  const [velas] = await Promise.all([getBarras(ticker, DIAS_VELAS, undefined, broker), cargarEmpresas()]);
   if (velas.length < MIN_VELAS) throw new Error(`Solo llegaron ${velas.length} velas para ${ticker} (se necesitan ${MIN_VELAS}).`);
   const hoy = velas[velas.length - 1].fecha;
   const venc = vencimientosBase(hoy);
   let financieroError: string | null = null;
   const extras: Promise<Extras> = Promise.all([
-    getCalendario(ticker).catch(() => null),
+    getCalendario(ticker, undefined, broker).catch(() => null),
     // Actividad inusual y, encima, las operaciones individuales de sus contratos (bloques, sweeps, odd lots).
     // Si las operaciones fallan, la actividad se queda como estaba.
-    getActividad(ticker)
-      .then((act) => getOperaciones(ticker, act.inusuales.map((c) => c.occ)).then((op) => mezclarOperaciones(act, op)).catch(() => act))
+    getActividad(ticker, undefined, broker)
+      .then((act) => getOperaciones(ticker, act.inusuales.map((c) => c.occ), undefined, broker).then((op) => mezclarOperaciones(act, op)).catch(() => act))
       .catch(() => null),
-    getFinanciero(ticker).catch((e) => { financieroError = motivo(e); return null; }),
+    getFinanciero(ticker, undefined, broker).catch((e) => { financieroError = motivo(e); return null; }),
   ]).then(([calendario, actividad, financiero]) => ({ calendario, actividad, financiero, financieroError }));
   let noticiasError: string | null = null;
   const [noticias, iv, ...cadenas] = await Promise.all([
     getNoticias(ticker).catch((e: unknown) => { noticiasError = motivo(e); return []; }),
-    getVolatilidad(ticker).catch(() => null),
-    ...venc.map((v) => getCadena(ticker, v).catch(() => null)),
+    getVolatilidad(ticker, undefined, broker).catch(() => null),
+    ...venc.map((v) => getCadena(ticker, v, undefined, broker).catch(() => null)),
   ]);
   const mapa: DatosReales['cadenas'] = {};
   venc.forEach((v, i) => { if (cadenas[i]) mapa[v] = cadenas[i]!; });
-  venc.forEach((v) => cadenasPedidas.add(`${ticker}|${v}`));
+  if (!broker) venc.forEach((v) => cadenasPedidas.add(`${ticker}|${v}`));
   return {
     datos: { perfil: perfilDe(ticker), velas, noticias, noticiasError, iv, calendario: null, actividad: null, financiero: null, financieroError: null, cargandoExtras: true, cadenas: mapa },
     extras,

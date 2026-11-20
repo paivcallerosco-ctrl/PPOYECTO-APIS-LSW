@@ -34,7 +34,6 @@ import { backtestProyeccion, proyectarVelas } from '../lib/proyeccionVelas';
 import ComoFunciona from '../components/ComoFunciona';
 import ProximosDias from '../components/ProximosDias';
 import { semaforo } from '../lib/semaforo';
-import BackspreadPage from './backspreadPage';
 
 const ORDEN_ESTADO = { OPERABLE: 0, VIGILAR: 1, NO_RECOMENDADA: 2, BLOQUEADA: 3 } as const;
 const TEXTO_ESTADO: Record<Evaluacion['estado'], string> = { OPERABLE: 'OPERABLE', VIGILAR: 'VIGILAR', NO_RECOMENDADA: 'NO RECOM.', BLOQUEADA: 'BLOQUEADA' };
@@ -72,8 +71,7 @@ const vistaDeHash = (): Vista => {
 
   return h === 'screener' ||
     h === 'posiciones' ||
-    h === 'ordenes' ||
-    h === 'clase'
+    h === 'ordenes'
     ? h
     : 'mapa';
 };
@@ -229,10 +227,9 @@ export default function StrategyScreenerPage() {
   return (
     <>
       <TopBar vista={vista} onTicker={cambiarTicker} />
-      {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} /></main>}
+      {vista === 'mapa' && <main className="page"><MapaPage onAbrir={cambiarTicker} config={config} /></main>}
       {vista === 'posiciones' && <main className="page"><PosicionesPage /></main>}
       {vista === 'ordenes' && <main className="page"><OrdenesPage /></main>}
-      {vista === 'clase' && <main className="page"><BackspreadPage /></main>}
       {vista === 'screener' && <main className="page">
         {!a && (
           <section className="panel" aria-live="polite" style={{ padding: 16 }}>

@@ -6,7 +6,7 @@ import {
     esObjeto,
     aplicarPrimas,
     analizar
-} from '../../src/api/v1/services/ratioSpread.service.js';
+} from '../../src/api/v2/services/ratioSpread.service.js';
 
 // Comprueba que el error sea HTTP 400 de Boom
 const esError400 = (error) => {

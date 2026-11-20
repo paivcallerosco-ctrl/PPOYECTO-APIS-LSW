@@ -85,9 +85,9 @@ const realizadoOpcion = (p) => primaNeta(p) * MULTIPLICADOR * (Number(p.contrato
 const putAsignadoDe = (posiciones) =>
     posiciones.find((p) => p.tipo_operacion === 'CASH_SECURED_PUT' && p.estado === 'ASIGNADA');
 
-// Costo base por acción del ciclo (CLAUDE.md): K del put asignado − Σ primas cobradas por acción (put + calls).
-// Ciclos viejos sin put asignado: precio_entrada (que entonces ya traía descontada la prima del put).
-// Las calls recompradas cuentan con su prima neta; los puts rolados (recomprados antes del put asignado) también bajan
+// Costo base por acción del ciclo: K del put asignado − Σ primas cobradas por acción (put + calls).
+// Ciclos viejos sin put asignado: precio_entrada.
+// Las calls recompradas cuentan con su prima neta; los puts rolados también bajan
 // el costo base con lo que dejaron.
 // EJ costo base: put strike 100 con prima 2.00, luego call con prima 1.50 → 100 − 2.00 − 1.50 = $96.50 por acción.
 const costoBaseCiclo = (posiciones) => {

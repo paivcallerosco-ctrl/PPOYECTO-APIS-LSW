@@ -2,6 +2,9 @@
 // revisa y la manda en dos pasos: 1) Guardar borrador (queda guardada, sin orden) y 2) Enviar a Alpaca paper, con
 // confirmación. Las patas usan los contratos REALES de la cadena (precio medio bid/ask); si alguna no tiene cotización
 // se avisa y no se puede mandar. Nunca se ejecuta sin la confirmación de la persona.
+// Vetos de los cores: bloquean guardar un contrato armado o cambiado en la pantalla. Si el contrato es EXACTAMENTE el
+// del recomendador del backend (bodyBackend, con precios reales de la cadena), los vetos se muestran como alertas y se
+// puede guardar el borrador después de marcar que se leyeron; el backend vuelve a validar al guardar y al ejecutar.
 // FIC: Order panel with the real save → confirm → execute flow (Alpaca paper).
 import { useState } from 'react';
 import type { Evaluacion, PlanInput } from '../types/screener';
@@ -55,6 +58,8 @@ export const idDeOrden = (r: unknown): string | null => {
 
 export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, animar, bodyBackend, venceRecomendado }: Props) {
   const [revisado, setRevisado] = useState(false);
+  // La persona leyó las alertas (vetos) de un contrato del recomendador y aun así quiere guardar el borrador
+  const [aceptaAlertas, setAceptaAlertas] = useState(false);
   const [guardada, setGuardada] = useState<string | null>(null);
   const [orden, setOrden] = useState<{ id: string | null; estado: string | null } | null>(null);
   const [ocupado, setOcupado] = useState<null | 'guardar' | 'ejecutar' | 'eliminar' | 'cancelar'>(null);
@@ -80,8 +85,11 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
   const colateral = ev.estrategia === 'wheel' ? p.strikePrincipal * 100 * p.input.contratos : Math.max(0, -neto);
   const cuerpo: ReturnType<typeof cuerpoParaGuardar> = bodyBackend ? { ok: true, body: bodyBackend } : cuerpoParaGuardar(p);
   const bloqueada = ev.estado === 'BLOQUEADA';
+  // Contrato tal cual lo armó el recomendador del backend (sin cambios en el panel): sus vetos no impiden guardar
+  const delRecomendador = !!bodyBackend;
+  const bloqueaGuardar = bloqueada && (!delRecomendador || !aceptaAlertas);
 
-  const cambiar = (o: Partial<PlanInput>) => { setRevisado(false); setMsg(null); onCambiar(o); };
+  const cambiar = (o: Partial<PlanInput>) => { setRevisado(false); setAceptaAlertas(false); setMsg(null); onCambiar(o); };
 
   const correr = async (pasoActual: NonNullable<typeof ocupado>, fn: () => Promise<void>) => {
     setOcupado(pasoActual);
@@ -192,6 +200,13 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
 
       <div className="confirm">
         {ev.vetos.length > 0 && <ul className="vetos">{ev.vetos.map((v) => <li key={v}>{v}</li>)}</ul>}
+        {bloqueada && !delRecomendador && <p className="api-msg warn">Con estos cambios la estrategia queda bloqueada por las reglas de seguridad. «Restablecer sugerido» regresa al contrato del recomendador.</p>}
+        {bloqueada && delRecomendador && !guardada && (
+          <label>
+            <input type="checkbox" checked={aceptaAlertas} onChange={(e) => setAceptaAlertas(e.target.checked)} />
+            <span>Este es el contrato real del recomendador (precios de la cadena de {nombreBroker()}). Leí las alertas de arriba y quiero guardarlo como borrador; guardar no manda ninguna orden.</span>
+          </label>
+        )}
         {!cuerpo.ok && <p className="api-msg warn">{cuerpo.motivo}</p>}
         {!sesion && <p className="api-msg warn">Para guardar o mandar la orden primero inicia sesión (botón «Iniciar sesión» arriba a la derecha).</p>}
         {!guardada && (
@@ -201,8 +216,8 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
           </label>
         )}
         {!guardada && (
-          <button type="button" className="buy" disabled={!revisado || !sesion || !cuerpo.ok || bloqueada || ocupado !== null}
-            title={bloqueada ? 'Esta estrategia está bloqueada por una regla de seguridad' : undefined}
+          <button type="button" className="buy" disabled={!revisado || !sesion || !cuerpo.ok || bloqueaGuardar || ocupado !== null}
+            title={bloqueaGuardar ? (delRecomendador ? 'Marca que leíste las alertas para guardar el contrato del recomendador' : 'Esta estrategia está bloqueada por una regla de seguridad') : undefined}
             onClick={() => cuerpo.ok && correr('guardar', async () => {
               const r = await guardarPosicion(ev.estrategia, cuerpo.body);
               setGuardada(r.id);
@@ -230,6 +245,7 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
                 await eliminarPosicion(ev.estrategia, guardada);
                 setGuardada(null);
                 setRevisado(false);
+                setAceptaAlertas(false);
                 setMsg({ tipo: 'ok', texto: 'Borrador eliminado.' });
               })}>
               {ocupado === 'eliminar' ? 'Eliminando…' : 'Eliminar borrador'}

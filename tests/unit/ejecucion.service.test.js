@@ -3,13 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import boom from '@hapi/boom';
 
-import RatioSpread from '../../src/api/v1/models/ratioSpread.js';
-import * as brokers from '../../src/api/v1/services/brokers/index.js';
+import RatioSpread from '../../src/api/v2/models/ratioSpread.js';
+import * as brokers from '../../src/api/v2/services/brokers/index.js';
 
 import {
     ejecutar,
     seguimiento
-} from '../../src/api/v1/services/ejecucion.service.js';
+} from '../../src/api/v2/services/ejecucion.service.js';
 
 const ID_VALIDO = '507f1f77bcf86cd799439011';
 
@@ -49,13 +49,18 @@ const crearDocumento = (datos = {}) => ({
 
 const simularDocumento = (t, documento) => {
     t.mock.method(RatioSpread, 'findById', async () => documento);
+    // Candado de ordenSegura.service.js (apartar / liberar): sin base de datos, el candado siempre se consigue.
+    t.mock.method(RatioSpread, 'findOneAndUpdate', async () => documento);
+    t.mock.method(RatioSpread, 'updateOne', async () => ({ acknowledged: true }));
 };
 
 const simularBroker = (t, broker) => {
     t.mock.method(brokers, 'getBroker', (nombre) => {
-        assert.equal(nombre, 'alpaca');
+        assert.equal(nombre ?? 'alpaca', 'alpaca');
         return broker;
     });
+    // El seguimiento usa el broker guardado en la posición (posiciones sin nombre cuentan como Alpaca).
+    t.mock.method(brokers, 'getBrokerDeOrden', () => broker);
 };
 
 // --------------------------------------------------
@@ -175,7 +180,7 @@ test('Ejecución: envía la orden y actualiza la posición', async (t) => {
     assert.equal(guardado, true);
 });
 
-test('Ejecución: conserva el error cuando el broker rechaza por un motivo diferente a uncovered', async (t) => {
+test('Ejecución: un rechazo por fondos se regresa como 422 y la posición sigue en BORRADOR', async (t) => {
     const documento = crearDocumento();
 
     simularDocumento(t, documento);
@@ -190,9 +195,11 @@ test('Ejecución: conserva el error cuando el broker rechaza por un motivo difer
         }
     });
 
+    // ordenSegura.service.js traduce el rechazo: falta de fondos = problema de la cuenta → 422 con el motivo del broker
+    // (spec ejecucion-ordenes, "Errores del broker"). La posición no cambia de BORRADOR.
     await assert.rejects(
         () => ejecutar(ID_VALIDO),
-        error => error === errorBroker
+        error => error.isBoom && error.output.statusCode === 422 && error.message.includes('insufficient buying power')
     );
 
     assert.equal(documento.estado, 'BORRADOR');

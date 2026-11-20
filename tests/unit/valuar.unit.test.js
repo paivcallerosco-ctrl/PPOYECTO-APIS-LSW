@@ -8,7 +8,7 @@ import {
     precioBS,
     griegas,
     precioBinomial
-} from '../../src/api/v1/quant/valuar.js';
+} from '../../src/api/v2/quant/valuar.js';
 
 // --------------------------------------------------
 // DATOS DE PRUEBA

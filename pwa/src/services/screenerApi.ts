@@ -166,9 +166,12 @@ export const getRecomendaciones = (params: { estrategia?: StrategyId; ticker?: s
 };
 
 /** GET /mercado/barras: velas diarias reales (Alpaca, feed IEX) → formato de la gráfica. */
-export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal): Promise<Vela[]> => {
+/** Opciones de lectura con el broker indicado en x-broker (si no se indica, va el broker activo de la app). */
+const lecturaCon = (signal?: AbortSignal, broker?: string): RequestInit => ({ signal, ...(broker ? { headers: { 'x-broker': broker } } : {}) });
+
+export const getBarras = async (ticker: string, dias = 220, signal?: AbortSignal, broker?: string): Promise<Vela[]> => {
   const r = await fetchConReintento<{ ticker: string; barras: { t: string; o: number; h: number; l: number; c: number; v: number }[] }>(
-    `/mercado/barras?ticker=${encodeURIComponent(ticker)}&dias=${dias}`, { signal });
+    `/mercado/barras?ticker=${encodeURIComponent(ticker)}&dias=${dias}`, lecturaCon(signal, broker));
   return r.barras.map((b) => ({ fecha: b.t.slice(0, 10), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
 };
 
@@ -223,8 +226,8 @@ interface ContratoVivo {
 const numONull = (x: unknown): number | null => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
 
 /** Cadena real de opciones de un vencimiento (Alpaca): bid/ask, precio medio, IV y griegas por contrato. */
-export const getCadena = async (ticker: string, vencimiento: string, signal?: AbortSignal): Promise<Contrato[]> => {
-  const r = await fetchConReintento<{ contratos: ContratoVivo[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vivo?vencimiento=${vencimiento}`, { signal });
+export const getCadena = async (ticker: string, vencimiento: string, signal?: AbortSignal, broker?: string): Promise<Contrato[]> => {
+  const r = await fetchConReintento<{ contratos: ContratoVivo[] }>(`/cadenas-opciones/${encodeURIComponent(ticker)}/vivo?vencimiento=${vencimiento}`, lecturaCon(signal, broker));
   return (r.contratos ?? []).map((c) => ({
     occ: c.occ, tipo: c.tipo, strike: Number(c.strike), vence: c.fecha_vencimiento,
     bid: numONull(c.bid), ask: numONull(c.ask), prima: numONull(c.prima), volumen: numONull(c.volumen),
@@ -233,9 +236,9 @@ export const getCadena = async (ticker: string, vencimiento: string, signal?: Ab
 };
 
 /** IV real en el dinero (la calcula el backend con la cadena de Alpaca y guarda la del día para el IV Rank). */
-export const getVolatilidad = async (ticker: string, signal?: AbortSignal): Promise<IvReal> => {
+export const getVolatilidad = async (ticker: string, signal?: AbortSignal, broker?: string): Promise<IvReal> => {
   const r = await fetchConReintento<{ iv: number; vencimiento: string; contratos: number; spread: number | null; dias_historia: number; iv_rank: number | null; iv_percentil: number | null }>(
-    `/volatilidad?ticker=${encodeURIComponent(ticker)}`, { signal });
+    `/volatilidad?ticker=${encodeURIComponent(ticker)}`, lecturaCon(signal, broker));
   return { iv: r.iv, vencimiento: r.vencimiento, contratos: r.contratos, spread: r.spread, diasHistoria: r.dias_historia, ivRank: r.iv_rank, ivPercentil: r.iv_percentil };
 };
 
@@ -243,18 +246,18 @@ interface DividendoApi { ex_dividendo: string; pago: string | null; monto: numbe
 const dividendo = (d: DividendoApi | null) => (d ? { exDividendo: d.ex_dividendo, pago: d.pago, monto: d.monto } : null);
 
 /** Calendario real: ex-dividendo (Alpaca), vencimientos mensuales, FOMC y resultados (si el servidor tiene la fuente). */
-export const getCalendario = async (ticker: string, signal?: AbortSignal): Promise<CalendarioEmpresa> => {
+export const getCalendario = async (ticker: string, signal?: AbortSignal, broker?: string): Promise<CalendarioEmpresa> => {
   const r = await fetchConReintento<{ dividendos: { proximo: DividendoApi | null; ultimo: DividendoApi | null }; opex: string[]; fomc: string[]; resultados: { fecha: string; horario: string | null } | null }>(
-    `/calendario?ticker=${encodeURIComponent(ticker)}`, { signal });
+    `/calendario?ticker=${encodeURIComponent(ticker)}`, lecturaCon(signal, broker));
   return { dividendoProximo: dividendo(r.dividendos?.proximo ?? null), dividendoUltimo: dividendo(r.dividendos?.ultimo ?? null), opex: r.opex ?? [], fomc: r.fomc ?? [], resultados: r.resultados ?? null };
 };
 
 /** Actividad de opciones: volumen contra open interest (Alpaca). */
-export const getActividad = async (ticker: string, signal?: AbortSignal): Promise<ActividadOpciones> => {
+export const getActividad = async (ticker: string, signal?: AbortSignal, broker?: string): Promise<ActividadOpciones> => {
   const r = await fetchConReintento<{
     volumen_calls: number; volumen_puts: number; open_interest_calls: number; open_interest_puts: number; put_call_volumen: number | null; total_inusuales: number;
     inusuales: { occ: string; tipo: 'CALL' | 'PUT'; strike: number; fecha_vencimiento: string; volumen: number; open_interest: number; ratio: number | null; prima_total: number | null; razones?: string[]; razones_detalle?: { texto: string; fuente: 'ESTANDAR' | 'EQUIPO'; regla: string }[] }[];
-  }>(`/opciones/actividad-inusual?ticker=${encodeURIComponent(ticker)}`, { signal });
+  }>(`/opciones/actividad-inusual?ticker=${encodeURIComponent(ticker)}`, lecturaCon(signal, broker));
   return {
     volumenCalls: r.volumen_calls, volumenPuts: r.volumen_puts, openInterestCalls: r.open_interest_calls, openInterestPuts: r.open_interest_puts,
     putCall: r.put_call_volumen, totalInusuales: r.total_inusuales,
@@ -270,13 +273,13 @@ export interface RespuestaOperaciones {
 }
 
 /** GET /opciones/operaciones: operaciones individuales del día (odd lots de la acción; bloques y sweeps de los contratos marcados). */
-export const getOperaciones = (ticker: string, contratos: string[], signal?: AbortSignal) =>
-  fetchConReintento<RespuestaOperaciones>(`/opciones/operaciones?ticker=${encodeURIComponent(ticker)}&contratos=${contratos.slice(0, 15).map(encodeURIComponent).join(',')}`, { signal });
+export const getOperaciones = (ticker: string, contratos: string[], signal?: AbortSignal, broker?: string) =>
+  fetchConReintento<RespuestaOperaciones>(`/opciones/operaciones?ticker=${encodeURIComponent(ticker)}&contratos=${contratos.slice(0, 15).map(encodeURIComponent).join(',')}`, lecturaCon(signal, broker));
 
 /** Fundamentales de los reportes 10-K a la SEC. */
-export const getFinanciero = async (ticker: string, signal?: AbortSignal): Promise<Financiero> => {
+export const getFinanciero = async (ticker: string, signal?: AbortSignal, broker?: string): Promise<Financiero> => {
   const r = await fetchConReintento<{ cap_mercado: number | null; pe: number | null; deuda_ebitda: number | null; altman_z: number | null; altman_zona: Financiero['altmanZona']; piotroski: number; piotroski_evaluados: number; crec_ingresos: number | null; margen_operativo: number | null; fecha_reporte: string }>(
-    `/financiero?ticker=${encodeURIComponent(ticker)}`, { signal });
+    `/financiero?ticker=${encodeURIComponent(ticker)}`, lecturaCon(signal, broker));
   return {
     capMercado: r.cap_mercado, pe: r.pe, deudaEbitda: r.deuda_ebitda, altmanZ: r.altman_z, altmanZona: r.altman_zona,
     piotroski: r.piotroski, piotroskiEvaluados: r.piotroski_evaluados, crecIngresos: r.crec_ingresos, margenOperativo: r.margen_operativo, fechaReporte: r.fecha_reporte,

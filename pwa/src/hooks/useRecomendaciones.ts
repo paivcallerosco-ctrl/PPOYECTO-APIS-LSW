@@ -106,5 +106,8 @@ export default function useRecomendaciones(modo: Modo, estrategia: StrategyId, t
   return estado;
 }
 
+/** Contrato del recomendador para UNA empresa (modo EMPRESA) con la misma caché que el Screener (lo usa Mercado). */
+export const recomendacionDeEmpresa = (ticker: string) => pedirRec({ ticker });
+
 /** Vacía la caché (botón "Actualizar"). */
 export const limpiarRecomendaciones = () => cache.clear();

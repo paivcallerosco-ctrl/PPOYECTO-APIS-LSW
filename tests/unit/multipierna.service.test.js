@@ -12,7 +12,7 @@ import {
     entradaDesdeBody,
     calcularMetricas,
     calcularMatrizPayoff
-} from '../../src/api/v1/services/multipierna.service.js';
+} from '../../src/api/v2/services/multipierna.service.js';
 
 // --------------------------------------------------
 // DATOS DE PRUEBA

@@ -12,7 +12,7 @@ import {
     escenarios,
     matrizPL,
     construirPiernasRatio
-} from '../../src/api/v1/quant/multipierna.js';
+} from '../../src/api/v2/quant/multipierna.js';
 
 // --------------------------------------------------
 // DATOS DE PRUEBA

@@ -9,7 +9,7 @@ import { getMapa, type EmpresaMapa, type RespuestaMapa } from '../services/scree
 import MapaRecomendaciones, { type BrokerComparado } from '../components/MapaRecomendaciones';
 import RecomendacionesMercado from '../components/RecomendacionesMercado';
 import { guardarBroker, leerBroker } from '../broker/broker';
-import type { StrategyId } from '../types/screener';
+import type { CoreConfig, StrategyId } from '../types/screener';
 import '../styles/mapa.css';
 
 type Periodo = '1d' | '1s' | '1m';
@@ -68,9 +68,13 @@ const usd = (x: number) => (x >= 1e9 ? `$${(x / 1e9).toFixed(1)} mil M` : `$${(x
 
 const cambioDe = (e: EmpresaMapa, p: Periodo) => (p === '1d' ? e.cambio_1d : p === '1s' ? e.cambio_1s : e.cambio_1m);
 
-interface Props { onAbrir: (ticker: string, estrategia?: StrategyId) => void }
+interface Props {
+  onAbrir: (ticker: string, estrategia?: StrategyId) => void;
+  /** Configuración de los cores del Screener: el semáforo de las recomendaciones se califica igual. */
+  config?: Record<string, CoreConfig>;
+}
 
-export default function MapaPage({ onAbrir }: Props) {
+export default function MapaPage({ onAbrir, config }: Props) {
   const [datos, setDatos] = useState<RespuestaMapa | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -237,12 +241,12 @@ export default function MapaPage({ onAbrir }: Props) {
         <span className="muted">· {datos?.nota ?? ''}</span>
       </div>
       </div>
-      <RecomendacionesMercado onAbrir={(t, e) => onAbrir(t, e)} onTickers={setRecomendadas} />
+      <RecomendacionesMercado onAbrir={(t, e) => onAbrir(t, e)} onTickers={setRecomendadas} config={config} />
       </div>
 
       <div ref={seccionEstrategias} className="mapa-estrategias">
         <MapaRecomendaciones ticker={tickerSeleccionado} tickers={(datos?.empresas ?? []).map((e) => e.ticker).sort()}
-          onTicker={setTickerSeleccionado} onPreparar={preparar} />
+          onTicker={setTickerSeleccionado} onPreparar={preparar} config={config} />
       </div>
 
       {datos && (

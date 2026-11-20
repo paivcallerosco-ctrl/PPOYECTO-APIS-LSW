@@ -12,8 +12,7 @@ export type Vista =
   | 'mapa'
   | 'screener'
   | 'posiciones'
-  | 'ordenes'
-  | 'clase';
+  | 'ordenes';
 
 interface Props { vista: Vista; onTicker: (t: string) => void }
 
@@ -31,7 +30,6 @@ const SECCIONES: [Vista, string][] = [
   ['screener', 'Screener'],
   ['posiciones', 'Posiciones'],
   ['ordenes', 'Órdenes'],
-  ['clase', 'Usuarios'],
 ];
 
 export default function TopBar({ vista, onTicker }: Props) {

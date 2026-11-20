@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import * as WheelService from '../../src/api/v1/services/wheel.service.js';
+import * as WheelService from '../../src/api/v2/services/wheel.service.js';
 
 import {
     analizar,
@@ -12,7 +12,7 @@ import {
     resumen,
     ejecutar,
     estadoEnVivo
-} from '../../src/api/v1/controllers/wheel.controller.js';
+} from '../../src/api/v2/controllers/wheel.controller.js';
 
 // Construye una respuesta simulada de Express
 const crearResponse = () => {
