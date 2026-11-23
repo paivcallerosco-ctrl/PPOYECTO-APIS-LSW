@@ -34,7 +34,7 @@
 
 ## 5. Integración final
 
-- [ ] 5.1 Probar el ciclo completo en Alpaca paper con una PMCC `ABIERTA`: rolar y confirmar en el panel de Alpaca que el corto viejo quedó cerrado y el nuevo abierto, y que el documento conserva la LEAPS y el estado `ABIERTA`.
+- [x] 5.1 Probar el ciclo completo en Alpaca paper con una PMCC `ABIERTA`: rolar y confirmar en el panel de Alpaca que el corto viejo quedó cerrado y el nuevo abierto, y que el documento conserva la LEAPS y el estado `ABIERTA`. Hecho el 2026-11-23: PMCC AAPL (LEAPS 290 dic-2027) rolada de la 380 del 24-dic-2026 a la 380 del 15-ene-2027; el rol quedó APLICADO y la PMCC sigue ABIERTA.
 - [x] 5.2 Revisar `git status --short` y confirmar que solo cambiaron `pmcc.routes.js`, `pmcc.controller.js`, `pmcc.service.js`, `models/pmcc.js` y `request/pmcc.http` (más los artefactos de OpenSpec).
 
 ## Workflow follow-up
