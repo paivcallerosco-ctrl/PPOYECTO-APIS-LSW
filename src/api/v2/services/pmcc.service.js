@@ -13,8 +13,9 @@ import { validarObjectId } from '../services/referencias.service.js';
 import { etiquetaBroker, getBroker, getBrokerDeOrden, nombreParaGuardar } from '../services/brokers/index.js';
 import { precioBS, griegas } from '../quant/valuar.js';
 import { apartar, liberar, enviarSinDuplicar } from './ordenSegura.service.js';
+import * as mercado from '../utils/mercado.js';
 import {
-    MS_POR_ANIO, POR_DEFECTO, DELTA_MIN_LEAPS, VENTANA_CORTO, DELTA_CORTO,
+    MS_POR_DIA, MS_POR_ANIO, POR_DEFECTO, DELTA_MIN_LEAPS, VENTANA_CORTO, DELTA_CORTO,
     presente, r2, r4, mid, conPrecio, diasHasta, aniosHasta, fechaEnDias, snapshotsDe, leerCalls, candidatos,
 } from '../utils/pmcc.utils.js';
 
@@ -60,6 +61,22 @@ const ordenMleg = (limit, legs) => ({
     time_in_force: 'day',
     legs,
 });
+
+// Precio límite del rol [Equipo]: a la MITAD entre el precio medio y el "natural".
+//   neto medio   = mid(corto actual) − mid(corto nuevo)
+//   neto natural = ask(corto actual) − bid(corto nuevo)   (lo que se llena seguro: pagas el ask al recomprar
+//                                                           y cobras el bid al vender)
+//   límite = medio + FRACCION_ROL × (natural − medio)       → positivo = débito, negativo = crédito (Alpaca).
+// EJ: actual 0.80/1.00 y nuevo 2.30/2.50 → medio 0.90 − 2.40 = −1.50; natural 1.00 − 2.30 = −1.30;
+//   límite = −1.50 + 0.5 × 0.20 = −1.40 (cobras 1.40 en vez de 1.50, pero es más fácil que se llene).
+// Con solo el precio medio la orden se quedaba sin llenar todo el día (el 20-nov-2026 la de AAPL venció así).
+export const FRACCION_ROL = 0.5;
+export const precioLimiteRol = (actual, nuevo) => {
+    const medio = mid(actual) - mid(nuevo);
+    const natural = Number(actual.ask) - Number(nuevo.bid);
+
+    return Number((medio + FRACCION_ROL * (natural - medio)).toFixed(2));
+};
 
 const resolverSpot = async ({ body, doc, ticker, broker }) => {
     if (presente(body.precio_subyacente)) {
@@ -559,6 +576,17 @@ export const rolar = async (id, body = {}) => {
         );
     }
 
+    // Con el mercado cerrado no se busca ningún contrato: Alpaca deja de cotizar muchos (sin bid/ask) y la orden
+    // "day" no se llenaría; antes salía un error de estructura que confundía. Se avisa claro y no se manda nada.
+    const horario = mercado.estadoMercado();
+
+    if (!horario.abierto) {
+        throw boom.conflict(
+            `El mercado está cerrado: ${horario.motivo}. Rola de lunes a viernes entre 9:30 y 16:00 de Nueva York ` +
+            '(7:30 a 14:00 en Mazatlán/Tepic). No se buscó ningún contrato ni se mandó orden.'
+        );
+    }
+
     const pataCorta = doc.piernas.find((p) => p.accion === 'VENTA' && p.tipo === 'CALL');
     const pataLeaps = doc.piernas.find((p) => p.accion === 'COMPRA' && p.tipo === 'CALL');
 
@@ -577,32 +605,8 @@ export const rolar = async (id, body = {}) => {
     const broker = doc.broker?.orden_id ? getBrokerDeOrden(doc.broker?.nombre) : getBroker('alpaca');
     const S0 = await resolverSpot({ body, doc, ticker, broker });
 
-    // Cadena de la ventana 30-45 días para elegir el nuevo corto
-    const crudoNuevos = await broker.obtenerCadena(ticker, {
-        vencimiento_desde: fechaEnDias(VENTANA_CORTO.desde),
-        vencimiento_hasta: fechaEnDias(VENTANA_CORTO.hasta),
-        tipo: 'CALL',
-    });
-
-    const vencLeaps = new Date(pataLeaps.fecha_vencimiento).getTime();
-    // Mismo filtro que el optimizador; si empatan en delta, gana el vencimiento más cercano a 35 días
-    const nuevos = candidatos(leerCalls(snapshotsDe(crudoNuevos)), {
-        ...DELTA_CORTO,
-        filtroExtra: (c) => c.strike > S0 && new Date(c.fecha_vencimiento).getTime() < vencLeaps,
-        desempate: (a, b) => Math.abs(diasHasta(a.fecha_vencimiento) - VENTANA_CORTO.objetivo) -
-            Math.abs(diasHasta(b.fecha_vencimiento) - VENTANA_CORTO.objetivo),
-    });
-
-    if (!nuevos.length) {
-        throw boom.badData(
-            'No hay candidatos para el nuevo corto (delta 0.15-0.40, vencimiento 30-45 días, ' +
-            'fuera del dinero y antes de la LEAPS); ¿mercado cerrado o vencimiento sin contratos con precio?'
-        );
-    }
-
-    const nuevo = nuevos[0];
-
-    // Segunda cadena, al vencimiento del corto actual, para el costo de recompra
+    // 1) Costo de recomprar la corta actual: cadena de SU vencimiento (se pide primero porque entra en la regla
+    //    ancho > débito de cada candidato).
     const crudoActual = await broker.obtenerCadena(ticker, {
         vencimiento: fechaISO(vencCorto),
         tipo: 'CALL',
@@ -619,7 +623,6 @@ export const rolar = async (id, body = {}) => {
     if (!conPrecio(cortoActual)) throw boom.badData('El corto actual no tiene precio válido en la cadena.');
 
     const costoRecompra = mid(cortoActual);
-    const primaNuevoCorto = mid(nuevo);
     const debitoPrevio = Number(doc.analisis?.debito_neto);
     let debitoBase;
 
@@ -636,17 +639,89 @@ export const rolar = async (id, body = {}) => {
         debitoBase = primaLeapsOriginal - primaCortoOriginal;
     }
 
-    // débito acumulado = débito anterior + lo que cuesta recomprar la corta − lo que cobras por la nueva.
-    //   EJ: 38.00 + 3.00 − 2.50 = 38.50. La regla ancho > débito se vuelve a revisar con el acumulado.
-    const debitoAcumulado = debitoBase + costoRecompra - primaNuevoCorto;
-    const ancho = Number(nuevo.strike) - Number(pataLeaps.strike);
+    // 2) Ventana del rol [Práctica: "roll out"]: la corta nueva vence DESPUÉS de la actual.
+    //    desde = la fecha más tardía entre (hoy + 30 días) y (vencimiento actual + 1 día)
+    //    hasta = la fecha más tardía entre (hoy + 45 días) y (vencimiento actual + 45 días)
+    //    EJ: hoy 20-nov, corta actual 24-dic → ventana 25-dic a 7-feb (antes era 20-dic a 4-ene y volvía a
+    //    escoger el 24 o 31 de diciembre, con strikes más bajos).
+    const vencActual = vencCorto.getTime();
+    const desdeRol = new Date(Math.max(Date.now() + VENTANA_CORTO.desde * MS_POR_DIA, vencActual + MS_POR_DIA));
+    const hastaRol = new Date(Math.max(Date.now() + VENTANA_CORTO.hasta * MS_POR_DIA, vencActual + VENTANA_CORTO.hasta * MS_POR_DIA));
 
-    if (!(ancho > debitoAcumulado)) {
+    const crudoNuevos = await broker.obtenerCadena(ticker, {
+        vencimiento_desde: fechaISO(desdeRol),
+        vencimiento_hasta: fechaISO(hastaRol),
+        tipo: 'CALL',
+    });
+
+    const vencLeaps = new Date(pataLeaps.fecha_vencimiento).getTime();
+    // Mismo filtro que el optimizador (delta 0.15-0.40, fuera del dinero, spread ≤ 15%) + vence después de la
+    // corta actual y antes de la LEAPS. Si empatan en delta, gana el vencimiento más cercano.
+    const nuevos = candidatos(leerCalls(snapshotsDe(crudoNuevos)), {
+        ...DELTA_CORTO,
+        filtroExtra: (c) => {
+            const venc = new Date(c.fecha_vencimiento).getTime();
+
+            return c.strike > S0 && venc > vencActual && venc < vencLeaps;
+        },
+        desempate: (a, b) => new Date(a.fecha_vencimiento).getTime() - new Date(b.fecha_vencimiento).getTime(),
+    });
+
+    if (!nuevos.length) {
         throw boom.badData(
-            `Estructura inválida: el ancho entre strikes (${r2(ancho)}) debe ser mayor al débito acumulado ` +
-            `(${r2(debitoAcumulado)}).`
+            `No hay candidatos para el nuevo corto (delta ${DELTA_CORTO.min}-${DELTA_CORTO.max}, vencimiento entre ` +
+            `${fechaISO(desdeRol)} y ${fechaISO(hastaRol)}, después del corto actual, fuera del dinero y antes de la ` +
+            'LEAPS); ¿mercado cerrado o vencimiento sin contratos con precio?'
         );
     }
+
+    // 3) De los candidatos (ya ordenados por cercanía a delta 0.30) se toma el PRIMERO que cumpla la regla de
+    //    seguridad con el débito acumulado. Antes se tomaba el primero y, si no cumplía, se rechazaba el rol
+    //    aunque otro candidato sí la cumpliera.
+    //    débito acumulado = débito anterior + recompra de la corta − prima de la corta nueva.
+    //    EJ: 38.00 + 3.00 − 2.50 = 38.50 → el ancho (K_corta_nueva − K_LEAPS) debe ser mayor que 38.50.
+    // precio_limite (opcional en el body): el neto que TÚ aceptas por acción, con la convención de Alpaca
+    //   (negativo = cobras crédito, positivo = pagas débito). EJ: -1.20 = cobrar al menos 1.20.
+    //   Si no viene, se usa precioLimiteRol (mitad entre el precio medio y el natural).
+    let limiteManual = null;
+
+    if (presente(body.precio_limite)) {
+        limiteManual = Number(body.precio_limite);
+
+        if (!Number.isFinite(limiteManual)) {
+            throw boom.badRequest('precio_limite debe ser un número (negativo = crédito, positivo = débito).');
+        }
+
+        limiteManual = Number(limiteManual.toFixed(2));
+    }
+
+    // El débito acumulado se calcula con el precio que de verdad se manda (no con el medio), para que la regla
+    // ancho > débito se cumpla aunque la orden se llene en ese límite.
+    //   débito acumulado = débito anterior + límite del rol   (límite = recompra − prima nueva, neto)
+    const kLeaps = Number(pataLeaps.strike);
+    const evaluados = nuevos.map((c) => {
+        const limite = limiteManual ?? precioLimiteRol(cortoActual, c);
+        const debito = debitoBase + limite;
+
+        return { c, limite, debito, ancho: Number(c.strike) - kLeaps };
+    });
+    const elegido = evaluados.find((e) => e.ancho > e.debito);
+
+    if (!elegido) {
+        const masAlto = evaluados.reduce((m, e) => (e.c.strike > m.c.strike ? e : m), evaluados[0]);
+
+        throw boom.badData(
+            `Estructura inválida: ninguno de los ${evaluados.length} candidatos cumple ancho > débito acumulado. ` +
+            `El de strike más alto (${r2(masAlto.c.strike)}, vence ${masAlto.c.fecha_vencimiento}) deja un ancho de ` +
+            `${r2(masAlto.ancho)} contra un débito acumulado de ${r2(masAlto.debito)}: se necesitaría un strike mayor a ` +
+            `${r2(kLeaps + masAlto.debito)}. Débito antes del rol: ${r2(debitoBase)}; recompra del corto actual: ` +
+            `${r2(costoRecompra)}; límite del rol: ${r2(masAlto.limite)}.`
+        );
+    }
+
+    const nuevo = elegido.c;
+    const primaNuevoCorto = mid(nuevo);
+    const debitoAcumulado = elegido.debito;
 
     // Candado: dos peticiones de rolar al mismo tiempo no mandan dos órdenes (la otra recibe 409)
     await apartar(
@@ -656,7 +731,7 @@ export const rolar = async (id, body = {}) => {
         const clientOrderId = `pmcc-${doc._id}-rolar-${(doc.rolls?.length ?? 0) + 1}`;
         // Igual que ejecutar: positivo = débito, negativo = crédito (convención de Alpaca)
         const respuesta = await enviarSinDuplicar(broker, {
-            ...ordenMleg(costoRecompra - primaNuevoCorto, [
+            ...ordenMleg(elegido.limite, [
                 { symbol: pataCorta.simbolo_occ, ratio_qty: '1', side: 'buy', position_intent: 'buy_to_close' },
                 { symbol: nuevo.occ, ratio_qty: '1', side: 'sell', position_intent: 'sell_to_open' },
             ]),
@@ -688,6 +763,7 @@ export const rolar = async (id, body = {}) => {
             corto_anterior: cortoAnterior,
             corto_nuevo: cortoNuevo,
             debito_acumulado: r4(debitoAcumulado),
+            precio_limite: elegido.limite,
             precio_subyacente: S0,
             orden_id: respuesta.id,
             client_order_id: clientOrderId,
@@ -705,6 +781,7 @@ export const rolar = async (id, body = {}) => {
             estado: doc.estado,
             estado_rol: rol.estado,
             orden_id: respuesta.id,
+            precio_limite: elegido.limite,
             corto_anterior: cortoAnterior,
             corto_nuevo: cortoNuevo,
             debito_acumulado: r4(debitoAcumulado),

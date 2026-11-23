@@ -21,14 +21,20 @@
 
 ## 4. Pruebas manuales y documentación
 
-- [ ] 4.1 Ampliar `request/pmcc.http` con el flujo de rol: guardar, ejecutar, esperar `ABIERTA` con seguimiento y llamar `POST /estrategias/pmcc/{{guardar...}}/rolar`; verificar que la respuesta trae `orden_id`, `corto_anterior`, `corto_nuevo`, `debito_acumulado` y la entrada en `rolls`.
+- [x] 4.1 Ampliar `request/pmcc.http` con el flujo de rol: guardar, ejecutar, esperar `ABIERTA` con seguimiento y llamar `POST /estrategias/pmcc/{{guardar...}}/rolar`; verificar que la respuesta trae `orden_id`, `corto_anterior`, `corto_nuevo`, `debito_acumulado` y la entrada en `rolls`.
 - [x] 4.2 Agregar a `request/pmcc.http` los casos de error: id inválido (400), id inexistente (404), PMCC en `BORRADOR` (409) y mercado cerrado/sin candidatos (422); verificar que ninguno envía orden a Alpaca.
 - [x] 4.3 Ejecutar `npm run test:motor`, `npm run test:unit` y `npm run test:integracion`; verificar que quedan en verde (si alguna suite ya fallaba antes del cambio, anotar la falla y no atribuirla al rol).
 - [x] 4.4 Correr `npm run dev` y revisar en consola que la ruta nueva está montada y que el arranque no muestra errores; verificar con una llamada real al endpoint.
 
+## 4b. Corrección del rol (2026-11-20)
+
+- [x] 4b.1 La corta nueva vence DESPUÉS de la actual (ventana: lo más tarde entre hoy+30 / vencimiento actual+1 día, hasta lo más tarde entre hoy+45 / vencimiento actual+45 días) y de los candidatos se toma el primero que cumpla ancho > débito acumulado; si ninguno cumple, 422 con el strike mínimo necesario. Pruebas en `tests/pmccRol.unit.test.js` (3 casos nuevos).
+- [x] 4b.2 Precio límite del rol a la mitad entre el precio medio y el natural (`precioLimiteRol`, `FRACCION_ROL = 0.5`) y `precio_limite` opcional en el body; el débito acumulado y la regla usan ese precio. Motivo: el 2026-11-20 el rol de AAPL (380 dic-24 → 380 ene-15) pedía el precio medio y venció sin llenarse. Pruebas: 3 casos nuevos en `tests/pmccRol.unit.test.js` (13 en total).
+- [x] 4b.3 Con el mercado cerrado, `rolar` responde 409 "El mercado está cerrado: <motivo>" ANTES de pedir cadenas o mandar orden (`src/api/v2/utils/mercado.js`: lunes a viernes 9:30-16:00 de Nueva York, festivos NYSE 2026-2027 y cierres a las 13:00). Motivo: el 2026-11-20 a las 14:18 (Mazatlán) el rol de AAPL dio un error de estructura confuso porque sin cotizaciones solo quedaba un candidato. Pruebas: 2 casos nuevos en `tests/pmccRol.unit.test.js` (15 en total).
+
 ## 5. Integración final
 
-- [ ] 5.1 Probar el ciclo completo en Alpaca paper con una PMCC `ABIERTA`: rolar y confirmar en el panel de Alpaca que el corto viejo quedó cerrado y el nuevo abierto, y que el documento conserva la LEAPS y el estado `ABIERTA`.
+- [x] 5.1 Probar el ciclo completo en Alpaca paper con una PMCC `ABIERTA`: rolar y confirmar en el panel de Alpaca que el corto viejo quedó cerrado y el nuevo abierto, y que el documento conserva la LEAPS y el estado `ABIERTA`. Hecho el 2026-11-23: PMCC AAPL (LEAPS 290 dic-2027) rolada de la 380 del 24-dic-2026 a la 380 del 15-ene-2027; el rol quedó APLICADO y la PMCC sigue ABIERTA.
 - [x] 5.2 Revisar `git status --short` y confirmar que solo cambiaron `pmcc.routes.js`, `pmcc.controller.js`, `pmcc.service.js`, `models/pmcc.js` y `request/pmcc.http` (más los artefactos de OpenSpec).
 
 ## Workflow follow-up
