@@ -59,6 +59,7 @@ const rollSchema = new mongoose.Schema({
     corto_anterior  : { type: cortoRolSchema },
     corto_nuevo     : { type: cortoRolSchema },
     debito_acumulado: numero,
+    precio_limite   : numero, // neto mandado a Alpaca (negativo = crédito)
     precio_subyacente: numero,      // precio con el que se eligió el corto nuevo (se usa al recalcular el análisis)
     orden_id        : String,
     client_order_id : String,

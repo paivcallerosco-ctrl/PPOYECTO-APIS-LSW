@@ -132,7 +132,9 @@ GET {{api}}/recomendaciones?refrescar=true
 
 ### 16. Rolar el call corto de la PMCC del paso 5
 # Requisito: la PMCC debe estar ABIERTA (paso 7 con "filled" o estado ABIERTA).
-# Elige un corto a 30-45 días con delta cercana a 0.30, valida ancho > débito acumulado
+# Elige un corto que venza DESPUÉS del actual (ventana: lo más tarde entre hoy+30 / vencimiento actual+1 día
+# y hoy+45 / vencimiento actual+45 días), con delta 0.15-0.40 cercana a 0.30, y de esos toma el primero
+# que cumpla ancho > débito acumulado
 # y manda una sola orden mleg (buy_to_close + sell_to_open) a Alpaca paper.
 # @name rolar
 POST {{api}}/estrategias/pmcc/{{guardar.response.body.$.data._id}}/rolar
@@ -211,3 +213,42 @@ Content-Type: application/json
 Authorization: Bearer {{login.response.body.$.data.token}}
 
 {}
+###
+# Respuesta esperada: orden_id, corto_anterior, corto_nuevo (vence DESPUÉS del corto anterior),
+# debito_acumulado (< ancho = corto_nuevo.strike − 265) y estado_rol PENDIENTE (o APLICADO si ya se llenó).
+# Si responde 422 "ninguno de los N candidatos cumple ancho > débito acumulado", el mensaje dice qué strike
+# mínimo haría falta: la PMCC ya está muy cerca de su límite y rolarla dejaría pérdida segura.
+
+### E. Seguimiento del rol (repetir hasta que el rol pase a APLICADO)
+# Mientras la orden no se llena, la pierna corta sigue siendo la vieja y rolls[último].estado = PENDIENTE.
+# Cuando Alpaca la reporta llena: la pierna corta cambia al corto nuevo, rolls[último].estado = APLICADO
+# y la PMCC sigue ABIERTA con la misma LEAPS.
+GET {{api}}/estrategias/pmcc/{{guardar2.response.body.$.data._id}}/seguimiento
+
+### F. Ver la PMCC con su historial de roles (arreglo rolls)
+GET {{api}}/estrategias/pmcc/{{guardar2.response.body.$.data._id}}
+
+### ============================================================
+### Rolar una PMCC que YA está ABIERTA (por ejemplo, la que abriste desde la PWA)
+### Copia su _id de GET {{api}}/estrategias/pmcc (o de la pantalla Posiciones) y pégalo abajo.
+### ============================================================
+@pmccAbierta = PEGA_AQUI_EL_ID
+
+### G. Rolar la PMCC abierta
+POST {{api}}/estrategias/pmcc/{{pmccAbierta}}/rolar
+Authorization: Bearer {{token}}
+
+### G2. Rolar la PMCC abierta con TU precio límite (opcional)
+# Sin body, el rol pide la mitad entre el precio medio y el natural (más fácil de llenar que el medio).
+# precio_limite = neto por acción con la convención de Alpaca: negativo = cobras crédito, positivo = pagas débito.
+# EJ: -1.20 = "cobra al menos 1.20". El débito acumulado y la regla ancho > débito se calculan con este precio.
+POST {{api}}/estrategias/pmcc/{{pmccAbierta}}/rolar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "precio_limite": -1.20
+}
+
+### H. Seguimiento del rol de la PMCC abierta (repetir hasta APLICADO)
+GET {{api}}/estrategias/pmcc/{{pmccAbierta}}/seguimiento
