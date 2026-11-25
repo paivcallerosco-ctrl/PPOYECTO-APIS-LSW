@@ -29,8 +29,8 @@ import { configInicial, evaluar, lecturas } from '../lib/cores';
 import { ESTRATEGIAS, colorEstrategia } from '../lib/strategies';
 import MapaPage from './MapaPage';
 import Semaforo from '../components/Semaforo';
-import TablaProyeccion, { type ResultadoProyeccion } from '../components/TablaProyeccion';
-import { backtestProyeccion, proyectarVelas } from '../lib/proyeccionVelas';
+import TablaProyeccion, { textoEncabezado, type ResultadoProyeccion } from '../components/TablaProyeccion';
+import { proyeccionCompleta } from '../lib/proyeccionVelas';
 import ComoFunciona from '../components/ComoFunciona';
 import ProximosDias from '../components/ProximosDias';
 import { semaforo } from '../lib/semaforo';
@@ -117,13 +117,14 @@ export default function StrategyScreenerPage() {
   const mercado = useMercado(ticker, vista === 'screener');
   const intradia = useIntradia(ticker, vista === 'screener' ? corta : null);
   const a = mercado.datos ? analizar(mercado.datos) : null;
-  // Velas de proyección S/R (2 semanas) y su backtest en la historia real; se mide el tiempo de cálculo
+  // Velas de proyección (2 semanas) con su rango probable 80%, calibrados con el backtest de la misma empresa; se mide
+  // el tiempo de cálculo. La IV de Alpaca solo se usa si hay reporte de resultados dentro de las 2 semanas.
   const proyeccion = useMemo<ResultadoProyeccion | null>(() => {
     if (!a) return null;
     const t0 = performance.now();
-    const velas = proyectarVelas(a.velas, { soportes: a.soportes, resistencias: a.resistencias });
-    const backtest = backtestProyeccion(a.velas);
-    return { velas, backtest, ms: performance.now() - t0 };
+    const r = proyeccionCompleta(a.velas, { soportes: a.soportes, resistencias: a.resistencias },
+      { ivAnual: a.ivFuente === 'ALPACA' ? a.iv : null, diasAResultados: a.diasAResultados });
+    return { ...r, ms: performance.now() - t0 };
   }, [a]);
 
   // Contratos del recomendador del backend para la empresa abierta (sus 4 estrategias)
@@ -289,8 +290,8 @@ export default function StrategyScreenerPage() {
               {[[63, '3M'], [126, '6M']].map(([v, t]) => <button key={t} type="button" className={!corta && rango === v ? 'on' : ''} onClick={() => { setCorta(null); setRango(v as number); }}>{t}</button>)}
             </div>
             {!corta && capas.proyeccion && proyeccion && proyeccion.velas.length > 0 && (
-              <span className="tag info" title="Velas de proyección de 2 semanas con soportes y resistencias (ver la tabla bajo la gráfica)">
-                Proyección S/R · 2 semanas · {proyeccion.ms.toFixed(0)} ms{proyeccion.backtest ? ` · backtest: dirección ${(proyeccion.backtest.aciertoDireccion * 100).toFixed(0)}% · error ${(proyeccion.backtest.errorMedioPct * 100).toFixed(1)}%` : ''}
+              <span className="tag info" title={`Velas de proyección de 2 semanas; la zona sombreada es donde cayó el cierre real 8 de cada 10 veces en la historia de ${ticker}. Detalle y backtest en la tabla bajo la gráfica. Calculado en ${proyeccion.ms.toFixed(0)} ms.`}>
+                {textoEncabezado(proyeccion)}
               </span>
             )}
             <div className="layers" role="group" aria-label="Capas de la gráfica">
@@ -309,8 +310,13 @@ export default function StrategyScreenerPage() {
           {/* La vista diaria se queda montada (oculta) en 5H / 1D / 1S: la bitácora sigue mostrando lo de las velas diarias */}
           <div hidden={!!corta}><CandleChart a={a} capas={capas} rango={rango} plan={planEnGrafica} colorPlan={colorEstrategia(seleccion.estrategia)} resaltado={resaltado} onResaltar={setResaltado} onVisibles={setVisibles} proyeccion={proyeccion} /></div>
           <div className="legend">
-            <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
-            <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>
+            {/* En 5H / 1D / 1S cada vela es de 5 o 30 min: la media es de 20 VELAS (no días) y no hay media de 50 */}
+            {corta
+              ? <span><i style={{ background: 'var(--sma20)' }} />Media 20 velas ({CONFIG_CORTA[corta].timeframe === '30Min' ? '30 min' : '5 min'} cada una)</span>
+              : <>
+                  <span><i style={{ background: 'var(--sma20)' }} />Media 20 días</span>
+                  <span><i style={{ background: 'var(--sma50)' }} />Media 50 días</span>
+                </>}
             <span><i style={{ borderTop: '2px dashed var(--up)', height: 0 }} />Soporte</span>
             <span><i style={{ borderTop: '2px dashed var(--down)', height: 0 }} />Resistencia</span>
             <span><i style={{ background: 'var(--cyan)' }} />Actividad inusual de opciones (▲ calls · ▼ puts)</span>
@@ -318,6 +324,7 @@ export default function StrategyScreenerPage() {
             <span><i style={{ background: 'var(--up)', opacity: 0.4, height: 8 }} />Zona de ganancia al vencimiento</span>
             <span><i style={{ borderTop: '2px dotted var(--amber)', height: 0 }} />Breakeven</span>
             <span><i style={{ border: '1px dashed var(--accent)', background: 'transparent', height: 8 }} />Vela de proyección S/R (solo contorno; rebote o ruptura en su tooltip y en la tabla)</span>
+            <span><i style={{ background: 'var(--accent)', opacity: 0.25, height: 8 }} />Rango probable de la proyección (80% de las veces el cierre real cayó adentro)</span>
             <span><i style={{ background: 'var(--up)', opacity: 0.35, height: 8 }} />Gap ≥ 2% (verde ↑ / rojo ↓; el tooltip dice si ya se rellenó)</span>
             <span>ENTRADA y SALIDA se pueden arrastrar si tapan algo · «Etiquetas» oculta los textos</span>
           </div>

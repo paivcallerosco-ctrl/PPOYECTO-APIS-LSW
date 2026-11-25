@@ -8,6 +8,7 @@
 // de errores: sin llaves → 503 (serverUnavailable); Alpaca falla o no responde a tiempo → 502 (badGateway).
 import boom from '@hapi/boom';
 import config from '../../../../config/config.js';
+import { pedirAlpaca } from './alpacaLimitador.js';
 
 // llaves: sin ALPACA_KEY_ID o ALPACA_SECRET_KEY en el .env → 503 (el servidor no puede atender esto).
 const llaves = () => {
@@ -20,10 +21,10 @@ const llaves = () => {
 const fetchJson = async (url) => {
     let res;
     try {
-        res = await fetch(url, {
+        // Pasa por la fila única de Alpaca (alpacaLimitador.js) para no rebasar su límite por minuto
+        res = await pedirAlpaca(url, {
             headers: { 'APCA-API-KEY-ID': config.ALPACA_KEY_ID, 'APCA-API-SECRET-KEY': config.ALPACA_SECRET_KEY },
-            signal: AbortSignal.timeout(config.ALPACA_TIMEOUT_MS),
-        });
+        }, config.ALPACA_TIMEOUT_MS);
     } catch (error) {
         if (error.name === 'TimeoutError' || error.name === 'AbortError') {
             throw boom.badGateway(`Alpaca no respondió en ${config.ALPACA_TIMEOUT_MS} ms.`);

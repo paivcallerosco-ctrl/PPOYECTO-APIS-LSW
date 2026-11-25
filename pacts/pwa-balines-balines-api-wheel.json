@@ -1,0 +1,316 @@
+{
+  "consumer": {
+    "name": "pwa-balines"
+  },
+  "interactions": [
+    {
+      "description": "una solicitud con token para guardar un put simulado",
+      "providerStates": [
+        {
+          "name": "no existe el ciclo pact-ciclo-wheel"
+        }
+      ],
+      "request": {
+        "body": {
+          "ciclo_id": "pact-ciclo-wheel",
+          "contratos": 1,
+          "fecha_vencimiento": "2026-12-24",
+          "prima_cobrada": 4.15,
+          "simulacion": true,
+          "strike": 330,
+          "ticker": "AAPL",
+          "tipo_operacion": "CASH_SECURED_PUT"
+        },
+        "headers": {
+          "Authorization": "Bearer token-de-ejemplo",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/api/v2/estrategias/wheel"
+      },
+      "response": {
+        "body": {
+          "data": {
+            "_id": "6af522cf3bfe3d58ea8bd087",
+            "ciclo_id": "pact-ciclo-wheel",
+            "costo_base_ajustado": 325.85,
+            "estado": "ABIERTA",
+            "prima_cobrada": 4.15,
+            "primas_totales": 415,
+            "strike": 330,
+            "ticker": "AAPL",
+            "tipo_operacion": "CASH_SECURED_PUT"
+          },
+          "fail": false,
+          "message": "Posición creada.",
+          "success": true
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.data._id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      }
+    },
+    {
+      "description": "una solicitud con un tipo de operación inválido",
+      "request": {
+        "body": {
+          "contratos": 1,
+          "fecha_vencimiento": "2026-12-24",
+          "precio_subyacente": 345,
+          "prima_cobrada": 4.15,
+          "strike": 330,
+          "tasa_libre_riesgo": 0.05,
+          "ticker": "AAPL",
+          "tipo_operacion": "INVALIDA",
+          "volatilidad": 0.3
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v2/estrategias/wheel/analizar"
+      },
+      "response": {
+        "body": {
+          "fail": true,
+          "message": "tipo_operacion debe ser CASH_SECURED_PUT o COVERED_CALL.",
+          "success": false
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 400
+      }
+    },
+    {
+      "description": "una solicitud del resumen de un ciclo terminado",
+      "providerStates": [
+        {
+          "name": "existe el ciclo pact-ciclo-wheel con un put expirado"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/estrategias/wheel/ciclos/pact-ciclo-wheel/resumen"
+      },
+      "response": {
+        "body": {
+          "data": {
+            "calculado_en": "2026-11-12T00:00:00.000Z",
+            "ciclo_id": "pact-ciclo-wheel",
+            "costos_recompra": 0,
+            "estado_general": "COMPLETADO",
+            "historial": [
+              {
+                "estado": "EXPIRADA",
+                "tipo_operacion": "CASH_SECURED_PUT"
+              }
+            ],
+            "pl_acciones_realizado": 0,
+            "pl_realizado_estimado": 415,
+            "primas_realizadas": 415,
+            "primas_totales_cobradas": 415
+          },
+          "fail": false,
+          "message": "Resumen del ciclo.",
+          "success": true
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.data.calculado_en": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.data.historial[0]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "una solicitud para analizar un put asegurado de AAPL",
+      "request": {
+        "body": {
+          "contratos": 1,
+          "fecha_vencimiento": "2026-12-24",
+          "precio_subyacente": 345,
+          "prima_cobrada": 4.15,
+          "strike": 330,
+          "tasa_libre_riesgo": 0.05,
+          "ticker": "AAPL",
+          "tipo_operacion": "CASH_SECURED_PUT",
+          "volatilidad": 0.3
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v2/estrategias/wheel/analizar"
+      },
+      "response": {
+        "body": {
+          "data": {
+            "T": 0.0959,
+            "analisis": {
+              "capital_asegurado": 33000,
+              "griegas": {
+                "delta": -0.2,
+                "theta": -0.1
+              },
+              "ingreso_prima_total": 415,
+              "probabilidad_asignacion": 20.5,
+              "punto_equilibrio": 325.85,
+              "rendimiento_anualizado": 13.1
+            },
+            "precio_subyacente": 345,
+            "strike": 330,
+            "ticker": "AAPL",
+            "tipo_operacion": "CASH_SECURED_PUT"
+          },
+          "fail": false,
+          "message": "Análisis de The Wheel calculado.",
+          "success": true
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.data.T": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.data.analisis.griegas.delta": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.data.analisis.griegas.theta": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.data.analisis.probabilidad_asignacion": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.data.analisis.rendimiento_anualizado": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-js": {
+      "version": "17.1.4"
+    },
+    "pactRust": {
+      "ffi": "0.5.8",
+      "models": "1.3.16"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "balines-api-wheel"
+  }
+}

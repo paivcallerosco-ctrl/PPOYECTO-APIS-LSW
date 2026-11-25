@@ -194,3 +194,20 @@ GET {{api}}/estrategias/pmcc/{{guardar2.response.body.$.data._id}}/seguimiento
 ### D. Rolar
 POST {{api}}/estrategias/pmcc/{{guardar2.response.body.$.data._id}}/rolar
 Authorization: Bearer {{token}}
+
+### 15b. Login para sacar el token
+# @name login
+POST {{api}}/auth
+Content-Type: application/json
+
+{ "email": "kevin@balines.com", "password": "123456" }
+
+### 16. Seguimiento de la PMCC de AAPL (revisa el rol del 9 de nov)
+GET {{api}}/estrategias/pmcc/6aee05e6548e8cee96338ffb/seguimiento
+
+### 17. Rolar el call corto de AAPL
+POST {{api}}/estrategias/pmcc/6aee05e6548e8cee96338ffb/rolar
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.$.data.token}}
+
+{}

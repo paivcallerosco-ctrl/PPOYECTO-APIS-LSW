@@ -49,7 +49,9 @@ export default function IntradayChart({ ticker, temp, barras }: Props) {
   const x = (i: number) => PAD_L + (i + 0.5) * sw;
   let pMin = Math.min(...velas.map((v) => v.l));
   let pMax = Math.max(...velas.map((v) => v.h));
-  const pad = (pMax - pMin) * 0.06 || pMax * 0.002;
+  // Margen arriba y abajo del precio; si hay gaps (se calculan abajo) se deja más espacio para sus etiquetas
+  const hayGaps = detectarGaps(velas.map((v) => ({ fecha: v.t, o: v.o, h: v.h, l: v.l, c: v.c }))).length > 0;
+  const pad = (pMax - pMin) * (hayGaps ? 0.14 : 0.06) || pMax * 0.002;
   pMin -= pad;
   pMax += pad;
   const y = (p: number) => TOP + ((pMax - p) / (pMax - pMin)) * PRICE_H;
@@ -113,19 +115,38 @@ export default function IntradayChart({ ticker, temp, barras }: Props) {
             </g>
           );
         })}
+        {puntosMedia && <polyline points={puntosMedia} fill="none" stroke="var(--sma20)" strokeWidth={1.3} />}
+        {/* gaps después de la media: la pastilla del texto queda encima de la línea amarilla */}
         {gaps.map((g) => {
           const alcista = g.tipo === 'ALCISTA';
           const color = alcista ? 'var(--up)' : 'var(--down)';
           const yA = y(Math.max(g.cierrePrevio, g.apertura));
           const yB = y(Math.min(g.cierrePrevio, g.apertura));
+          // Etiqueta en una "pastilla" con fondo, FUERA de las velas: arriba del máximo de las velas vecinas en un gap
+          // alcista y abajo del mínimo en uno bajista (si no cabe, se pasa al otro lado). Dos renglones:
+          // "GAP ↑ +32.9%" y qué significa ("abrió arriba del cierre anterior · sigue abierto / ya se rellenó").
+          const linea1 = etiquetaGap(g);
+          const linea2 = `abrió ${alcista ? 'arriba' : 'abajo'} del cierre ant. · ${g.rellenado ? 'ya se rellenó' : 'sigue abierto'}`;
+          const anchoTxt = Math.max(linea1.length * 6.4, linea2.length * 5.2) + 12; // ≈ ancho de letra de 10.5 y 8.5 px
+          const altoTxt = 28;
+          const tx = Math.min(Math.max(x(g.idx) - anchoTxt / 2, PAD_L + 2), xEje - anchoTxt - 2);
+          // Todas las velas que quedan debajo de lo ancho de la pastilla (no solo la del gap)
+          const debajo = velas.filter((_, i) => x(i) + sw / 2 >= tx && x(i) - sw / 2 <= tx + anchoTxt);
+          const arriba = y(Math.max(...debajo.map((v) => v.h))) - 6 - altoTxt;
+          const abajo = y(Math.min(...debajo.map((v) => v.l))) + 6;
+          const cabeArriba = arriba >= 2;
+          const cabeAbajo = abajo + altoTxt <= TOP + PRICE_H;
+          const ty = alcista ? (cabeArriba ? arriba : cabeAbajo ? abajo : 2) : (cabeAbajo ? abajo : cabeArriba ? arriba : TOP + PRICE_H - altoTxt);
           return (
             <g key={`gap${g.idx}`}>
+              <title>{`Gap ${alcista ? 'alcista' : 'bajista'}: cierre anterior ${n2(g.cierrePrevio)} → apertura ${n2(g.apertura)}. ${g.rellenado ? 'El precio ya regresó al cierre anterior (gap rellenado).' : 'El precio no ha regresado al cierre anterior (gap abierto).'}`}</title>
               <rect x={x(g.idx - 1)} y={yA} width={Math.max(4, x(g.idx) - x(g.idx - 1))} height={Math.max(2, yB - yA)} fill={color} opacity={0.25} stroke={color} strokeOpacity={0.6} />
-              <text x={x(g.idx)} y={alcista ? yA - 5 : yB + 12} textAnchor="middle" fontSize={9} fontWeight={700} fill={color}>{etiquetaGap(g)}</text>
+              <rect x={tx} y={ty} width={anchoTxt} height={altoTxt} rx={4} fill="var(--bg)" opacity={0.92} stroke={color} strokeOpacity={0.7} />
+              <text x={tx + anchoTxt / 2} y={ty + 12} textAnchor="middle" fontSize={10.5} fontWeight={700} letterSpacing={0.3} fill={color}>{linea1}</text>
+              <text x={tx + anchoTxt / 2} y={ty + 23} textAnchor="middle" fontSize={8.5} fill="var(--muted)">{linea2}</text>
             </g>
           );
         })}
-        {puntosMedia && <polyline points={puntosMedia} fill="none" stroke="var(--sma20)" strokeWidth={1.3} />}
         <line x1={PAD_L} x2={xEje} y1={y(ultima.c)} y2={y(ultima.c)} stroke="var(--text-strong)" strokeDasharray="1 3" opacity={0.4} />
         <rect x={xEje + 7} y={y(ultima.c) - 8} width={PAD_R - 9} height={16} rx={2} fill="var(--text-strong)" />
         <text x={xEje + 11} y={y(ultima.c) + 4} fontSize={10.5} fontWeight={600} fill="#06090d">{n2(ultima.c)}</text>

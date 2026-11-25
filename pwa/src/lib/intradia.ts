@@ -112,7 +112,11 @@ export const marcasEje = (velas: VelaIntradia[], maxMarcas = 8): { i: number; te
     const { fecha } = partesNY(b.t);
     const nueva = fecha !== anterior;
     anterior = fecha;
-    if (nueva && (i > 0 || varias)) out.push({ i, texto: `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`, nuevaSesion: true });
+    if (nueva && (i > 0 || varias)) {
+      // La fecha de la sesión manda: se quita una hora que haya quedado pegada antes (se encimaban "15:00" y "20/11")
+      for (let k = out.length - 1; k >= 0 && i - out[k].i < paso / 2; k -= 1) if (!out[k].nuevaSesion) out.splice(k, 1);
+      out.push({ i, texto: `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`, nuevaSesion: true });
+    }
     else if (i % paso === 0 && !out.some((m) => Math.abs(m.i - i) < paso / 2)) out.push({ i, texto: horaMinuto(b.t), nuevaSesion: false });
   });
   return out;

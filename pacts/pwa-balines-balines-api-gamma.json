@@ -1,0 +1,181 @@
+{
+  "consumer": {
+    "name": "pwa-balines"
+  },
+  "interactions": [
+    {
+      "description": "un análisis de gamma scalping sin cuerpo",
+      "request": {
+        "body": {},
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v2/estrategias/gamma-scalping/analizar"
+      },
+      "response": {
+        "body": {
+          "fail": true,
+          "message": "El cuerpo de la petición está vacío: se necesitan al menos el strike y el mercado.",
+          "success": false
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 400
+      }
+    },
+    {
+      "description": "un straddle en el dinero (S = K = 100, σ = 30%, T = 0.25)",
+      "request": {
+        "body": {
+          "cantidad_contratos": 1,
+          "estructura": "STRADDLE",
+          "mercado": {
+            "T": 0.25,
+            "precio_subyacente": 100,
+            "tasa_libre_riesgo": 0.05,
+            "volatilidad": 0.3
+          },
+          "strike": 100,
+          "ticker": "AAPL"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v2/estrategias/gamma-scalping/analizar"
+      },
+      "response": {
+        "body": {
+          "data": {
+            "cobertura": {
+              "accion": "VENTA",
+              "acciones_requeridas": -13,
+              "umbral_delta_acciones": 10
+            },
+            "estructura": "STRADDLE",
+            "perfil_gamma": {
+              "gamma_neta": 0.0525,
+              "prima_neta": 11.92,
+              "theta_neta_dia": -0.0649
+            },
+            "piernas": [
+              {
+                "accion": "COMPRA",
+                "strike": 100,
+                "tipo": "CALL"
+              },
+              {
+                "accion": "COMPRA",
+                "strike": 100,
+                "tipo": "CALL"
+              }
+            ]
+          },
+          "fail": false,
+          "message": "Análisis de Gamma Scalping calculado.",
+          "success": true
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.data.cobertura.umbral_delta_acciones": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.data.perfil_gamma.prima_neta": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.data.perfil_gamma.theta_neta_dia": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.data.piernas": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 2
+                }
+              ]
+            },
+            "$.data.piernas[*].strike": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                },
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.data.piernas[*].tipo": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                },
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.message": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-js": {
+      "version": "17.1.4"
+    },
+    "pactRust": {
+      "ffi": "0.5.8",
+      "models": "1.3.16"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "balines-api-gamma"
+  }
+}

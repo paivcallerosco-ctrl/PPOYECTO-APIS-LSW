@@ -1,0 +1,72 @@
+  ticker en pantalla: Gráfica de velas de AAPL
+
+== AAPL (pmcc) · gráfica diaria cargada
+  [3] PMCC / LEAPS → Semáforo amarillo. Cumple con advertencias: compatibilidad media 61.5 (verde desde 62)
+  [3] The Wheel → Semáforo rojo. No cumple: Noticias fuertes (DIRECTIVOS, LEGAL, PRODUCTO): riesgo de un movimiento brusco; no conviene vender volatilidad.
+  [3] Ratio / Backspread → Semáforo rojo. No cumple: RATIO: Noticias fuertes (DIRECTIVOS, LEGAL, PRODUCTO): riesgo de un movimiento brusco; no conviene vender volatilidad.
+  [3] Gamma Scalping → Semáforo rojo. No cumple: Se descarta: HV de referencia (25.4%) no supera la IV del straddle (25.8%).
+  [3] línea: Cumple con advertencias: compatibilidad media 61.5 (verde desde 62)
+  [6] 11 filas; mejor: ★ Mejor entrada: 19 nov (hoy) · probabilidad 50.8% · valor esperado −$53.
+  [6] primera: ★ jue 19 nov (hoy) | Real | 35 | 375.00 / 290.00 | 1.89 | −$8,419 | 50.8% | −$53 | junta FOMC 09/12
+  [4] tarjeta: PMCCWheelRatioGammahoy 1000precio al vencer →Ejemplo: straddle 100 a 30 días, sin contar los rebalanceos (que suman a fa…
+  [2] flecha: Actividad inusual PUT 332.50: volumen 234.0× el open interest (muy por encima de lo abierto)
+  [2] tabla: volumen 8832.0× el open interest (muy por encima de lo abierto) · volumen alto vs promedio de la cadena (18.7×) · bloque grande: 8,832 contratos en el día
+  [5] tooltip: 18 sep 2026Apertura337.96Máximo338.41Mínimo332.55Cierre335.73Volumen1,141,511SMA20322.65SMA50320.14
+  [1] 5H: ok · eje: 18/11 15:00 15:25 15:50 19/11 09:45 10:10 10:35 11:00 11:25 11:50 12:15 12:40 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1D: ok · eje: 09:30 09:50 10:10 10:30 10:50 11:10 11:30 11:50 12:10 12:30 12:50 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1S: ok · eje: 13/11 12:00 14:30 16/11 13:00 15:30 17/11 11:30 14:00 18/11 12:30 15:00 19/11 11:00 · sin aviso (sesión de hoy, mercado abierto)
+  consola (errores/avisos): ninguno
+  ticker en pantalla: Gráfica de velas de AAPL
+
+== AAPL (wheel) · gráfica diaria cargada
+  [3] PMCC / LEAPS → Semáforo amarillo. Cumple con advertencias: compatibilidad media 60.9 (verde desde 62)
+  [3] The Wheel → Semáforo rojo. No cumple: Noticias fuertes (DIRECTIVOS, LEGAL, PRODUCTO): riesgo de un movimiento brusco; no conviene vender volatilidad.
+  [3] Ratio / Backspread → Semáforo rojo. No cumple: RATIO: Noticias fuertes (DIRECTIVOS, LEGAL, PRODUCTO): riesgo de un movimiento brusco; no conviene vender volatilidad.
+  [3] Gamma Scalping → Semáforo rojo. No cumple: Se descarta: HV de referencia (25.4%) no supera la IV del straddle (25.8%).
+  [3] línea: No cumple: Noticias fuertes (DIRECTIVOS, LEGAL, PRODUCTO): riesgo de un movimiento brusco; no conviene vender volatilidad.
+  [6] sin tabla: el recomendador no encontró contrato para esta estrategia
+  [4] tarjeta: PMCCWheelRatioGammahoy 1000precio al vencer →Ejemplo: straddle 100 a 30 días, sin contar los rebalanceos (que suman a fa…
+  [2] flecha: Actividad inusual PUT 332.50: volumen 234.0× el open interest (muy por encima de lo abierto)
+  [2] tabla: volumen 8832.0× el open interest (muy por encima de lo abierto) · volumen alto vs promedio de la cadena (18.7×) · bloque grande: 8,832 contratos en el día
+  [5] tooltip: 18 sep 2026Apertura337.96Máximo338.41Mínimo332.55Cierre335.73Volumen1,141,511SMA20322.65SMA50320.14
+  [1] 5H: ok · eje: 18/11 15:05 15:30 15:55 19/11 09:50 10:15 10:40 11:05 11:30 11:55 12:20 12:45 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1D: ok · eje: 09:30 09:50 10:10 10:30 10:50 11:10 11:30 11:50 12:10 12:30 12:50 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1S: ok · eje: 13/11 12:00 14:30 16/11 13:00 15:30 17/11 11:30 14:00 18/11 12:30 15:00 19/11 11:00 · sin aviso (sesión de hoy, mercado abierto)
+  consola (errores/avisos): ninguno
+  ticker en pantalla: Gráfica de velas de WMT
+
+== WMT (pmcc) · gráfica diaria cargada
+  [3] PMCC / LEAPS → Semáforo rojo. No cumple: No hay candidatos con precio y delta en esos vencimientos (¿mercado cerrado o vencimiento sin contratos?).
+  [3] The Wheel → Semáforo rojo. No cumple: Noticias fuertes (RESULTADOS, CALIFICACION, PRODUCTO): riesgo de un movimiento brusco; no conviene vender volatilidad.
+  [3] Ratio / Backspread → Semáforo rojo. No cumple: RATIO: Noticias fuertes (RESULTADOS, CALIFICACION, PRODUCTO): riesgo de un movimiento brusco; no conviene vender volatilidad.
+  [3] Gamma Scalping → Semáforo rojo. No cumple: Se descarta: HV de referencia (24.0%) no supera la IV del straddle (26.1%).
+  [3] línea: No cumple: No hay candidatos con precio y delta en esos vencimientos (¿mercado cerrado o vencimiento sin contratos?).
+  [6] sin tabla: el recomendador no encontró contrato para esta estrategia
+  [4] tarjeta: PMCCWheelRatioGammahoy 1000precio al vencer →Ejemplo: straddle 100 a 30 días, sin contar los rebalanceos (que suman a fa…
+  [2] flecha: Actividad inusual PUT 127.00: volumen 19.1× el open interest (muy por encima de lo abierto); gap de precio hoy −2.8% (apertura vs cierre anterior)
+  [2] tabla: volumen 102.5× el open interest (muy por encima de lo abierto) · gap de precio hoy −2.8% (apertura vs cierre anterior)
+  [5] tooltip: 20 oct 2026Apertura120.40Máximo120.40Mínimo117.48Cierre117.90Volumen810,309SMA20110.56SMA50109.16
+  [1] 5H: ok · eje: 18/11 15:05 15:30 15:55 19/11 09:50 10:15 10:40 11:05 11:30 11:55 12:20 12:45 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1D: ok · eje: 09:30 09:50 10:10 10:30 10:50 11:10 11:30 11:50 12:10 12:30 12:50 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1S: ok · eje: 13/11 12:00 14:30 16/11 13:00 15:30 17/11 11:30 14:00 18/11 12:30 15:00 19/11 11:00 · sin aviso (sesión de hoy, mercado abierto)
+  consola (errores/avisos): ninguno
+  ticker en pantalla: Gráfica de velas de TSLA
+
+== TSLA (gamma_scalping) · gráfica diaria cargada
+  [3] PMCC / LEAPS → Semáforo rojo. No cumple: PMCC requiere tendencia alcista: precio 377.07 > SMA20 386.23 > SMA50 376.08; no se cumple.
+  [3] The Wheel → Semáforo rojo. No cumple: Noticias fuertes y negativas: The Wheel se descarta.
+  [3] Ratio / Backspread → Semáforo rojo. No cumple: RATIO: IV 48.27% menor o igual que HV20 58.80%
+  [3] Gamma Scalping → Semáforo amarillo. Cumple con advertencias: probabilidad de ganar 42% (verde desde 50%)
+  [3] línea: Cumple con advertencias: probabilidad de ganar 42% (verde desde 50%)
+  [6] 11 filas; mejor: ★ Mejor entrada: 4 dic · probabilidad 41.9% · valor esperado −$48 (proyección: confirma la prima real ese día antes de entrar).
+  [6] primera: jue 19 nov (hoy) | Real | 29 | 375.00 | 23.74 | −$4,356 | 41.6% | −$69 | junta FOMC 09/12
+  [4] tarjeta: PMCCWheelRatioGammahoy 1000precio al vencer →Ejemplo: straddle 100 a 30 días, sin contar los rebalanceos (que suman a fa…
+  [2] flecha: Actividad inusual CALL 387.50: volumen 15.9× el open interest (muy por encima de lo abierto); volumen alto vs promedio de la cadena (66.1×); bloque grande: 13,152 contratos en el día; prima negociada ≈ $2,314,752 (dinero grande); vence en 1 día (apuesta de corto plazo)
+  [2] tabla: volumen 2063.0× el open interest (muy por encima de lo abierto) · volumen alto vs promedio de la cadena (10.4×) · bloque grande: 2,063 contratos en el día · prima negociada ≈ $20,340,149 (dinero grande) · vence en 1 día (apuesta de corto plazo)
+  [5] tooltip: 16 sep 2026Apertura357.62Máximo365.03Mínimo355.04Cierre358.13Volumen765,243SMA20357.89SMA50351.63
+  [1] 5H: ok · eje: 18/11 15:05 15:30 15:55 19/11 09:50 10:15 10:40 11:05 11:30 11:55 12:20 12:45 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1D: ok · eje: 09:30 09:50 10:10 10:30 10:50 11:10 11:30 11:50 12:10 12:30 12:50 · sin aviso (sesión de hoy, mercado abierto)
+  [1] 1S: ok · eje: 13/11 12:00 14:30 16/11 13:00 15:30 17/11 11:30 14:00 18/11 12:30 15:00 19/11 11:00 · sin aviso (sesión de hoy, mercado abierto)
+  consola (errores/avisos): ninguno
+
+[3] Mercado: COST Semáforo verde. Cumple: puntaje del recomendador 100.0

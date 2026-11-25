@@ -10,6 +10,7 @@
 // y el mismo contrato de errores: sin llaves → 503 (serverUnavailable); Alpaca falla o no responde → 502 (badGateway).
 import boom from '@hapi/boom';
 import config from '../../../../config/config.js';
+import { pedirAlpaca } from './alpacaLimitador.js';
 
 // Cuántas empresas se piden por llamada de snapshots (con más, la URL se vuelve demasiado larga)
 export const EMPRESAS_POR_LOTE = 200;
@@ -23,10 +24,10 @@ const llaves = () => {
 const fetchJson = async (url) => {
     let res;
     try {
-        res = await fetch(url, {
+        // Pasa por la fila única de Alpaca (alpacaLimitador.js) para no rebasar su límite por minuto
+        res = await pedirAlpaca(url, {
             headers: { 'APCA-API-KEY-ID': config.ALPACA_KEY_ID, 'APCA-API-SECRET-KEY': config.ALPACA_SECRET_KEY },
-            signal: AbortSignal.timeout(config.ALPACA_TIMEOUT_MS),
-        });
+        }, config.ALPACA_TIMEOUT_MS);
     } catch (error) {
         if (error.name === 'TimeoutError' || error.name === 'AbortError') {
             throw boom.badGateway(`Alpaca no respondió en ${config.ALPACA_TIMEOUT_MS} ms.`);

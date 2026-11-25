@@ -98,7 +98,8 @@ const historiaDe = async (ticker, hoy) => {
 /** IV real de hoy desde la cadena de Alpaca. */
 const ivDeHoy = async (ticker, ahora) => {
     const broker = getBroker('alpaca');
-    const spots = await broker.obtenerSpot([ticker]).catch(() => ({}));
+    // Si Alpaca falla al dar el precio se deja pasar su error real (antes se escondía como "no regresó el precio")
+    const spots = await broker.obtenerSpot([ticker]);
     const spot = spots?.[ticker] ?? null;
     if (spot == null) throw boom.badGateway(`Alpaca no regresó el precio de ${ticker}.`);
     for (const vencimiento of mensualesCercanos30(ahora).slice(0, 2)) {

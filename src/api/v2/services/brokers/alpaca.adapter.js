@@ -9,6 +9,7 @@
 // config.ALPACA_TRADING_URL y config.ALPACA_DATA_URL son URLs base SIN versión: aquí se agrega /v2 o /v1beta1.
 import boom from '@hapi/boom';
 import config from '../../../../config/config.js';
+import { pedirAlpaca } from './alpacaLimitador.js';
 
 const llaves = () => {
     if (!config.ALPACA_KEY_ID || !config.ALPACA_SECRET_KEY) {
@@ -23,14 +24,14 @@ const headers = () => ({
     'Content-Type': 'application/json',
 });
 
-// fetch con límite de tiempo: si Alpaca no responde, la petición no se queda colgada
+// fetch con límite de tiempo: si Alpaca no responde, la petición no se queda colgada.
+// Pasa por la fila única (alpacaLimitador.js): así nunca se rebasa el límite por minuto de Alpaca (error 429).
 const fetchAlpaca = async (url, options = {}) => {
     try {
-        return await fetch(url, {
+        return await pedirAlpaca(url, {
             ...options,
             headers: { ...headers(), ...(options.headers || {}) },
-            signal: AbortSignal.timeout(config.ALPACA_TIMEOUT_MS),
-        });
+        }, config.ALPACA_TIMEOUT_MS);
     } catch (error) {
         if (error.name === 'TimeoutError' || error.name === 'AbortError') {
             throw boom.badGateway(`Alpaca no respondió en ${config.ALPACA_TIMEOUT_MS} ms.`);

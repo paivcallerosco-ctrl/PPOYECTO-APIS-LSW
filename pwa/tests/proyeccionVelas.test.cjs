@@ -2,7 +2,7 @@
 // Correr con: npm test (en pwa/)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { proyectarVelas, backtestProyeccion, diasHabilesSiguientes, pendiente, VELAS_PROYECCION, ADX_RUPTURA } = require('../.test-build/lib/proyeccionVelas.js');
+const { proyectarVelas, backtestProyeccion, proyeccionCompleta, diasHabilesSiguientes, pendiente, cuantil, cuantilesDe, normalAcum, volDiaria, MODELOS, VELAS_PROYECCION, ADX_RUPTURA, Z_80 } = require('../.test-build/lib/proyeccionVelas.js');
 const { adx } = require('../.test-build/lib/tendencia.js');
 const { atr } = require('../.test-build/lib/matematica.js');
 
@@ -90,3 +90,73 @@ test('backtest: números entre 0 y 1 y errores positivos con una serie real-ish'
   assert.equal(backtestProyeccion(ondas.slice(0, 120)), null);
   assert.ok(atr(ondas) > 0);
 });
+
+// Caminata aleatoria con semilla (siempre la misma serie): rendimientos ~ normal con 2% diario
+const caminata = (n, semilla = 7, mu = 0) => {
+  let x = semilla;
+  const rnd = () => { x = (x * 16807) % 2147483647; return x / 2147483647; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+  const cierres = [100];
+  while (cierres.length < n) cierres.push(cierres.at(-1) * Math.exp(mu + 0.02 * gauss()));
+  return serie(n, (i) => cierres[i], 1.5);
+};
+
+test('cuantiles, normal acumulada y volatilidad diaria', () => {
+  assert.equal(cuantil([3, 1, 2, 4, 5], 0.5), 3);
+  assert.equal(cuantil([0, 10], 0.25), 2.5);
+  assert.deepEqual(cuantilesDe([1, 2, 3]), { bajo: 0, alto: cuantil([1, 2, 3], 0.92) }); // el proyectado siempre queda adentro
+  assert.ok(Math.abs(normalAcum(0) - 0.5) < 1e-7);
+  assert.ok(Math.abs(normalAcum(Z_80) - 0.9) < 1e-4);
+  assert.ok(Math.abs(normalAcum(-1.96) - 0.025) < 1e-4);
+  const v = volDiaria(caminata(300));
+  assert.ok(v > 0.012 && v < 0.03, `σ diaria ${v}`);
+});
+
+test('rango probable: contiene al cierre proyectado y se abre con √días', () => {
+  const p = proyectarVelas(sube, { soportes: [], resistencias: [] }, VELAS_PROYECCION, { volDiaria: 0.02 });
+  p.forEach((v) => assert.ok(v.bajo <= v.c && v.c <= v.alto, v.fecha));
+  const ancho = p.map((v) => Math.log(v.alto / v.bajo));
+  assert.ok(Math.abs(ancho[0] - 2 * Z_80 * 0.02) < 1e-3, `día 1: ${ancho[0]}`);
+  assert.ok(Math.abs(ancho[3] / ancho[0] - 2) < 0.01, 'a 4 días es el doble de ancho que a 1 día (√4 = 2)');
+  for (let k = 1; k < p.length; k++) assert.ok(ancho[k] > ancho[k - 1]);
+});
+
+test('modelo "se queda igual" (sin tendencia ni S/R): las 10 velas cierran en el precio de hoy', () => {
+  const p = proyectarVelas(sube, undefined, VELAS_PROYECCION, { peso: 0, sr: false });
+  assert.ok(p.every((v) => v.c === sube.at(-1).c && v.o === v.c && v.evento === 'SIN_NIVEL'));
+});
+
+test('backtest walk-forward: compara contra "se queda igual", elige modelo y calibra el rango', () => {
+  const v = caminata(500);
+  const b = backtestProyeccion(v);
+  assert.ok(b.pruebas >= 70);
+  assert.ok(b.errorIgualPct > 0 && b.errorMedioPct > 0);
+  assert.ok(MODELOS.includes(b.modelo));
+  assert.equal(b.errorPorModelo.length, MODELOS.length);
+  assert.ok(b.cuantiles && b.cuantiles.bajo <= 0 && b.cuantiles.alto >= 0);
+  assert.equal(b.residuos.length, b.pruebas);
+  // En una caminata aleatoria el rango de 80% debe atinarle cerca de 8 de cada 10 veces
+  assert.ok(b.pruebasRango >= 40);
+  assert.ok(b.coberturaRango >= 0.6 && b.coberturaRango <= 0.97, `cobertura ${b.coberturaRango}`);
+});
+
+test('proyeccionCompleta: probabilidad de subir, IV solo con resultados en las 2 semanas', () => {
+  const v = caminata(500);
+  const sinRes = proyeccionCompleta(v, undefined, { ivAnual: 0.9, diasAResultados: 40 });
+  assert.equal(sinRes.volFuente, 'HV20');
+  assert.equal(sinRes.resultadosEnVentana, false);
+  assert.ok(sinRes.probSubir >= 0 && sinRes.probSubir <= 1);
+  assert.equal(sinRes.velas.length, VELAS_PROYECCION);
+  const conRes = proyeccionCompleta(v, undefined, { ivAnual: 0.9, diasAResultados: 6 });
+  assert.equal(conRes.volFuente, 'IV');
+  assert.ok(Math.abs(conRes.volDiaria - 0.9 / Math.sqrt(252)) < 1e-12);
+  const finA = sinRes.velas.at(-1);
+  const finB = conRes.velas.at(-1);
+  assert.ok(finB.alto - finB.bajo > finA.alto - finA.bajo, 'con reporte de resultados el rango es más ancho');
+  // IV más baja que la HV: se queda la HV (no se angosta el rango)
+  assert.equal(proyeccionCompleta(v, undefined, { ivAnual: 0.01, diasAResultados: 3 }).volFuente, 'HV20');
+  // Una acción que sube fuerte y parejo: más probable terminar arriba
+  const arriba = proyeccionCompleta(caminata(500, 11, 0.01));
+  assert.ok(arriba.probSubir > 0.5, `prob ${arriba.probSubir}`);
+});
+
