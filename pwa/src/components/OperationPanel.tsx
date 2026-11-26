@@ -190,7 +190,7 @@ export default function OperationPanel({ ev, onCambiar, onRestablecer, editado, 
         <div><span>Pérdida máx</span><b className="down">{p.maxPerdida === 'ILIMITADA' ? 'Ilimitada' : usd(Math.abs(p.maxPerdida))}</b></div>
         <div style={{ gridColumn: '1 / -1' }}><span>Breakeven</span><b>{p.breakevens.length ? p.breakevens.map(n2).join(' · ') : '—'}</b></div>
         <div><span>{ev.estrategia === 'wheel' ? 'Colateral' : 'Capital'}</span><b>{colateral > 0 ? usd(colateral) : 'margen'}</b></div>
-        <div><span>Compatibilidad</span><b style={{ color }}>{ev.compatibilidad.toFixed(1)}</b></div>
+        <div><span>Compatibilidad</span><b style={{ color }} title={ev.sinCores ? 'Cores apagados: solo reglas y probabilidad' : undefined}>{ev.sinCores ? '—' : ev.compatibilidad.toFixed(1)}</b></div>
         <div><span>Δ neta</span><b>{p.griegas.delta.toFixed(1)}</b></div>
         <div><span>Θ por día</span><b>{usd(p.griegas.theta)}</b></div>
         <div><span>Vega (1 pt)</span><b>{usd(p.griegas.vega)}</b></div>

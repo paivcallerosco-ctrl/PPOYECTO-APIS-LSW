@@ -435,3 +435,34 @@ test('mapa: si ambos brokers fallan, incluye los dos errores en vez de simular u
     throw new Error(broker === 'alpaca' ? '401' : '503');
   }), /Alpaca: 401.*Webull: 503/);
 });
+
+test('cores: con todos apagados la estrategia no queda NO_RECOMENDADA por compatibilidad 0', () => {
+  const a = analizar(datos());
+  const apagados = Object.fromEntries(Object.entries(configInicial()).map(([k, c]) => [k, { ...c, activo: false }]));
+  for (const id of ['wheel', 'pmcc', 'gamma_scalping']) {
+    const e = evaluar(a, id, apagados);
+    assert.equal(e.sinCores, true);
+    assert.deepEqual(e.coresActivos, []);
+    if (!e.vetos.length) assert.ok(['OPERABLE', 'VIGILAR'].includes(e.estado), `${id}: ${e.estado}`);
+    assert.equal(e.estado === 'OPERABLE', !e.vetos.length && e.mc.probabilidad >= 0.5);
+  }
+  // Con cores encendidos sigue igual que antes
+  const e = evaluar(a, 'wheel', configInicial());
+  assert.equal(e.sinCores, false);
+  assert.ok(e.coresActivos.length > 0);
+});
+
+test('Ratio: los cores y el veto califican la variante DEL CONTRATO, no la que calcula la pantalla', () => {
+  for (const iv of [0.05, 0.9]) {
+    const a = analizar(datos({ iv: { iv, vencimiento: mensual25, contratos: 4, spread: 0.02, diasHistoria: 0, ivRank: null, ivPercentil: null } }));
+    // Un RATIO 1×2 (call descubierta) siempre se veta, aunque la pantalla por su cuenta diría BACKSPREAD
+    const r = evaluar(a, 'ratio_backspread', configInicial(), { variante: 'RATIO' });
+    assert.equal(r.plan.maxPerdida, 'ILIMITADA');
+    assert.equal(r.estado, 'BLOQUEADA', `iv ${iv}: ${r.estado}`);
+    assert.match(r.vetos.join(' '), /descubierta/);
+    // Un BACKSPREAD nunca lleva ese veto
+    const b = evaluar(a, 'ratio_backspread', configInicial(), { variante: 'BACKSPREAD' });
+    assert.ok(!b.vetos.some((x) => /descubierta/.test(x)));
+    assert.match(b.puntajes.find((p) => p.id === 'volatilidad').razon, /BACKSPREAD/);
+  }
+});

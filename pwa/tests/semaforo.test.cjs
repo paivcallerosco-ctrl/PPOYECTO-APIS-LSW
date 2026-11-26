@@ -48,3 +48,17 @@ test('semáforo con el puntaje del recomendador (panel del Mercado)', () => {
   assert.equal(semaforoPuntaje(30).luz, 'ROJO');
   assert.equal(semaforoPuntaje(undefined), null);
 });
+
+test('cores apagados: verde/amarillo solo con vetos y probabilidad, nunca rojo por compatibilidad 0', () => {
+  const v = semaforo({ ...ev({ compat: 0, liquidez: 5 }), sinCores: true, coresActivos: [] });
+  assert.equal(v.luz, 'VERDE');
+  assert.match(v.motivo, /cores apagados/);
+  assert.equal(semaforo({ ...ev({ compat: 0, prob: 0.3 }), sinCores: true, coresActivos: [] }).luz, 'AMARILLO');
+  // Los vetos siguen mandando aunque no haya cores
+  assert.equal(semaforo({ ...ev({ compat: 0, vetos: ['Spread de 14%'] }), sinCores: true, coresActivos: [] }).luz, 'ROJO');
+});
+
+test('liquidez: si el core está apagado no pone rojo; encendido sí', () => {
+  assert.equal(semaforo({ ...ev({ liquidez: 10 }), coresActivos: ['tendencia', 'volatilidad'] }).luz, 'VERDE');
+  assert.equal(semaforo({ ...ev({ liquidez: 10 }), coresActivos: ['liquidez'] }).luz, 'ROJO');
+});

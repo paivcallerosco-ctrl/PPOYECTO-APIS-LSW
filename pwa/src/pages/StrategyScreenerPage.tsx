@@ -348,7 +348,7 @@ export default function StrategyScreenerPage() {
                     <i style={{ background: e.color }} />
                     <span className="nom">{e.nombre}</span>
                     {tabla?.ev
-                      ? <span className={`estado ${tabla.ev.estado}`}>{TEXTO_ESTADO[tabla.ev.estado]} · <span className="num">{tabla.ev.compatibilidad.toFixed(1)}</span></span>
+                      ? <span className={`estado ${tabla.ev.estado}`}>{TEXTO_ESTADO[tabla.ev.estado]} · <span className="num">{tabla.ev.sinCores ? '—' : tabla.ev.compatibilidad.toFixed(1)}</span></span>
                       : tabla
                         ? <span className="muted">{tabla.error ? 'sin datos' : 'calificando…'}</span>
                         : <span className="muted">{rec.cargando ? 'buscando…' : 'sin contrato'}</span>}

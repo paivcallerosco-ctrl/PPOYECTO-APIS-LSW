@@ -348,4 +348,8 @@ export interface Evaluacion {
   sumaPonderada: number;
   vetos: string[];
   estado: 'OPERABLE' | 'VIGILAR' | 'NO_RECOMENDADA' | 'BLOQUEADA';
+  /** true = ningún core activo con datos: se calificó solo con vetos y probabilidad (la compatibilidad no aplica) */
+  sinCores?: boolean;
+  /** ids de los cores encendidos (con checkbox e importancia > 0); si falta, se consideran todos encendidos */
+  coresActivos?: string[];
 }

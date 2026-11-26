@@ -176,7 +176,7 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
     const res = `${rp.pasan.length} de ${rp.lista.length} pasan los cores`;
     if (verdes) return { luz: 'VERDE', titulo: 'Hay contratos para operar', motivo: `${res} (${verdes} en verde)` };
     if (rp.pasan.length) return { luz: 'AMARILLO', titulo: 'Solo con advertencias', motivo: `${res}, todas en amarillo` };
-    return { luz: 'ROJO', titulo: 'No conviene hoy', motivo: `ninguna de las ${rp.lista.length} empresas pasa los cores` };
+    return { luz: 'ROJO', titulo: 'No conviene hoy', motivo: `ninguna de las ${rp.lista.length} empresas pasa las reglas y los cores` };
   };
 
   // Cadenas de opciones que falten para los contratos (por ejemplo, un vencimiento semanal), igual que el Screener
@@ -228,10 +228,10 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
               <b className="num">{x.ticker}</b>
               <span className="num muted">{precioDe(x)}</span>
             </span>
-            <span className="mreco-motivo">{c.s?.luz === 'ROJO' ? `No pasa los cores: ${c.s.motivo}` : x.motivo ?? 'Contrato candidato disponible'}</span>
+            <span className="mreco-motivo">{c.s?.luz === 'ROJO' ? `No pasa las reglas o los cores: ${c.s.motivo}` : x.motivo ?? 'Contrato candidato disponible'}</span>
             {c.ev && !c.pendiente
               ? <span className={`mreco-puntaje num estado ${c.ev.estado}`} title="Estado y compatibilidad con los cores (lo mismo que la pestaña del Screener)">
-                  <b>{c.ev.compatibilidad.toFixed(1)}</b>
+                  <b>{c.ev.sinCores ? '—' : c.ev.compatibilidad.toFixed(1)}</b>
                   <small>{TEXTO_ESTADO[c.ev.estado]}</small>
                 </span>
               : <span className="mreco-puntaje mreco-puntaje-pend muted">{c.texto}</span>}
@@ -261,12 +261,12 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
                 {pendientes.map((p) => fila(p, null))}
                 {terminado && lista.length > 0 && pasan.length === 0 && !r?.error && (
                   <p className="mreco-msg down" role="status">
-                    Hoy ninguna de las {lista.length} empresas que propone el recomendador de {e.nombre} pasa los cores. No conviene abrir esta estrategia hoy.
+                    Hoy ninguna de las {lista.length} empresas que propone el recomendador de {e.nombre} pasa las reglas de seguridad y los cores. No conviene abrir esta estrategia hoy.
                   </p>
                 )}
                 {rojas.length > 0 && (
                   <details className="mreco-rojas">
-                    <summary>Descartadas por los cores ({rojas.length})</summary>
+                    <summary>Descartadas por las reglas o los cores ({rojas.length})</summary>
                     {rojas.map((p) => fila(p, null))}
                   </details>
                 )}

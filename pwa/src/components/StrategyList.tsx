@@ -125,7 +125,7 @@ export default function StrategyList({ modo, onModo, estrategia, onEstrategia, t
                     <td className="num dim">{i + 1}</td>
                     <td>{nombre}<span className="sub-v">{ev.plan.variante}</span></td>
                     <td className="num">
-                      <b style={{ color: 'var(--text-strong)', fontWeight: 600 }}>{ev.compatibilidad.toFixed(1)}</b>
+                      <b style={{ color: 'var(--text-strong)', fontWeight: 600 }}>{ev.sinCores ? '—' : ev.compatibilidad.toFixed(1)}</b>
                       <span className="bar"><b style={{ width: `${ev.compatibilidad}%`, background: color }} /></span>
                     </td>
                     <td className="num r" title={(() => { const b = aciertoBacktest(ev.backtest); return `Monte Carlo: ${ev.mc.ganadoras.toLocaleString('en-US')} de ${ev.mc.trayectorias.toLocaleString('en-US')} caminos ganan.${b ? ` Backtest: ${b.ganadoras} de ${b.total} veces (${pct(b.acierto, 0)} acierto · ${pct(b.error, 0)} error).` : ''}`; })()}>

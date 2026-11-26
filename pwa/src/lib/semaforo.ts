@@ -47,9 +47,22 @@ export const semaforo = (ev: Evaluacion | null, extra: { descartada?: string | n
     return null;
   }
   if (ev.vetos.length) return { luz: 'ROJO', titulo: 'No cumple', motivo: ev.vetos.join(' · ') };
+  // El core de liquidez solo cuenta si está encendido (si el usuario lo apagó, no tumba la estrategia)
   const liq = ev.puntajes.find((p) => p.id === 'liquidez');
-  if (liq && !liq.sinDatos && liq.sub < U.liquidezMinima) {
+  const liqActivo = !ev.coresActivos || ev.coresActivos.includes('liquidez');
+  if (liqActivo && liq && !liq.sinDatos && liq.sub < U.liquidezMinima) {
     return { luz: 'ROJO', titulo: 'No cumple', motivo: `liquidez baja (${liq.sub.toFixed(0)}/100, mínimo ${U.liquidezMinima}): la orden se llenaría caro o no se llenaría` };
+  }
+  // Cores apagados: no hay compatibilidad que medir; se califica solo con las reglas (vetos, ya revisados arriba) y la
+  // probabilidad de ganar. Verde si la probabilidad llega a 50%; si no, amarillo. Nunca rojo por "compatibilidad 0".
+  if (ev.sinCores) {
+    const base = 'cores apagados: se califica solo con las reglas de la estrategia y la probabilidad de ganar';
+    const avisosSin: string[] = [];
+    if (ev.mc.probabilidad < U.probVerde) avisosSin.push(`probabilidad de ganar ${pct0(ev.mc.probabilidad)} (verde desde ${pct0(U.probVerde)})`);
+    if (!ev.plan.cotizado) avisosSin.push('alguna pata sin cotización real (precio estimado)');
+    return avisosSin.length
+      ? { luz: 'AMARILLO', titulo: 'Cumple con advertencias', motivo: `${base} · ${avisosSin.join(' · ')}` }
+      : { luz: 'VERDE', titulo: 'Cumple', motivo: `${base} · probabilidad de ganar ${pct0(ev.mc.probabilidad)}, sin vetos` };
   }
   if (ev.compatibilidad < U.compatMinima) {
     return { luz: 'ROJO', titulo: 'No cumple', motivo: `compatibilidad ${c1(ev.compatibilidad)} (mínimo ${U.compatMinima})` };

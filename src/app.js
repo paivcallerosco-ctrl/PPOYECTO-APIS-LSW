@@ -41,9 +41,18 @@ app.use(cors({
 }));
 
 // Rate Limiting Básico (Límite de peticiones para evitar ataques)
+// Dos cupos por IP y por minuto [Equipo]:
+//   - LECTURAS (GET/HEAD/OPTIONS): 1200. Con solo abrir Mercado la PWA pide ~150 en un minuto (cadenas, velas,
+//     volatilidad, noticias, calendario, financiero y recomendaciones de cada empresa recomendada); con el límite anterior
+//     de 150 el servidor se bloqueaba solo y las recomendaciones salían vacías. Las lecturas ya están protegidas por el
+//     limitador de Alpaca (services/brokers/alpacaLimitador.js) y por la memoria de cada servicio.
+//   - ESCRITURAS (POST/PUT/PATCH/DELETE: login, registro, órdenes): 150, como antes (protege contra fuerza bruta y
+//     contra mandar órdenes de más).
 const VENTANA_MS = 60000; // 1 minuto
-const LIMITE = 150;
-const peticionesPorIP = new Map();
+const LIMITE_LECTURAS = 1200;
+const LIMITE_ESCRITURAS = 150;
+const LECTURAS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const peticionesPorIP = new Map(); // "ip|L" o "ip|E" → tiempos
 // Limpieza periódica: sin esto el Map crece con cada IP nueva y nunca libera memoria
 setInterval(() => {
     const ahora = Date.now();
@@ -53,14 +62,16 @@ setInterval(() => {
 }, VENTANA_MS).unref();
 
 app.use((req, res, next) => {
-    const ip = req.ip;
+    const lectura = LECTURAS.has(req.method);
+    const clave = `${req.ip}|${lectura ? 'L' : 'E'}`;
+    const limite = lectura ? LIMITE_LECTURAS : LIMITE_ESCRITURAS;
     const ahora = Date.now();
 
-    const tiempos = (peticionesPorIP.get(ip) || []).filter((t) => ahora - t < VENTANA_MS);
+    const tiempos = (peticionesPorIP.get(clave) || []).filter((t) => ahora - t < VENTANA_MS);
     tiempos.push(ahora);
-    peticionesPorIP.set(ip, tiempos);
+    peticionesPorIP.set(clave, tiempos);
 
-    if (tiempos.length > LIMITE) {
+    if (tiempos.length > limite) {
         res.set('Retry-After', '60');
         return res.status(429).json(FAIL('Demasiadas peticiones. Intenta de nuevo en un minuto.'));
     }

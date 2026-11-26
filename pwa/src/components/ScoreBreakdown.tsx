@@ -24,6 +24,12 @@ const frecuencia = (x: number) =>
 const veredicto = (ev: Evaluacion): string => {
   const c = ev.compatibilidad.toFixed(1);
   const p = pct(ev.mc.probabilidad);
+  // Cores apagados: no hay compatibilidad; solo reglas de seguridad y probabilidad
+  if (ev.sinCores && ev.estado !== 'BLOQUEADA') {
+    return ev.estado === 'OPERABLE'
+      ? `Cores apagados: se califica solo con las reglas de la estrategia (no hay veto) y la probabilidad de ganar, que es ${p} (pedimos al menos 50%).`
+      : `Cores apagados: no hay veto, pero la probabilidad de ganar (${p}) es menor a 50%. Vale la pena seguirla.`;
+  }
   const compatOk = ev.compatibilidad >= 62;
   const probOk = ev.mc.probabilidad >= 0.5;
   switch (ev.estado) {

@@ -60,7 +60,7 @@ function Celda({ r, b, estrategia, onPreparar, calif }: { r: Resultado; b: Broke
       <div className="est-celda" data-broker={NOMBRES[b]} data-luz={s?.luz ?? 'PENDIENTE'}>
         {s
           ? <span className={`est-badge luz luz-${s.luz}`} title={`${s.titulo}: ${s.motivo}`}>
-              <Semaforo s={s} /> {s.titulo}{ev ? <> · {TEXTO_ESTADO[ev.estado]} · <span className="num">{ev.compatibilidad.toFixed(1)}</span></> : null}
+              <Semaforo s={s} /> {s.titulo}{ev ? <> · {TEXTO_ESTADO[ev.estado]} · <span className="num">{ev.sinCores ? '—' : ev.compatibilidad.toFixed(1)}</span></> : null}
             </span>
           : <span className="est-badge cargando">Calificando con los cores…</span>}
         {s && s.luz !== 'VERDE' && <p className={`est-motivo luz-${s.luz}`} title={s.motivo}>{s.luz === 'ROJO' ? 'No cumple: ' : 'Advertencias: '}{s.motivo}</p>}

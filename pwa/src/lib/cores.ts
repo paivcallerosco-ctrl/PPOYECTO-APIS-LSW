@@ -137,6 +137,12 @@ export const lecturas = (a: Analisis): CoreLectura[] => {
 // puntajes: CALIFICACIÓN 0–100 de cada core para la estrategia "id". Cada core usa una fórmula distinta según la
 // estrategia, porque el mismo dato le conviene a una y a otra no (ej. una tendencia alcista ayuda al PMCC pero
 // estorba al Ratio, que quiere un mercado quieto).
+/** Variante del Ratio/Backspread del CONTRATO que se califica (la que mandó el recomendador o la que eligió el usuario).
+ * Solo si el plan no trae variante se usa la regla de la pantalla (varianteRatio). Así los cores y el veto califican la
+ * MISMA operación que se muestra (antes un Ratio 1×2 con pérdida ilimitada podía calificarse como Backspread y salir verde). */
+export const varianteDelPlan = (a: Analisis, plan: Plan): 'RATIO' | 'BACKSPREAD' =>
+  plan.variante === 'RATIO' || plan.variante === 'BACKSPREAD' ? plan.variante : varianteRatio(a);
+
 const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: ResultadoBacktest): CorePuntaje[] => {
   const p = a.posRango;
   const t = a.tendencia;
@@ -145,7 +151,7 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
   // ruido de noticias [Equipo]: ALTO = 1, MEDIO = 0.6, BAJO = 0.25, sin noticias = 0.
   // vendeVol: Wheel y la variante Ratio venden volatilidad (les conviene que la acción se quede quieta).
   const ruido = a.nivelNoticias === 'ALTO' ? 1 : a.nivelNoticias === 'MEDIO' ? 0.6 : a.nivelNoticias === 'BAJO' ? 0.25 : 0;
-  const ratio = id === 'ratio_backspread' ? varianteRatio(a) : '';
+  const ratio = id === 'ratio_backspread' ? varianteDelPlan(a, plan) : '';
   const vendeVol = id === 'wheel' || ratio === 'RATIO';
   const S = a.soportes[0]?.precio;
   const R = a.resistencias[0]?.precio;
@@ -319,8 +325,8 @@ const puntajes = (a: Analisis, id: StrategyId, plan: Plan, mc: ResultadoMC, bt: 
     pmcc: { v: 100 - 0.7 * nv, r: `Comprar la LEAPS conviene con opciones baratas. ${txtIv}` },
     wheel: { v: nv * 0.8 + 20, r: `Vender la put conviene con opciones caras (más prima). ${txtIv}` },
     ratio_backspread: ratio === 'RATIO'
-      ? { v: nv, r: `Opciones caras → variante RATIO (vende volatilidad). ${txtIv}` }
-      : { v: 100 - nv, r: `Opciones no caras → variante BACKSPREAD (compra volatilidad). ${txtIv}` },
+      ? { v: nv, r: `Variante RATIO (vende volatilidad): le conviene que las opciones estén caras. ${txtIv}` }
+      : { v: 100 - nv, r: `Variante BACKSPREAD (compra volatilidad): le conviene que las opciones estén baratas. ${txtIv}` },
     gamma_scalping: { v: limitar(50 + 120 * (1 / a.primaVol - 1)) * 0.6 + (100 - nv) * 0.4, r: `Gana si la acción se mueve más de lo que cuestan las opciones. ${txtIv}` },
   }[id];
   out.push({ id: 'volatilidad', sub: limitar(vol.v), razon: `${vol.r} IV ${pct(a.iv)}${a.ivVencimiento ? ` (vence ${fechaCorta(a.ivVencimiento)})` : ''}, HV20 ${pct(a.hv20)}.`, formula: conRank ? 'IV Rank = (IV hoy − mínima) / (máxima − mínima) × 100' : 'nivel = (IV/HV20 − 0.90) / (1.20 − 0.90) × 100' });
@@ -411,7 +417,7 @@ const vetos = (a: Analisis, id: StrategyId, plan: Plan): string[] => {
   if ((id === 'wheel' || id === 'pmcc') && z != null && z < 1.81) v.push(`Altman Z ${z.toFixed(2)} < 1.81 (reportes a la SEC): riesgo financiero, no conviene quedarse con la acción.`);
   if (a.spreadOpciones != null && a.spreadOpciones > 0.1) v.push(`Spread de las opciones en el dinero de ${pct(a.spreadOpciones)} (más de 10%): ilíquida.`);
   if (id === 'wheel' && a.nivelNoticias === 'ALTO' && a.tonoNoticias < -0.2) v.push('Noticias fuertes y negativas: The Wheel se descarta.');
-  if (id === 'ratio_backspread' && varianteRatio(a) === 'RATIO' && plan.maxPerdida === 'ILIMITADA') v.push('Ratio 1×2 deja una call vendida descubierta: ' + BROKER + ' la rechaza en paper.');
+  if (id === 'ratio_backspread' && varianteDelPlan(a, plan) === 'RATIO' && plan.maxPerdida === 'ILIMITADA') v.push('Ratio 1×2 deja una call vendida descubierta: ' + BROKER + ' la rechaza en paper.');
   // Misma regla que el recomendador del PMCC: en 2 años debe haber subido y sin caídas de más de 50%
   if (id === 'pmcc' && a.historia && a.historia.rendimiento <= 0) v.push(`PMCC: en 2 años no subió (${pct(a.historia.rendimiento)}).`);
   if (id === 'pmcc' && a.historia && a.historia.caidaMax < -0.5) v.push(`PMCC: en 2 años llegó a caer ${pct(-a.historia.caidaMax)} desde un máximo.`);
@@ -462,24 +468,33 @@ export const evaluar = (a: Analisis, id: StrategyId, config: Record<string, Core
   const pre = precalcular(a, id, override);
   let sumaPesos = 0;
   let sumaPonderada = 0;
+  const coresActivos: string[] = [];
   for (const p of pre.puntajes) {
     const c = config[p.id];
-    if (!c?.activo || c.peso <= 0 || p.sinDatos) continue;
+    if (!c?.activo || c.peso <= 0) continue;
+    coresActivos.push(p.id);
+    if (p.sinDatos) continue;
     sumaPesos += c.peso;
     sumaPonderada += c.peso * p.sub;
   }
+  // Sin ningún core activo (o todos sin datos) no hay compatibilidad que medir: la estrategia se califica solo con
+  // las reglas de seguridad (vetos) y la probabilidad de ganar del Monte Carlo. Antes daba compatibilidad 0 →
+  // NO_RECOMENDADA → rojo, y al apagar los cores desaparecían todas las recomendaciones.
+  const sinCores = sumaPesos === 0;
   const compatibilidad = sumaPesos ? sumaPonderada / sumaPesos : 0;
   const prob = pre.mc.probabilidad;
   const estado: Evaluacion['estado'] = pre.vetos.length
     ? 'BLOQUEADA'
-    : compatibilidad >= 62 && prob >= 0.5
-      ? 'OPERABLE'
-      : compatibilidad >= 50
-        ? 'VIGILAR'
-        : 'NO_RECOMENDADA';
+    : sinCores
+      ? (prob >= 0.5 ? 'OPERABLE' : 'VIGILAR')
+      : compatibilidad >= 62 && prob >= 0.5
+        ? 'OPERABLE'
+        : compatibilidad >= 50
+          ? 'VIGILAR'
+          : 'NO_RECOMENDADA';
   return {
     ticker: a.perfil.ticker, estrategia: id, plan: pre.plan, mc: pre.mc, backtest: pre.backtest, puntajes: pre.puntajes,
-    compatibilidad, sumaPesos, sumaPonderada, vetos: pre.vetos, estado,
+    compatibilidad, sumaPesos, sumaPonderada, vetos: pre.vetos, estado, sinCores, coresActivos,
   };
 };
 
