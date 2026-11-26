@@ -2,7 +2,7 @@
 // Correr con: npm test (en pwa/)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { proyectarVelas, backtestProyeccion, proyeccionCompleta, diasHabilesSiguientes, pendiente, cuantil, cuantilesDe, normalAcum, volDiaria, MODELOS, VELAS_PROYECCION, ADX_RUPTURA, Z_80 } = require('../.test-build/lib/proyeccionVelas.js');
+const { proyectarVelas, backtestProyeccion, proyeccionCompleta, diasHabilesSiguientes, pendiente, cuantil, cuantilesDe, normalAcum, volDiaria, MODELOS, VELAS_PROYECCION, ADX_RUPTURA, Z_80, skewDeCadenas, volatilidadRango, SKEW_MAX } = require('../.test-build/lib/proyeccionVelas.js');
 const { adx } = require('../.test-build/lib/tendencia.js');
 const { atr } = require('../.test-build/lib/matematica.js');
 
@@ -140,10 +140,13 @@ test('backtest walk-forward: compara contra "se queda igual", elige modelo y cal
   assert.ok(b.coberturaRango >= 0.6 && b.coberturaRango <= 0.97, `cobertura ${b.coberturaRango}`);
 });
 
-test('proyeccionCompleta: probabilidad de subir, IV solo con resultados en las 2 semanas', () => {
+test('proyeccionCompleta: probabilidad de subir; IV + HV20 mezcladas, IV sola con resultados en las 2 semanas', () => {
   const v = caminata(500);
+  assert.equal(proyeccionCompleta(v).volFuente, 'HV20');
   const sinRes = proyeccionCompleta(v, undefined, { ivAnual: 0.9, diasAResultados: 40 });
-  assert.equal(sinRes.volFuente, 'HV20');
+  assert.equal(sinRes.volFuente, 'IV+HV20');
+  const esperado = Math.sqrt(0.5 * (0.9 / Math.sqrt(252)) ** 2 + 0.5 * sinRes.hvDiaria ** 2);
+  assert.ok(Math.abs(sinRes.volDiaria - esperado) < 1e-12);
   assert.equal(sinRes.resultadosEnVentana, false);
   assert.ok(sinRes.probSubir >= 0 && sinRes.probSubir <= 1);
   assert.equal(sinRes.velas.length, VELAS_PROYECCION);
@@ -153,10 +156,80 @@ test('proyeccionCompleta: probabilidad de subir, IV solo con resultados en las 2
   const finA = sinRes.velas.at(-1);
   const finB = conRes.velas.at(-1);
   assert.ok(finB.alto - finB.bajo > finA.alto - finA.bajo, 'con reporte de resultados el rango es más ancho');
-  // IV más baja que la HV: se queda la HV (no se angosta el rango)
-  assert.equal(proyeccionCompleta(v, undefined, { ivAnual: 0.01, diasAResultados: 3 }).volFuente, 'HV20');
+  // IV más baja que la HV con reporte: no se usa la IV sola, se mezcla (el mercado espera menos movimiento)
+  const baja = proyeccionCompleta(v, undefined, { ivAnual: 0.01, diasAResultados: 3 });
+  assert.equal(baja.volFuente, 'IV+HV20');
+  assert.ok(baja.volDiaria < baja.hvDiaria && baja.volDiaria > 0);
   // Una acción que sube fuerte y parejo: más probable terminar arriba
   const arriba = proyeccionCompleta(caminata(500, 11, 0.01));
   assert.ok(arriba.probSubir > 0.5, `prob ${arriba.probSubir}`);
 });
 
+test('volatilidadRango: HV sola, mezcla 50/50 o IV sola con reporte', () => {
+  assert.deepEqual(volatilidadRango(0.02, 0, false), { sigma: 0.02, fuente: 'HV20' });
+  assert.deepEqual(volatilidadRango(0.02, 0.04, true), { sigma: 0.04, fuente: 'IV' });
+  const m = volatilidadRango(0.02, 0.04, false);
+  assert.equal(m.fuente, 'IV+HV20');
+  assert.ok(Math.abs(m.sigma - Math.sqrt(0.5 * 0.0016 + 0.5 * 0.0004)) < 1e-15);
+});
+
+// Cadena con skew: el put 25Δ con IV 40% y el call 25Δ con 32% (hoy = 2026-11-20)
+const cadena = (ivPut, ivCall) => ({
+  '2026-12-18': [
+    { tipo: 'PUT', strike: 90, vence: '2026-12-18', iv: ivPut, delta: -0.24 },
+    { tipo: 'PUT', strike: 100, vence: '2026-12-18', iv: 0.35, delta: -0.5 },
+    { tipo: 'CALL', strike: 100, vence: '2026-12-18', iv: 0.35, delta: 0.5 },
+    { tipo: 'CALL', strike: 110, vence: '2026-12-18', iv: ivCall, delta: 0.26 },
+  ],
+  // Vencimiento a 7 días: no es el más cercano a 30, no se usa
+  '2026-11-27': [
+    { tipo: 'PUT', strike: 95, vence: '2026-11-27', iv: 0.9, delta: -0.25 },
+    { tipo: 'CALL', strike: 105, vence: '2026-11-27', iv: 0.2, delta: 0.25 },
+  ],
+});
+
+test('skewDeCadenas: put 25Δ vs call 25Δ al vencimiento más cercano a 30 días, repartido y con tope', () => {
+  const s = skewDeCadenas(cadena(0.4, 0.32), '2026-11-20');
+  assert.equal(s.vence, '2026-12-18');
+  assert.ok(Math.abs(s.abajo + s.arriba - 2) < 1e-12, 'se reparte, no se agranda');
+  assert.ok(Math.abs(s.abajo - 0.4 / 0.36) < 1e-12 && s.abajo > 1 && s.arriba < 1);
+  // Skew exagerado: se topa
+  const t = skewDeCadenas(cadena(2, 0.2), '2026-11-20');
+  assert.ok(t.abajo <= SKEW_MAX + 1e-12 && t.abajo > 1);
+  // Sin delta o sin IV de un lado: sin skew
+  assert.equal(skewDeCadenas({ '2026-12-18': [{ tipo: 'PUT', iv: 0.4, delta: -0.25, vence: '2026-12-18' }] }, '2026-11-20'), null);
+  assert.equal(skewDeCadenas(null, '2026-11-20'), null);
+});
+
+test('proyeccionCompleta con skew: el rango se abre más hacia abajo y baja la probabilidad de subir', () => {
+  const v = caminata(500);
+  const hoy = v.at(-1).fecha;
+  assert.equal(hoy, '2026-11-20');
+  const plano = proyeccionCompleta(v, undefined, { ivAnual: 0.35, cadenas: cadena(0.35, 0.35) });
+  const conSkew = proyeccionCompleta(v, undefined, { ivAnual: 0.35, cadenas: cadena(0.42, 0.3) });
+  assert.ok(conSkew.skew && conSkew.skew.abajo > 1);
+  const a = plano.velas.at(-1);
+  const b = conSkew.velas.at(-1);
+  assert.equal(a.c, b.c, 'el skew no mueve el camino central');
+  assert.ok(b.c - b.bajo > a.c - a.bajo, 'más espacio hacia abajo');
+  assert.ok(b.alto - b.c < a.alto - a.c, 'menos espacio hacia arriba');
+  assert.ok(conSkew.probSubir <= plano.probSubir, `prob ${conSkew.probSubir} vs ${plano.probSubir}`);
+});
+
+test('proyeccionCompleta: centro honesto, las velas son del modelo ganador; el escenario de tendencia va aparte', () => {
+  const v = caminata(500);
+  const r = proyeccionCompleta(v);
+  // Velas = modelo que eligió el backtest (con su rango calibrado)
+  const ref = proyectarVelas(v, undefined, VELAS_PROYECCION, { ...r.modelo, volDiaria: r.volDiaria, cuantiles: r.backtest?.cuantiles });
+  assert.deepEqual(r.velas, ref);
+  if (r.modelo.peso === 0) {
+    assert.deepEqual(r.modeloEscenario, MODELOS[MODELOS.length - 1]);
+    assert.equal(r.escenario.length, VELAS_PROYECCION);
+  } else {
+    assert.equal(r.escenario, null);
+    assert.equal(r.modeloEscenario, null);
+  }
+  // Con una tendencia limpia y fuerte gana seguir la tendencia: no hay escenario aparte
+  const fuerte = proyeccionCompleta(caminata(500, 11, 0.01));
+  assert.ok(fuerte.modelo.peso > 0 ? fuerte.escenario === null : fuerte.escenario.length === VELAS_PROYECCION);
+});

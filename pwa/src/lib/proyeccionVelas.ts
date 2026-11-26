@@ -12,22 +12,29 @@
 //   4. RANGO PROBABLE (80%): nadie sabe el camino exacto, así que alrededor de cada vela se dibuja la zona donde el
 //      cierre real cayó 8 de cada 10 veces en la historia de ESA empresa. Ancho = volatilidad diaria (HV20 / √252)
 //      × √días [Estándar: la incertidumbre crece con la raíz del tiempo] × los errores reales del backtest (cuantiles
-//      8% y 92%, ver CUANTIL_BAJO). Si hay reporte de resultados en las próximas 2 semanas y la IV de Alpaca es mayor, se usa la IV
-//      (las opciones ya traen el brinco del reporte).
+//      8% y 92%, ver CUANTIL_BAJO). Si hay IV de Alpaca, la volatilidad es la MEZCLA de IV y HV20 (PESO_IV): la HV dice
+//      cuánto se movió y la IV cuánto espera moverse el mercado. Si hay reporte de resultados en las próximas 2 semanas y la
+//      IV es mayor, se usa la IV sola (las opciones ya traen el brinco del reporte).
+//      SKEW: el rango no es simétrico. Con la cadena de opciones se compara la IV del put 25Δ contra la del call 25Δ
+//      (al vencimiento más cercano a ~30 días); si el mercado cobra más caro protegerse de una caída, el rango se abre
+//      más hacia abajo que hacia arriba (y al revés). Se reparte, no se agranda: el ancho total no cambia.
 //   5. QUÉ MODELO USAR lo decide el backtest de la misma empresa (se usa el que menos se equivocó): seguir 100%, 50% o
 //      0% de la tendencia con soportes/resistencias, o "se queda igual" sin S/R. Si en esa empresa los S/R y la tendencia
 //      no ayudaron a atinarle, gana "se queda igual" (lo honesto: la mejor apuesta es que siga cerca de donde está).
+//   6. CENTRO HONESTO: las velas y la línea central salen SIEMPRE del modelo ganador. Si ganó un modelo sin tendencia,
+//      el escenario "100% de la tendencia + S/R" se entrega aparte (`escenario`) para dibujarse atenuado: muestra hacia
+//      dónde jala la tendencia y dónde rebotaría, pero no se presenta como lo más probable porque no ganó el backtest.
 // Backtest "sin trampa" (walk-forward): desde cada punto del pasado proyecta SOLO con los datos de ese momento, y la
 // tendencia y el rango se eligen solo con pruebas cuyo resultado ya se conocía. Así el % que se muestra es el que
 // habría tenido la proyección de verdad. Se compara contra "el precio se queda igual" para saber si aporta algo.
 // Es una proyección para ilustrar escenarios con S/R, NO un pronóstico. No cambia ningún core ni calificación.
 // FIC: 2-week projected candles (trend slope, ATR, S/R barriers) plus an 80% range calibrated by a walk-forward backtest.
-import type { Nivel, Vela } from '../types/screener';
+import type { Contrato, Nivel, Vela } from '../types/screener';
 import { atr, volHistorica } from './matematica';
 import { adx } from './tendencia';
 import { nivelesSR } from './soportes';
 import { FERIADOS_NYSE } from './entrada15';
-import { deIso, esHabil, iso, sumarDias } from './dates';
+import { deIso, diasEntre, esHabil, iso, sumarDias } from './dates';
 
 /** 2 semanas bursátiles = 10 días hábiles (pedido del profesor). */
 export const VELAS_PROYECCION = 10;
@@ -73,6 +80,17 @@ export const MIN_CALIBRAR = 20;
 export const UMBRAL_DIRECCION_ATR = 0.1;
 /** Días naturales: un reporte de resultados a 14 días o menos cae dentro de las 2 semanas proyectadas. */
 export const DIAS_RESULTADOS = 14;
+/** Peso de la IV en la mezcla con la HV20 [Equipo]: 50/50 (varianzas). La PWA no guarda historial de IV para calibrarlo
+ * con backtest, así que se usa el punto medio: la IV sola suele salir más alta que lo que de verdad se mueve
+ * (prima de riesgo) y la HV sola llega tarde a los cambios. */
+export const PESO_IV = 0.5;
+/** Delta de las opciones con que se mide el skew: 25Δ [Estándar del mercado: risk reversal 25 delta]. */
+export const DELTA_SKEW = 0.25;
+/** Vencimiento para el skew: el más cercano a 30 días naturales [Estándar: la IV de 30 días, como el VIX]. */
+export const DIAS_SKEW = 30;
+/** Tope del skew [Equipo]: un lado del rango puede ser a lo más 25% más ancho / 20% más angosto que sin skew. */
+export const SKEW_MIN = 0.8;
+export const SKEW_MAX = 1.25;
 
 export type EventoProyeccion = 'REBOTE_R' | 'REBOTE_S' | 'RUPTURA_R' | 'RUPTURA_S' | 'SIN_NIVEL';
 
@@ -104,7 +122,51 @@ export interface OpcionesProyeccion {
   volDiaria?: number;
   /** Cuantiles calibrados con el backtest. Por defecto la normal ±1.2816. */
   cuantiles?: Cuantiles | null;
+  /** Skew de las opciones: multiplica el ancho del rango hacia abajo y hacia arriba. Por defecto sin skew (1 y 1). */
+  skew?: Skew | null;
 }
+
+/** Cuánto más ancho es el rango hacia abajo y hacia arriba según las opciones (abajo + arriba = 2: se reparte, no crece). */
+export interface Skew {
+  abajo: number;
+  arriba: number;
+  /** IV del put y del call 25Δ usados (decimal) y su vencimiento, para mostrarlos */
+  ivPut: number;
+  ivCall: number;
+  vence: string;
+}
+
+/** Opción con IV y delta reales, de la más cercana a 25Δ. */
+const cerca25 = (cs: Contrato[]) => cs
+  .filter((c) => c.iv != null && c.iv > 0 && c.delta != null && Number.isFinite(c.delta))
+  .sort((a, b) => Math.abs(Math.abs(a.delta!) - DELTA_SKEW) - Math.abs(Math.abs(b.delta!) - DELTA_SKEW))[0];
+
+/**
+ * Skew de la cadena real [Estándar: risk reversal 25Δ]: IV del put 25Δ contra IV del call 25Δ en el vencimiento más
+ * cercano a DIAS_SKEW días. abajo = ivPut / promedio, arriba = ivCall / promedio, acotados a [SKEW_MIN, SKEW_MAX] y
+ * vueltos a repartir para que sumen 2. Ej.: put 25Δ 40% y call 25Δ 32% → abajo 1.11, arriba 0.89 (el rango se abre
+ * 11% más hacia abajo). Sin cadena, sin delta o sin IV en alguno de los dos lados → null (rango simétrico).
+ */
+export const skewDeCadenas = (cadenas: Record<string, Contrato[]> | null | undefined, hoy: string): Skew | null => {
+  if (!cadenas) return null;
+  const venc = Object.keys(cadenas).filter((v) => diasEntre(hoy, v) >= 7)
+    .sort((a, b) => Math.abs(diasEntre(hoy, a) - DIAS_SKEW) - Math.abs(diasEntre(hoy, b) - DIAS_SKEW));
+  for (const v of venc) {
+    const put = cerca25(cadenas[v].filter((c) => c.tipo === 'PUT'));
+    const call = cerca25(cadenas[v].filter((c) => c.tipo === 'CALL'));
+    // Debe ser de verdad un 25Δ aproximado (entre 10Δ y 40Δ), no un contrato muy dentro o muy fuera del dinero
+    const ok = (c?: Contrato) => !!c && Math.abs(c.delta!) >= 0.1 && Math.abs(c.delta!) <= 0.4;
+    if (!ok(put) || !ok(call)) continue;
+    const media = (put!.iv! + call!.iv!) / 2;
+    let abajo = Math.min(SKEW_MAX, Math.max(SKEW_MIN, put!.iv! / media));
+    let arriba = Math.min(SKEW_MAX, Math.max(SKEW_MIN, call!.iv! / media));
+    const s = (abajo + arriba) / 2;
+    abajo /= s;
+    arriba /= s;
+    return { abajo, arriba, ivPut: put!.iv!, ivCall: call!.iv!, vence: v };
+  }
+  return null;
+};
 
 /** Un brinco de un día (ej. reporte de resultados) se recorta a 4 desviaciones "robustas" antes de medir la HV20 [Equipo]. */
 export const RECORTE_BRINCO = 4;
@@ -192,7 +254,8 @@ export const proyectarVelas = (velas: Vela[], niveles?: { soportes: Nivel[]; res
   const fuerza = adx(velas);
   let drift = (op.peso ?? 1) * pendiente(velas.slice(-VENTANA_PENDIENTE).map((v) => v.c));
   const sigma = op.volDiaria ?? volDiaria(velas);
-  const q = op.cuantiles ?? NORMAL;
+  const q0 = op.cuantiles ?? NORMAL;
+  const q = { bajo: q0.bajo * (op.skew?.abajo ?? 1), alto: q0.alto * (op.skew?.arriba ?? 1) };
   let previo = velas[velas.length - 1].c;
   let dia = 0;
   const out: VelaProyectada[] = [];
@@ -385,27 +448,51 @@ export const backtestProyeccion = (velas: Vela[], n = VELAS_PROYECCION): Backtes
 };
 
 export interface ProyeccionCompleta {
+  /** Velas del modelo GANADOR del backtest (camino central): de aquí salen la línea central, el rango y la probabilidad */
   velas: VelaProyectada[];
+  /** Escenario de tendencia (100% de la tendencia + S/R) cuando el ganador NO sigue la tendencia; se dibuja atenuado.
+   * null si el ganador ya sigue la tendencia (sus velas ya son ese escenario) o si no hay velas suficientes. */
+  escenario: VelaProyectada[] | null;
   backtest: BacktestProyeccion | null;
-  /** Modelo que se usó (lo eligió el backtest) */
+  /** Modelo que eligió el backtest (velas, línea central, rango 80% y probabilidad de subir) */
   modelo: ModeloProyeccion;
+  /** Modelo del escenario atenuado (null si no hay escenario) */
+  modeloEscenario: ModeloProyeccion | null;
   /** Probabilidad de que el cierre del día 10 quede arriba del cierre de hoy (según los errores reales del backtest) */
   probSubir: number | null;
   /** Volatilidad diaria usada para el rango y de dónde salió */
   volDiaria: number;
-  volFuente: 'HV20' | 'IV';
+  volFuente: 'HV20' | 'IV' | 'IV+HV20';
+  /** HV20 diaria y IV diaria (0 si no hay IV de Alpaca), para explicar la mezcla */
+  hvDiaria: number;
+  ivDiaria: number;
+  /** Skew de las opciones aplicado al rango (null = rango simétrico) */
+  skew: Skew | null;
   /** Hay reporte de resultados dentro de las 2 semanas (el precio puede brincar más) */
   resultadosEnVentana: boolean;
 }
 
 /**
- * Todo junto, lo que usa la pantalla: backtest → tendencia y rango calibrados → 10 velas con su rango probable →
- * probabilidad de terminar arriba de hoy. contexto.ivAnual = IV de Alpaca (decimal) y diasAResultados = días al reporte.
+ * Volatilidad diaria para el rango [Equipo]: sin IV → HV20. Con IV de Alpaca → mezcla de varianzas
+ * √(PESO_IV·IV² + (1−PESO_IV)·HV²). Con reporte de resultados dentro de las 2 semanas y IV > HV → la IV sola
+ * (el brinco del reporte ya viene en el precio de las opciones y la HV no lo trae).
+ */
+export const volatilidadRango = (hv: number, ivDiaria: number, resultadosEnVentana: boolean): { sigma: number; fuente: ProyeccionCompleta['volFuente'] } => {
+  if (!(ivDiaria > 0)) return { sigma: hv, fuente: 'HV20' };
+  if (resultadosEnVentana && ivDiaria > hv) return { sigma: ivDiaria, fuente: 'IV' };
+  if (!(hv > 0)) return { sigma: ivDiaria, fuente: 'IV' };
+  return { sigma: Math.sqrt(PESO_IV * ivDiaria ** 2 + (1 - PESO_IV) * hv ** 2), fuente: 'IV+HV20' };
+};
+
+/**
+ * Todo junto, lo que usa la pantalla: backtest → modelo y rango calibrados → 10 velas con su rango probable →
+ * probabilidad de terminar arriba de hoy. contexto.ivAnual = IV de Alpaca (decimal), diasAResultados = días al reporte,
+ * cadenas = cadenas de opciones reales (para el skew).
  */
 export const proyeccionCompleta = (
   velas: Vela[],
   niveles?: { soportes: Nivel[]; resistencias: Nivel[] },
-  contexto: { ivAnual?: number | null; diasAResultados?: number | null } = {},
+  contexto: { ivAnual?: number | null; diasAResultados?: number | null; cadenas?: Record<string, Contrato[]> | null } = {},
   n = VELAS_PROYECCION,
 ): ProyeccionCompleta => {
   const backtest = backtestProyeccion(velas, n);
@@ -414,17 +501,30 @@ export const proyeccionCompleta = (
   const d = contexto.diasAResultados;
   const resultadosEnVentana = d != null && d >= 0 && d <= DIAS_RESULTADOS;
   const ivDiaria = contexto.ivAnual && contexto.ivAnual > 0 ? contexto.ivAnual / Math.sqrt(252) : 0;
-  const usarIv = resultadosEnVentana && ivDiaria > hv;
-  const sigma = usarIv ? ivDiaria : hv;
-  const proy = proyectarVelas(velas, niveles, n, { ...modelo, volDiaria: sigma, cuantiles: backtest?.cuantiles });
+  const { sigma, fuente } = volatilidadRango(hv, ivDiaria, resultadosEnVentana);
+  const skew = velas.length ? skewDeCadenas(contexto.cadenas, velas[velas.length - 1].fecha) : null;
+  const op = { volDiaria: sigma, cuantiles: backtest?.cuantiles, skew };
+  // Centro honesto: velas, línea central, rango y probabilidad salen del modelo que menos se equivocó
+  const proy = proyectarVelas(velas, niveles, n, { ...modelo, ...op });
+  // Si ganó un modelo sin tendencia, el escenario con tendencia se da aparte (solo para dibujarlo atenuado)
+  const tendencia = MODELOS[MODELOS.length - 1];
+  const modeloEscenario = modelo.peso === 0 ? tendencia : null;
+  const escenario = modeloEscenario && proy.length ? proyectarVelas(velas, niveles, n, { ...modeloEscenario, ...op }) : null;
   let probSubir: number | null = null;
   if (proy.length === n && sigma > 0) {
     const inicio = velas[velas.length - 1].c;
     const fin = proy[n - 1].c;
     const raiz = sigma * Math.sqrt(n);
+    // El skew también estira los errores de cada lado (igual que el rango)
+    const ab = skew?.abajo ?? 1;
+    const ar = skew?.arriba ?? 1;
     probSubir = backtest?.cuantiles
-      ? backtest.residuos.filter((r) => fin * Math.exp(r * raiz) > inicio).length / backtest.residuos.length
-      : normalAcum(Math.log(fin / inicio) / raiz);
+      ? backtest.residuos.filter((r) => fin * Math.exp(r * (r < 0 ? ab : ar) * raiz) > inicio).length / backtest.residuos.length
+      : (() => {
+        // Normal partida: σ abajo = ab·σ, σ arriba = ar·σ; P(sube) = P(z > umbral) en el lado que toque
+        const u = Math.log(inicio / fin) / raiz;
+        return u >= 0 ? 1 - normalAcum(u / ar) : 1 - normalAcum(u / ab);
+      })();
   }
-  return { velas: proy, backtest, modelo, probSubir, volDiaria: sigma, volFuente: usarIv ? 'IV' : 'HV20', resultadosEnVentana };
+  return { velas: proy, escenario, backtest, modelo, modeloEscenario, probSubir, volDiaria: sigma, volFuente: fuente, hvDiaria: hv, ivDiaria, skew, resultadosEnVentana };
 };

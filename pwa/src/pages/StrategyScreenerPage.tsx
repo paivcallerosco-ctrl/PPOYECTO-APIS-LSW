@@ -118,12 +118,13 @@ export default function StrategyScreenerPage() {
   const intradia = useIntradia(ticker, vista === 'screener' ? corta : null);
   const a = mercado.datos ? analizar(mercado.datos) : null;
   // Velas de proyección (2 semanas) con su rango probable 80%, calibrados con el backtest de la misma empresa; se mide
-  // el tiempo de cálculo. La IV de Alpaca solo se usa si hay reporte de resultados dentro de las 2 semanas.
+  // el tiempo de cálculo. Con IV de Alpaca el rango usa la mezcla IV + HV20 (la IV sola si hay reporte en las 2 semanas)
+  // y el skew de la cadena (put 25Δ vs call 25Δ) lo hace asimétrico.
   const proyeccion = useMemo<ResultadoProyeccion | null>(() => {
     if (!a) return null;
     const t0 = performance.now();
     const r = proyeccionCompleta(a.velas, { soportes: a.soportes, resistencias: a.resistencias },
-      { ivAnual: a.ivFuente === 'ALPACA' ? a.iv : null, diasAResultados: a.diasAResultados });
+      { ivAnual: a.ivFuente === 'ALPACA' ? a.iv : null, diasAResultados: a.diasAResultados, cadenas: a.cadenas });
     return { ...r, ms: performance.now() - t0 };
   }, [a]);
 
@@ -323,8 +324,9 @@ export default function StrategyScreenerPage() {
             <span><i style={{ background: 'var(--news)' }} />Noticia (R resultados · C calificación · L legal · P producto · D directivos · F fusiones)</span>
             <span><i style={{ background: 'var(--up)', opacity: 0.4, height: 8 }} />Zona de ganancia al vencimiento</span>
             <span><i style={{ borderTop: '2px dotted var(--amber)', height: 0 }} />Breakeven</span>
-            <span><i style={{ border: '1px dashed var(--accent)', background: 'transparent', height: 8 }} />Vela de proyección S/R (solo contorno; rebote o ruptura en su tooltip y en la tabla)</span>
-            <span><i style={{ background: 'var(--accent)', opacity: 0.25, height: 8 }} />Rango probable de la proyección (80% de las veces el cierre real cayó adentro)</span>
+            <span><i style={{ border: '1px solid var(--up)', borderRightColor: 'var(--down)', borderBottomColor: 'var(--down)', background: 'transparent', height: 8 }} />Vela de proyección S/R (contorno verde si sube, rojo si baja, gris sin cambio; tenue y punteada = escenario de tendencia que no ganó el backtest)</span>
+            <span><i style={{ background: 'var(--accent)', height: 2 }} />Camino central de la proyección (el modelo que menos se equivocó en esta empresa)</span>
+            <span><i style={{ background: 'var(--accent)', opacity: 0.25, height: 8 }} />Rango probable de la proyección (80% de las veces el cierre real cayó adentro; con skew de opciones puede abrirse más hacia un lado)</span>
             <span><i style={{ background: 'var(--up)', opacity: 0.35, height: 8 }} />Gap ≥ 2% (verde ↑ / rojo ↓; el tooltip dice si ya se rellenó)</span>
             <span>ENTRADA y SALIDA se pueden arrastrar si tapan algo · «Etiquetas» oculta los textos</span>
           </div>

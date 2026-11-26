@@ -1,7 +1,7 @@
 // FIC: Tabla de las 10 velas de proyección (2 semanas) con soportes y resistencias y su rango probable (80%), debajo
 // de la gráfica, con el backtest walk-forward de la misma proyección en la historia real (lib/proyeccionVelas.ts).
 // FIC: Projected-candles table with the 80% range + its walk-forward backtest summary.
-import { nombreModelo, type BacktestProyeccion, type ProyeccionCompleta } from '../lib/proyeccionVelas';
+import { nombreModelo, type BacktestProyeccion, type ProyeccionCompleta, type Skew } from '../lib/proyeccionVelas';
 import { fechaCorta } from '../lib/dates';
 import { n2, pct } from '../lib/format';
 
@@ -16,6 +16,21 @@ export const textoEncabezado = (p: ResultadoProyeccion) => {
   if (p.probSubir != null) partes.push(`prob. de subir ${pct(p.probSubir, 0)}`);
   if (p.backtest?.coberturaRango != null) partes.push(`backtest: el rango acertó ${pct(p.backtest.coberturaRango, 0)}`);
   return partes.join(' · ');
+};
+
+/** De dónde sale la volatilidad del rango, en palabras. */
+export const textoVol = (p: ProyeccionCompleta) => p.volFuente === 'IV'
+  ? `IV de Alpaca ${pct(p.ivDiaria * Math.sqrt(252), 0)} anual, porque hay reporte de resultados en estas 2 semanas`
+  : p.volFuente === 'IV+HV20'
+    ? `mezcla 50/50 de la IV de Alpaca ${pct(p.ivDiaria * Math.sqrt(252), 0)} y la HV20 ${pct(p.hvDiaria * Math.sqrt(252), 0)} anual`
+    : `HV20 ${pct(p.hvDiaria * Math.sqrt(252), 0)} anual; sin IV de Alpaca`;
+
+/** "12% más hacia abajo" / "8% más hacia arriba" / "casi igual a los dos lados". */
+export const textoSkew = (s: Skew) => {
+  const dif = s.abajo / s.arriba - 1;
+  if (Math.abs(dif) < 0.03) return 'casi igual a los dos lados (el mercado no espera más una caída que una subida)';
+  return dif > 0 ? `${pct(dif, 0)} más hacia abajo que hacia arriba (el mercado paga más por protegerse de una caída)`
+    : `${pct(-dif, 0)} más hacia arriba que hacia abajo (el mercado paga más por apostar a una subida)`;
 };
 
 export const textoBacktest = (bt: BacktestProyeccion | null) => {
@@ -36,10 +51,16 @@ export default function TablaProyeccion({ p }: { p: ResultadoProyeccion }) {
       <p className="muted" style={{ margin: '6px 0', fontSize: 12 }}>
         Nadie conoce el camino exacto, por eso se muestran dos cosas. <b>El rango probable</b> (zona sombreada): en la historia de esta
         empresa, 8 de cada 10 veces el cierre real quedó adentro; para el día 10 va de <b>{n2(fin.bajo)}</b> a <b>{n2(fin.alto)}</b>.
-        Su ancho sale de la volatilidad diaria ({pct(p.volDiaria)} {p.volFuente === 'IV' ? 'con la IV de Alpaca, porque hay reporte de resultados en estas 2 semanas' : 'HV20'}) × √días
-        × los errores reales del backtest. <b>Las velas</b> son el camino central: modelo <b>{nombreModelo(p.modelo)}</b>, el que menos se equivocó en esta empresa
+        Su ancho sale de la volatilidad diaria ({pct(p.volDiaria)}, {textoVol(p)}) × √días
+        × los errores reales del backtest, con el modelo <b>{nombreModelo(p.modelo)}</b>, el que menos se equivocó en esta empresa
         {bt ? ` (${bt.errorPorModelo.map((e) => `${nombreModelo(e.modelo)} ${pct(e.errorPct)}`).join(' · ')})` : ''}.
-        Con S/R, los soportes y resistencias funcionan como barreras: rebota en ellos, salvo que la tendencia sea fuerte (ADX ≥ 25) y el nivel tenga
+        {p.skew
+          ? <> Skew de las opciones al {fechaCorta(p.skew.vence)}: el put 25Δ tiene IV {pct(p.skew.ivPut, 0)} y el call 25Δ {pct(p.skew.ivCall, 0)}, así que el rango se abre {textoSkew(p.skew)}.</>
+          : ' Sin skew de opciones (no hay cadena con delta e IV): el rango se abre igual hacia arriba y hacia abajo.'}
+        {p.escenario
+          ? <> <b>La línea central y la tabla</b> son el camino de ese modelo (lo más probable según esta empresa). <b>Las velas tenues</b> son solo un escenario con <b>{nombreModelo(p.modeloEscenario!)}</b>: hacia dónde jala la tendencia y dónde rebotaría o rompería; no ganó el backtest, por eso no se presenta como lo más probable.</>
+          : <> <b>Las velas y la línea central</b> son el camino central de ese mismo modelo.</>}
+        {' '}        Con S/R, los soportes y resistencias funcionan como barreras: rebota en ellos, salvo que la tendencia sea fuerte (ADX ≥ 25) y el nivel tenga
         2 toques o menos (ruptura; el nivel cambia de papel).
         {p.probSubir != null ? ` Probabilidad de que el día 10 cierre arriba de hoy: ${pct(p.probSubir, 0)}.` : ''}
         {bt?.aciertoDireccion != null ? ` Dirección: acertó ${pct(bt.aciertoDireccion, 0)} de las ${bt.pruebasDireccion} veces que marcó sube o baja.` : ''}

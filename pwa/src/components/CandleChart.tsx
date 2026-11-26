@@ -151,7 +151,10 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
   const bes = plan && capas.operacion ? plan.breakevens.filter((b) => b > a.spot * 0.7 && b < a.spot * 1.3) : [];
   const niveles = capas.sr ? [...a.soportes, ...a.resistencias].map((l) => l.precio) : [];
   const proy = capas.proyeccion && proyeccion ? proyeccion.velas : [];
-  const valores = [...velas.flatMap((v) => [v.h, v.l]), ...strikes, ...bes, ...niveles, ...proy.flatMap((v) => [v.h, v.l, v.bajo, v.alto])];
+  // Velas que se dibujan: las del modelo ganador; si ganó uno sin tendencia, el escenario de tendencia (atenuado)
+  const escenarioProy = capas.proyeccion && proyeccion?.escenario?.length ? proyeccion.escenario : null;
+  const dibProy = escenarioProy ?? proy;
+  const valores = [...velas.flatMap((v) => [v.h, v.l]), ...strikes, ...bes, ...niveles, ...proy.flatMap((v) => [v.h, v.l, v.bajo, v.alto]), ...(escenarioProy ?? []).flatMap((v) => [v.h, v.l])];
   let pMin = Math.min(...valores);
   let pMax = Math.max(...valores);
   const pad = (pMax - pMin) * 0.05;
@@ -383,16 +386,19 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
     }
   }
   const bwProy = Math.max(4, sw * 0.7);
-  const velasProy = proy.flatMap((v) => { const slot = slotDe(v.fecha); return slot == null ? [] : [{ v, cx: x(slot) }]; });
+  const velasProy = dibProy.flatMap((v) => { const slot = slotDe(v.fecha); return slot == null ? [] : [{ v, cx: x(slot) }]; });
+  const centroProy = proy.flatMap((v) => { const slot = slotDe(v.fecha); return slot == null ? [] : [{ v, cx: x(slot) }]; });
   velasProy.forEach(({ v, cx }) => reservar({ x: cx - bwProy / 2 - 2, y: y(v.h) - 2, w: bwProy + 4, h: y(v.l) - y(v.h) + 4 }, true));
   // Rango probable 80% (zona sombreada): sale del cierre de HOY y se abre con √días hasta el día 10
-  const bandaProy = velasProy.length ? (() => {
+  // El rango y la línea central salen SIEMPRE del modelo ganador (centro honesto), aunque las velas sean el escenario
+  const bandaProy = centroProy.length ? (() => {
     const inicio = `${x(velas.length - 1)},${y(velas[velas.length - 1].c)}`;
-    const arriba = velasProy.map(({ v, cx }) => `${cx},${y(v.alto)}`);
-    const abajo = velasProy.map(({ v, cx }) => `${cx},${y(v.bajo)}`);
-    return { area: `M${inicio} L${arriba.join(' L')} L${[...abajo].reverse().join(' L')} Z`, arriba: [inicio, ...arriba].join(' '), abajo: [inicio, ...abajo].join(' ') };
+    const arriba = centroProy.map(({ v, cx }) => `${cx},${y(v.alto)}`);
+    const abajo = centroProy.map(({ v, cx }) => `${cx},${y(v.bajo)}`);
+    const centro = centroProy.map(({ v, cx }) => `${cx},${y(v.c)}`);
+    return { area: `M${inicio} L${arriba.join(' L')} L${[...abajo].reverse().join(' L')} Z`, arriba: [inicio, ...arriba].join(' '), abajo: [inicio, ...abajo].join(' '), centro: [inicio, ...centro].join(' ') };
   })() : null;
-  const finProy = velasProy.length ? velasProy[velasProy.length - 1].v : null;
+  const finProy = centroProy.length ? centroProy[centroProy.length - 1].v : null;
   const nombres = capas.etiquetas && caben
     ? etiquetas.filter((e) => e.nombre && e.clave !== 'spot' && !e.clave.startsWith('k') && !e.clave.startsWith('be'))
       .filter((e) => { const w = e.nombre!.length * 5.6 + 10; return reservar({ x: xEje - w - 4, y: e.y - 7, w, h: 14 }); })
@@ -459,18 +465,27 @@ export default function CandleChart({ a, capas, rango, plan, colorPlan, resaltad
             <polyline points={bandaProy.abajo} fill="none" stroke="var(--accent)" strokeDasharray="3 3" strokeWidth={1} opacity={0.55} />
           </g>
         )}
+        {bandaProy && finProy && (
+          // Línea central: el camino del modelo que menos se equivocó en esta empresa (lo más probable)
+          <polyline aria-label="Camino central de la proyección" points={bandaProy.centro} fill="none" stroke="var(--accent)" strokeWidth={1.6} opacity={0.9}
+            onMouseEnter={(e) => mostrarTip(e, <><h4>CAMINO CENTRAL</h4><p>Lo más probable según el backtest de {a.perfil.ticker}: el modelo que menos se equivocó en su historia.</p><div className="kv"><span className="muted">Día 10 ({fechaLarga(finProy.fecha)})</span><span>{n2(finProy.c)}</span></div></>)} onMouseLeave={() => setTip(null)} />
+        )}
         {velasProy.length > 0 && (
           <g aria-label="Velas de proyección S/R">
             {velasProy.map(({ v, cx }) => {
-              // Sin cuerpo (abre = cierra, modelo "se queda igual"): color neutro
-              const color = v.c > v.o ? 'var(--up)' : v.c < v.o ? 'var(--down)' : 'var(--accent)';
+              // Verde si sube, roja si baja; si casi no se mueve (abre = cierra) gris neutro, no azul (el azul es el rango 80%)
+              const color = v.c > v.o ? 'var(--up)' : v.c < v.o ? 'var(--down)' : 'var(--muted)';
               const top = y(Math.max(v.o, v.c));
+              // Escenario (no ganó el backtest): atenuado y con contorno punteado
+              const tenue = !!escenarioProy;
               return (
-                <g key={`p${v.fecha}`} onMouseEnter={(e) => mostrarTip(e, <><h4>PROYECCIÓN · {fechaLarga(v.fecha)}</h4><div className="kv"><span className="muted">Apertura</span><span>{n2(v.o)}</span><span className="muted">Máximo</span><span>{n2(v.h)}</span><span className="muted">Mínimo</span><span>{n2(v.l)}</span><span className="muted">Cierre</span><span>{n2(v.c)}</span><span className="muted">Rango 80% del cierre</span><span>{n2(v.bajo)} – {n2(v.alto)}</span></div><p><b>{v.texto}</b></p><p className="muted">Camino central: sale de la vela anterior con el modelo que menos se equivocó en esta empresa (tendencia, ATR y soportes/resistencias). El cierre real puede caer en cualquier parte del rango. No es un pronóstico.</p></>)} onMouseLeave={() => setTip(null)}>
+                <g key={`p${v.fecha}`} opacity={tenue ? 0.5 : 1} onMouseEnter={(e) => mostrarTip(e, <><h4>PROYECCIÓN · {fechaLarga(v.fecha)}</h4><div className="kv"><span className="muted">Apertura</span><span>{n2(v.o)}</span><span className="muted">Máximo</span><span>{n2(v.h)}</span><span className="muted">Mínimo</span><span>{n2(v.l)}</span><span className="muted">Cierre</span><span>{n2(v.c)}</span><span className="muted">Rango 80% del cierre</span><span>{n2(v.bajo)} – {n2(v.alto)}</span></div><p><b>{v.texto}</b></p><p className="muted">{tenue
+                  ? 'Escenario de tendencia (100% de la tendencia + S/R): hacia dónde jala la tendencia y dónde rebotaría. NO ganó el backtest en esta empresa; lo más probable es la línea central. El rango 80% es del modelo ganador.'
+                  : 'Camino central: sale de la vela anterior con el modelo que menos se equivocó en esta empresa (tendencia, ATR y soportes/resistencias). El cierre real puede caer en cualquier parte del rango. No es un pronóstico.'}</p></>)} onMouseLeave={() => setTip(null)}>
                   <rect x={cx - bwProy / 2 - 2} y={y(v.h)} width={bwProy + 4} height={Math.max(4, y(v.l) - y(v.h))} fill="transparent" />
                   <line x1={cx} x2={cx} y1={y(v.h)} y2={top} stroke={color} strokeWidth={1.2} />
                   <line x1={cx} x2={cx} y1={y(Math.min(v.o, v.c))} y2={y(v.l)} stroke={color} strokeWidth={1.2} />
-                  <rect x={cx - bwProy / 2} y={top} width={bwProy} height={Math.max(1.5, y(Math.min(v.o, v.c)) - top)} fill="none" stroke={color} strokeWidth={1.4} />
+                  <rect x={cx - bwProy / 2} y={top} width={bwProy} height={Math.max(1.5, y(Math.min(v.o, v.c)) - top)} fill="none" stroke={color} strokeWidth={1.4} strokeDasharray={tenue ? '2 2' : undefined} />
                 </g>
               );
             })}
