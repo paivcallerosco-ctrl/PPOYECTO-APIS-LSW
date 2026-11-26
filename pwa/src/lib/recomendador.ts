@@ -66,12 +66,14 @@ export const overrideDeBody = (estrategia: StrategyId, b: Record<string, any> | 
 /** Fila con contrato a partir de una empresa recomendada por el backend. */
 export const filaDeRecomendacion = (estrategia: StrategyId, e: Recomendacion): FilaRecomendada => {
   const override = overrideDeBody(estrategia, e.body_para_guardar);
+  // Si el contrato no cabe en el poder de compra de TU cuenta, se avisa (ya no se esconde la recomendación)
+  const aviso = typeof e.aviso_capital === 'string' && e.aviso_capital ? ` ⚠ ${e.aviso_capital}` : '';
   return {
     ticker: String(e.ticker).toUpperCase(),
     estrategia,
     override,
     body: override ? e.body_para_guardar ?? null : null,
-    motivo: e.motivo ?? '',
+    motivo: `${e.motivo ?? ''}${aviso}`.trim(),
   };
 };
 

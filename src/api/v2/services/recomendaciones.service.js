@@ -222,11 +222,52 @@ const fuenteDatos = (noticias) => {
     };
 };
 
+// CAPITAL [Equipo]: las recomendaciones NO se filtran con el poder de compra de la cuenta.
+// El proyecto es compartido y cada quien tiene su .env con SU cuenta paper de Alpaca (unos con $700 de poder de compra
+// para opciones, otros con $300,000): si se filtrara con eso, a uno le salen empresas y a otro nada, con el mismo
+// mercado. Por eso a los recomendadores se les pasa poder_compra = null (ya saben no filtrar con null) y, después, a
+// cada empresa recomendada se le dice cuánto capital pide y si cabe en TU cuenta (cabe_en_poder_compra + aviso_capital).
+// Las órdenes siguen protegidas: si no te alcanza, el broker la rechaza al ejecutar.
+// capitalRequerido: Wheel → colateral del put; PMCC y Gamma → débito por contrato; Ratio/Backspread no lo trae (null).
+export const capitalRequerido = (empresa) => {
+    const c = empresa?.colateral ?? empresa?.contrato?.debito_por_contrato ?? empresa?.debito_por_contrato ?? null;
+    return Number.isFinite(Number(c)) && c !== null ? Number(c) : null;
+};
+
+const usdTexto = (x) => `$${Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+
+// Agrega a cada empresa: capital_requerido, cabe_en_poder_compra (true/false; null si no se sabe) y aviso_capital.
+export const anotarCapital = (resultado, poderCompra) => {
+    if (!resultado || !Array.isArray(resultado.empresas)) return resultado;
+    const anotar = (e) => {
+        const capital = capitalRequerido(e);
+        const cabe = capital == null || poderCompra == null ? null : capital <= poderCompra;
+        return {
+            ...e,
+            capital_requerido: capital,
+            cabe_en_poder_compra: cabe,
+            ...(cabe === false ? {
+                aviso_capital: `Pide ${usdTexto(capital)} y tu cuenta tiene ${usdTexto(poderCompra)} de poder de compra para opciones: `
+                    + 'el broker rechazaría la orden. Libera dinero (cancela órdenes abiertas) o usa una cuenta con más saldo.',
+            } : {}),
+        };
+    };
+    return {
+        ...resultado,
+        empresas: resultado.empresas.map(anotar),
+        ...(resultado.por_variante ? {
+            por_variante: Object.fromEntries(Object.entries(resultado.por_variante).map(([v, xs]) => [v, (xs ?? []).map(anotar)])),
+        } : {}),
+    };
+};
+
 // Corre un recomendador sin que el error de una estrategia tumbe a las demás
 // correr: si una estrategia truena, las demás siguen (su error se reporta aparte).
 const correr = async (nombre, datos) => {
     try {
-        return await ESTRATEGIAS[nombre](datos);
+        // Sin filtro de capital (ver CAPITAL arriba); el poder de compra real solo se usa para anotar
+        const resultado = await ESTRATEGIAS[nombre]({ ...datos, poder_compra: null });
+        return anotarCapital(resultado, datos.poder_compra);
     } catch (error) {
         console.error(`recomendaciones: falló ${nombre}`, error);
         return { empresas: [], descartadas: [], error: 'No se pudo calcular esta estrategia; revisa la consola del servidor.' };
@@ -265,6 +306,8 @@ const calcular = async () => {
         universo_fuente: fuenteUniverso,
         universo_actualizado_en: universoActualizado,
         poder_compra: datos.poder_compra,
+        criterio_capital: 'Las recomendaciones no dependen del dinero de la cuenta (cada quien tiene la suya); '
+            + 'cada empresa dice cuánto capital pide (capital_requerido) y si cabe en tu poder de compra (cabe_en_poder_compra).',
         ...resultado,
         pendientes: PENDIENTES,
     };

@@ -228,7 +228,7 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
               <b className="num">{x.ticker}</b>
               <span className="num muted">{precioDe(x)}</span>
             </span>
-            <span className="mreco-motivo">{c.s?.luz === 'ROJO' ? `No pasa las reglas o los cores: ${c.s.motivo}` : x.motivo ?? 'Contrato candidato disponible'}</span>
+            <span className="mreco-motivo">{c.s?.luz === 'ROJO' ? `No pasa las reglas o los cores: ${c.s.motivo}` : [x.motivo ?? 'Contrato candidato disponible', x.aviso_capital ? `⚠ ${x.aviso_capital}` : ''].filter(Boolean).join(' ')}</span>
             {c.ev && !c.pendiente
               ? <span className={`mreco-puntaje num estado ${c.ev.estado}`} title="Estado y compatibilidad con los cores (lo mismo que la pestaña del Screener)">
                   <b>{c.ev.sinCores ? '—' : c.ev.compatibilidad.toFixed(1)}</b>
