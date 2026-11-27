@@ -53,17 +53,23 @@ const guardarSesion = (s: Sesion | null) => {
 export const EVENTO_SESION = 'balines:sesion';
 
 
-// El servidor acepta 150 peticiones por minuto por equipo. La pantalla se queda en 110 para no rebasarlo cuando revisa
-// muchas empresas a la vez: si ya se usaron, la siguiente petición espera su turno (no se pierde).
-const LIMITE_POR_MINUTO = 110;
-const marcas: number[] = [];
-const turno = async (signal?: AbortSignal) => {
+// Límite de peticiones por minuto que la pantalla se pone a sí misma, por debajo del del servidor (src/app.js):
+//   - LECTURAS (GET): el servidor acepta 1200 por minuto → la pantalla se queda en 1000. Antes eran 110 (el servidor
+//     aceptaba 150 en total) y abrir Mercado pide ~170: la pantalla se quedaba ~1 minuto esperando su propio turno
+//     aunque el servidor ya tuviera todo en memoria. Lo que sí se cuida es el límite de Alpaca, y eso lo hace el
+//     backend (services/brokers/alpacaLimitador.js) con su fila y su memoria.
+//   - ESCRITURAS (login, guardar, órdenes): el servidor acepta 150 → la pantalla se queda en 110, como antes.
+// Si ya se usaron, la siguiente petición espera su turno (no se pierde).
+const LIMITE_POR_MINUTO = { lectura: 1000, escritura: 110 };
+const marcas: Record<'lectura' | 'escritura', number[]> = { lectura: [], escritura: [] };
+const turno = async (signal?: AbortSignal, tipo: 'lectura' | 'escritura' = 'lectura') => {
+  const lista = marcas[tipo];
   for (;;) {
     if (signal?.aborted) throw new DOMException('Solicitud cancelada', 'AbortError');
     const ahora = Date.now();
-    while (marcas.length && ahora - marcas[0] >= 60_000) marcas.shift();
-    if (marcas.length < LIMITE_POR_MINUTO) { marcas.push(ahora); return; }
-    await esperarAbortable(60_000 - (ahora - marcas[0]) + 50, signal);
+    while (lista.length && ahora - lista[0] >= 60_000) lista.shift();
+    if (lista.length < LIMITE_POR_MINUTO[tipo]) { lista.push(ahora); return; }
+    await esperarAbortable(60_000 - (ahora - lista[0]) + 50, signal);
   }
 };
 
@@ -92,7 +98,7 @@ export const fetchConReintento = async <T,>(ruta: string, init: RequestInit = {}
     let res: Response;
     let limite = conLimite(init.signal, 0);
     try {
-      await turno(init.signal ?? undefined);
+      await turno(init.signal ?? undefined, esLectura ? 'lectura' : 'escritura');
       // El límite de 40 s cuenta desde que la petición sale (no mientras espera su turno por el límite por minuto)
       limite = conLimite(init.signal, esLectura ? limiteMs : 0);
       res = await fetch(`${API_URL}${ruta}`, { ...init, headers, signal: limite.signal });

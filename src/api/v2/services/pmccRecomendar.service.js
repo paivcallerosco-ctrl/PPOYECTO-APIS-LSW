@@ -21,13 +21,16 @@ import { r2, r4 } from '../utils/pmcc.utils.js';
 //   MIN_BARRAS 50 = para el promedio de 50 días (SMA50).
 const TOP = 5;
 const FINALISTAS = 8;
+// Si con las 8 finalistas no salen 5 PMCC válidos (sin precios con el mercado cerrado, spreads, etc.), se siguen
+// optimizando de 4 en 4 las siguientes viables hasta MAX_OPTIMIZAR [Equipo] (antes se rendía con las 8 y salía vacío).
+const MAX_OPTIMIZAR = 20;
 const CONCURRENCIA = 4;     // optimizaciones a la vez (cada una pide 2 cadenas a Alpaca)
 const MIN_BARRAS = 50;      // para el promedio de 50 días
 
 // Historial de 2 años (etapa 2)
 // Historia de 2 años: 504 velas ≈ 252 días hábiles × 2; se piden 760 días naturales (≈ 2 años + margen por feriados);
 //   mínimo 400 velas. Viable si subió en 2 años (> 0 %) y su peor caída no pasó de −50 %.
-const REVISAR_2A = 16;           // cuántas de la etapa 1 se revisan con 2 años (de ahí salen las 8 finalistas)
+const REVISAR_2A = 40;           // cuántas de la etapa 1 se revisan con 2 años (una sola llamada; de ahí salen las finalistas)
 const DIAS_2A = 760;             // días de calendario que se piden a Alpaca (~2 años + margen)
 const BARRAS_2A = 504;           // ~2 años de días hábiles
 const MIN_BARRAS_2A = 400;       // con menos, la empresa no tiene 2 años de historial completo
@@ -217,20 +220,19 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
         }
     }
 
-    const finalistas = [];
+    const viables = [];
 
     for (const a of ordenadas) {
-        if (finalistas.length >= FINALISTAS) break;
+        if (viables.length >= MAX_OPTIMIZAR) break;
         a.h = metricasHistoria(barras2a[a.ticker], a.spot);
         const motivo = errorHistoria ?? noViable(a.h);
 
         if (motivo) descartadas.push({ ticker: a.ticker, motivo });
-        else finalistas.push(a);
+        else viables.push(a);
     }
 
-    // Etapa 3: cadena de opciones y optimizador solo para las finalistas
-
-    const resultados = await enLotes(finalistas, CONCURRENCIA, async (a) => {
+    // Etapa 3: cadena de opciones y optimizador. Primero las FINALISTAS; si no salen TOP, las siguientes viables.
+    const optimizarUna = async (a) => {
         try {
             const res = await optimizar({ ticker: a.ticker, precio_subyacente: a.spot, top: 1, broker });
 
@@ -240,7 +242,13 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
 
             return null;
         }
-    });
+    };
+    const resultados = await enLotes(viables.slice(0, FINALISTAS), CONCURRENCIA, optimizarUna);
+    let siguiente = FINALISTAS;
+    while (resultados.filter(Boolean).length < TOP && siguiente < viables.length) {
+        resultados.push(...(await enLotes(viables.slice(siguiente, siguiente + CONCURRENCIA), CONCURRENCIA, optimizarUna)));
+        siguiente += CONCURRENCIA;
+    }
 
     // Se quitan las parejas cuyo débito (costo del PMCC por contrato) no cabe en tu poder de compra.
     const candidatas = resultados.filter(Boolean).filter(({ a, mejor }) => {
@@ -337,7 +345,7 @@ export const recomendarPMCC = async ({ universo, spots, barras, poder_compra, br
             + '(que haya subido y sin caídas de más de 50%), LEAPS con delta de 0.80 o más '
             + 'y la mejor combinación LEAPS + corto según /estrategias/pmcc/optimizar.',
         acciones_con_datos: acciones.length,
-        finalistas: finalistas.map((a) => a.ticker),
+        finalistas: viables.slice(0, siguiente).map((a) => a.ticker),
         empresas,
         descartadas,
     };

@@ -31,10 +31,12 @@ const pedirBroker = (ticker: string, broker: string) => {
   cache.set(clave, { estado: CARGANDO, hasta: Infinity });
   avisar();
   descargar(ticker, broker)
-    .then(({ datos, extras }) => {
+    .then(({ datos, extras, detalleActividad }) => {
       cache.set(clave, { estado: { datos, cargando: false, error: null }, hasta: Date.now() + TTL_MS });
       Object.keys(datos.cadenas).forEach((v) => cadenasPedidas.add(`${clave}|${v}`));
-      void extras.then((x) => fusionar(clave, { ...x, cargandoExtras: false }));
+      // Igual que useMercado: la luz no espera el detalle de operaciones de la actividad
+      void extras.then((x) => { fusionar(clave, { ...x, cargandoExtras: false }); return detalleActividad; })
+        .then((act) => { if (act) fusionar(clave, { actividad: act }); });
     })
     .catch((err: unknown) => {
       cache.set(clave, { estado: { datos: null, cargando: false, error: err instanceof Error ? err.message : 'sin respuesta' }, hasta: Date.now() + 60_000 });

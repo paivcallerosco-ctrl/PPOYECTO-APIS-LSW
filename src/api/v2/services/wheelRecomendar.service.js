@@ -29,11 +29,18 @@ import { volatilidadRealizada } from '../quant/volatilidad.js';
 //   SPREAD_MAX 0.20 = (ask − bid) / mid ≤ 20 %: si el spread es más grande, se pierde mucho al entrar y salir.
 //   MULTIPLICADOR 100 = acciones por contrato.
 const TOP = 5;
+// FINALISTAS 10 = las primeras que se revisan; si no salen 5 recomendadas, se siguen revisando de 4 en 4 hasta
+// MAX_REVISAR (antes solo se revisaban 10 y, si las 10 fallaban, el Wheel salía vacío aunque hubiera 250 candidatas).
 const FINALISTAS = 10;
+const MAX_REVISAR = 40;          // tope de cadenas pedidas por actualización (cuida el límite por minuto de Alpaca)
 const CONCURRENCIA = 4;          // cadenas que se piden a Alpaca a la vez
 const MIN_BARRAS = 21;           // para la volatilidad de 20 días
 const HV_MAX = 0.80;             // arriba de 80% anual es demasiado riesgo de asignación con pérdida
-const VENTANA = { desde: 30, hasta: 45, objetivo: 35 }; // días al vencimiento
+const VENTANA = { desde: 30, hasta: 45, objetivo: 35 }; // días al vencimiento (lo ideal)
+// Búsqueda más amplia [Equipo]: muchas acciones solo tienen vencimientos MENSUALES (tercer viernes). Hay semanas en que
+// ninguno cae entre 30 y 45 días (ej. hoy 26-nov: 18-dic = 22 días y 15-ene = 50 días) y el Wheel no encontraba nada.
+// Se buscan de 21 a 60 días y se prefiere el que cae en la ventana ideal; si no hay, el más cercano a 35 días.
+const BUSQUEDA = { desde: 21, hasta: 60 };
 const DELTA = { min: 0.20, max: 0.40, objetivo: 0.30 };  // |delta| del put
 const SPREAD_MAX = 0.20;         // (ask − bid) / mid
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
@@ -48,6 +55,13 @@ const diasHasta = (fecha) => (new Date(fecha).getTime() - Date.now()) / MS_POR_D
 const volatilidad20 = (barras) => {
     const cierres = (barras ?? []).map((b) => b.c).filter(Number.isFinite);
     return volatilidadRealizada(cierres, MIN_BARRAS - 1, MIN_BARRAS - 1);
+};
+
+// Liquidez: volumen promedio en dólares de los últimos 20 días (cierre × volumen). Las acciones con poco volumen tienen
+// opciones con spreads enormes (30-80 %), así que no sirve mandarlas primero a la etapa 2.
+const volumenDolares20 = (barras) => {
+    const u = (barras ?? []).slice(-20).filter((b) => Number.isFinite(b?.c) && Number.isFinite(b?.v));
+    return u.length ? u.reduce((s, b) => s + b.c * b.v, 0) / u.length : 0;
 };
 
 // Puts de la cadena con precio real y delta
@@ -70,15 +84,31 @@ const leerPuts = (crudo) => {
 // El mejor put de una empresa: |delta| en el rango, fuera del dinero, spread aceptable y que quepa en el poder de compra
 // mejorPut: put fuera del dinero (strike < precio), |delta| entre 0.20 y 0.40, spread ≤ 20 % y colateral que quepa.
 //   Colateral = (strike − bid) × 100. Desempate: el más cercano a delta 0.30 y luego a 35 días.
+//   Vencimiento entre 21 y 60 días; primero los de la ventana ideal (30-45), luego delta más cercana a 0.30 y luego
+//   días más cercanos a 35.
+const enVentana = (p) => { const d = diasHasta(p.fecha_vencimiento); return d >= VENTANA.desde - 1 && d <= VENTANA.hasta; };
 const mejorPut = (puts, spot, poderCompra) => {
     const aceptables = puts
         .filter((p) => p.strike < spot)
+        .filter((p) => { const d = diasHasta(p.fecha_vencimiento); return d >= BUSQUEDA.desde - 1 && d <= BUSQUEDA.hasta; })
         .filter((p) => Math.abs(p.delta) >= DELTA.min && Math.abs(p.delta) <= DELTA.max)
         .filter((p) => (p.ask - p.bid) / p.mid <= SPREAD_MAX)
         .filter((p) => poderCompra == null || (p.strike - p.bid) * MULTIPLICADOR <= poderCompra)
-        .sort((a, b) => (Math.abs(Math.abs(a.delta) - DELTA.objetivo) - Math.abs(Math.abs(b.delta) - DELTA.objetivo))
+        .sort((a, b) => (Number(enVentana(b)) - Number(enVentana(a)))
+            || (Math.abs(Math.abs(a.delta) - DELTA.objetivo) - Math.abs(Math.abs(b.delta) - DELTA.objetivo))
             || (Math.abs(diasHasta(a.fecha_vencimiento) - VENTANA.objetivo) - Math.abs(diasHasta(b.fecha_vencimiento) - VENTANA.objetivo)));
     return aceptables[0] ?? null;
+};
+
+// Por qué no hubo put (para que el motivo diga la causa real y no siempre lo mismo)
+const motivoSinPut = (puts, spot) => {
+    const fuera = puts.filter((p) => p.strike < spot);
+    const conDias = fuera.filter((p) => { const d = diasHasta(p.fecha_vencimiento); return d >= BUSQUEDA.desde - 1 && d <= BUSQUEDA.hasta; });
+    if (!conDias.length) return `Sin vencimientos con precio entre ${BUSQUEDA.desde} y ${BUSQUEDA.hasta} días.`;
+    const conDelta = conDias.filter((p) => Math.abs(p.delta) >= DELTA.min && Math.abs(p.delta) <= DELTA.max);
+    if (!conDelta.length) return `Sin put con delta ${DELTA.min}-${DELTA.max} entre ${BUSQUEDA.desde} y ${BUSQUEDA.hasta} días.`;
+    const menor = Math.min(...conDelta.map((p) => (p.ask - p.bid) / p.mid));
+    return `Opciones poco líquidas: el spread más chico con delta ${DELTA.min}-${DELTA.max} es ${(menor * 100).toFixed(0)}% (máximo ${SPREAD_MAX * 100}%).`;
 };
 
 // Ejecuta fn sobre la lista con a lo más `n` a la vez
@@ -129,30 +159,47 @@ export const recomendarWheel = async (datos) => {
             descartadas.push({ ticker, motivo: efectoTec.motivo });
             continue;
         }
-        etapa1.push({ ticker, spot, hv, resumenNoticias, efecto, resumenTecnico, efectoTec });
+        etapa1.push({ ticker, spot, hv, liquidez: volumenDolares20(barras?.[ticker]), resumenNoticias, efecto, resumenTecnico, efectoTec });
     }
 
-    // Más volatilidad = más prima: las de mayor HV (dentro del límite) pasan a la etapa 2
-    // Más volatilidad = más prima: las 10 de mayor HV (sin pasar 80 %) van a la etapa 2.
-    const finalistas = etapa1.sort((a, b) => b.hv - a.hv).slice(0, FINALISTAS);
+    // Orden para la etapa 2 [Equipo]: 50 % volatilidad (más HV = más prima) + 50 % liquidez (volumen en dólares).
+    // Antes solo por HV: pasaban las 10 más brincadoras, casi siempre empresas chicas con spreads de 30-80 %, y las 10
+    // se descartaban. Con la liquidez, primero se revisan las que sí tienen opciones negociables.
+    const lugar = (lista, valor) => {
+        const orden = [...lista].sort((a, b) => valor(a) - valor(b));
+        return new Map(orden.map((x, i) => [x, lista.length > 1 ? i / (lista.length - 1) : 1]));
+    };
+    const rHv = lugar(etapa1, (x) => x.hv);
+    const rLiq = lugar(etapa1, (x) => x.liquidez);
+    const candidatas = etapa1
+        .sort((a, b) => (0.5 * rHv.get(b) + 0.5 * rLiq.get(b)) - (0.5 * rHv.get(a) + 0.5 * rLiq.get(a)))
+        .slice(0, MAX_REVISAR);
     const broker = getBroker('alpaca');
 
-    // Etapa 2: cadena real de puts de cada finalista
-    const resultados = await enLotes(finalistas, CONCURRENCIA, async (f) => {
+    // Etapa 2: cadena real de puts. Se empieza con FINALISTAS y, si no se juntan TOP con put válido, se siguen
+    // revisando de CONCURRENCIA en CONCURRENCIA hasta MAX_REVISAR.
+    const revisar = async (f) => {
         try {
             const crudo = await broker.obtenerCadena(f.ticker, {
-                vencimiento_desde: fechaEnDias(VENTANA.desde),
-                vencimiento_hasta: fechaEnDias(VENTANA.hasta),
+                vencimiento_desde: fechaEnDias(BUSQUEDA.desde),
+                vencimiento_hasta: fechaEnDias(BUSQUEDA.hasta),
                 tipo: 'PUT',
                 strike_lte: Math.floor(f.spot),
             });
-            const put = mejorPut(leerPuts(crudo), f.spot, poderCompra);
-            if (!put) return { ...f, motivo: `Sin put con delta ${DELTA.min}-${DELTA.max}, spread aceptable y colateral que quepa.` };
+            const puts = leerPuts(crudo);
+            const put = mejorPut(puts, f.spot, poderCompra);
+            if (!put) return { ...f, motivo: motivoSinPut(puts, f.spot) };
             return { ...f, put };
         } catch (error) {
             return { ...f, motivo: `No se pudo leer la cadena (${error.message}).` };
         }
-    });
+    };
+    const resultados = await enLotes(candidatas.slice(0, FINALISTAS), CONCURRENCIA, revisar);
+    let siguiente = FINALISTAS;
+    while (resultados.filter((r) => r.put).length < TOP && siguiente < candidatas.length) {
+        resultados.push(...(await enLotes(candidatas.slice(siguiente, siguiente + CONCURRENCIA), CONCURRENCIA, revisar)));
+        siguiente += CONCURRENCIA;
+    }
 
     const empresas = [];
     for (const r of resultados) {
@@ -212,7 +259,7 @@ export const recomendarWheel = async (datos) => {
                     motivo: r.efectoTec.motivo,
                 }
                 : null,
-            motivo: `Put ${put.strike} a ${Math.round(dias)} días, delta ${Math.abs(put.delta).toFixed(2)}: `
+            motivo: `Put ${put.strike} a ${Math.round(dias)} días${enVentana(put) ? '' : ` (no hay vencimiento entre ${VENTANA.desde} y ${VENTANA.hasta} días; es el más cercano)`}, delta ${Math.abs(put.delta).toFixed(2)}: `
                 + `cobras $${r2(prima * MULTIPLICADOR)} por contrato (${(rendimiento * 100).toFixed(1)}% anual) `
                 + `y compras las acciones solo si baja de $${r2(put.strike - prima)}.`,
             body_para_guardar: {
@@ -229,7 +276,8 @@ export const recomendarWheel = async (datos) => {
     empresas.sort((a, b) => b.puntaje - a.puntaje);
 
     return {
-        criterio: `Put con delta ≈ ${DELTA.objetivo} (${DELTA.min}-${DELTA.max}) a ${VENTANA.desde}-${VENTANA.hasta} días, `
+        criterio: `Put con delta ≈ ${DELTA.objetivo} (${DELTA.min}-${DELTA.max}) a ${VENTANA.desde}-${VENTANA.hasta} días `
+            + `(si no hay vencimiento ahí, el más cercano entre ${BUSQUEDA.desde} y ${BUSQUEDA.hasta}), spread ≤ ${SPREAD_MAX * 100}%, `
             + 'fuera del dinero, que quepa en tu poder de compra, sin noticias fuertes o negativas y sin tendencia bajista fuerte; '
             + 'ordenadas por rendimiento anualizado de la prima ajustado por noticias y por técnico.',
         empresas: empresas.slice(0, TOP),

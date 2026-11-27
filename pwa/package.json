@@ -9,7 +9,7 @@
     "build:html": "tsc --noEmit && vite build --mode html",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p tsconfig.test.json && node -e \"require('fs').writeFileSync('.test-build/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test tests/estrategias.test.cjs tests/intradia.test.cjs tests/actividad.test.cjs tests/semaforo.test.cjs tests/guiaEstrategias.test.cjs tests/senales.test.cjs tests/entrada15.test.cjs tests/vencimientosPanel.test.cjs tests/proyeccionVelas.test.cjs tests/gaps.test.cjs"
+    "test": "tsc -p tsconfig.test.json && node -e \"require('fs').writeFileSync('.test-build/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test tests/estrategias.test.cjs tests/intradia.test.cjs tests/actividad.test.cjs tests/semaforo.test.cjs tests/guiaEstrategias.test.cjs tests/senales.test.cjs tests/entrada15.test.cjs tests/vencimientosPanel.test.cjs tests/proyeccionVelas.test.cjs tests/gaps.test.cjs tests/guardadoLocal.test.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

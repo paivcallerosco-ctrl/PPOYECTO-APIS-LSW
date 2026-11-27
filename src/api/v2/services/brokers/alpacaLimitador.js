@@ -45,6 +45,7 @@ export const esperaDe429 = (headers, intento, ahora = Date.now()) => {
  */
 export const crearLimitador = ({
     porMinuto = 190, simultaneas = 10, cacheMs = 20000, reintentos = 4, maxGuardadas = 400,
+    // cacheMs puede ser un número (igual para todo) o una función url → ms (ver duracionGuardado, abajo)
     dormir = dormirReal, reloj = () => Date.now(), fetchFn = (...a) => globalThis.fetch(...a),
 } = {}) => {
     const VENTANA_MS = 60000;
@@ -119,7 +120,8 @@ export const crearLimitador = ({
     const pedir = async (url, opciones = {}, { timeoutMs = 0, cubeta = 'datos', guardar = false } = {}) => {
         const c = cubetaDe(cubeta);
         const esLectura = !opciones.method || String(opciones.method).toUpperCase() === 'GET';
-        if (!(guardar && esLectura && cacheMs > 0)) return conReintentos(c, url, opciones, timeoutMs, esLectura);
+        const msGuardar = typeof cacheMs === 'function' ? Number(cacheMs(String(url))) || 0 : cacheMs;
+        if (!(guardar && esLectura && msGuardar > 0)) return conReintentos(c, url, opciones, timeoutMs, esLectura);
 
         const clave = String(url);
         const previa = guardadas.get(clave);
@@ -129,7 +131,7 @@ export const crearLimitador = ({
         guardadas.set(clave, { hasta: Number.POSITIVE_INFINITY, promesa });
         try {
             const g = await promesa;
-            if (g.status === 200) guardadas.set(clave, { hasta: reloj() + cacheMs, promesa });
+            if (g.status === 200) guardadas.set(clave, { hasta: reloj() + msGuardar, promesa });
             else guardadas.delete(clave); // un error no se guarda: el siguiente lo vuelve a intentar
             limpiarGuardadas();
             return revivir(g);
@@ -148,6 +150,33 @@ export const crearLimitador = ({
     return { pedir, estado, limpiar: () => guardadas.clear() };
 };
 
+// ---------- Cuánto se guarda cada respuesta (para que la PWA cargue rápido) ----------
+// Con el plan gratuito Alpaca deja ~200 peticiones por minuto, y abrir Mercado pide ~600 (cadenas, precios, velas,
+// noticias y operaciones de ~20 empresas): eran ~3 minutos esperando turno. Pero casi todo se vuelve a pedir igual:
+// el mismo precio para cada cadena, las mismas velas en Mercado y en el Screener, etc. Guardando más tiempo lo que NO
+// cambia, la segunda vez sale de memoria al instante y la primera gasta menos turnos [Equipo]:
+//   - Mercado CERRADO (fin de semana, antes de 9:30 o después de 16:00 de Nueva York): nada se mueve → 15 minutos.
+//   - Mercado ABIERTO: velas diarias, noticias, dividendos, lista de contratos y empresas → 5 minutos (cambian poco);
+//     precios, cotizaciones y cadenas (snapshots, quotes, trades) → 20 s (lo de siempre, para no mostrar precios viejos).
+export const GUARDAR_CERRADO_MS = 15 * 60 * 1000;
+export const GUARDAR_LENTO_MS = 5 * 60 * 1000;
+export const GUARDAR_RAPIDO_MS = 20000;
+export const mercadoAbiertoNY = (ahora = new Date()) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(ahora).map((x) => [x.type, x.value]));
+    if (['Sat', 'Sun'].includes(p.weekday)) return false;
+    const m = Number(p.hour) * 60 + Number(p.minute);
+    return m >= 9 * 60 + 30 && m < 16 * 60;
+};
+const LENTO = /\/v2\/stocks\/bars|timeframe=1Day|\/v1beta1\/news|corporate-actions|\/v2\/options\/contracts|\/v2\/assets/;
+export const duracionGuardado = (url, ahora = new Date()) => {
+    if (!mercadoAbiertoNY(ahora)) return GUARDAR_CERRADO_MS;
+    // Velas de minutos (intradía) sí cambian: se tratan como precio
+    if (/\/v2\/stocks\/bars/.test(url) && /timeframe=(\d+)(Min|Hour)/i.test(url)) return GUARDAR_RAPIDO_MS;
+    return LENTO.test(url) ? GUARDAR_LENTO_MS : GUARDAR_RAPIDO_MS;
+};
+
 // En pruebas (node --test pone NODE_TEST_CONTEXT) no se limita ni se guarda nada; solo se reintenta ante 429.
 const enPruebas = Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === 'test';
 
@@ -156,8 +185,10 @@ export const limitador = crearLimitador(enPruebas
     : {
         porMinuto: numero(process.env.ALPACA_POR_MINUTO, 190),
         simultaneas: numero(process.env.ALPACA_SIMULTANEAS, 10),
-        // ALPACA_CACHE_MS=0 en el .env apaga el guardado de respuestas
-        cacheMs: /^\d+$/.test(String(process.env.ALPACA_CACHE_MS ?? '')) ? Number(process.env.ALPACA_CACHE_MS) : 20000,
+        // ALPACA_CACHE_MS en el .env fija un tiempo igual para todo (0 = no guardar); sin él, duracionGuardado
+        cacheMs: /^\d+$/.test(String(process.env.ALPACA_CACHE_MS ?? '')) ? Number(process.env.ALPACA_CACHE_MS) : duracionGuardado,
+        // Más respuestas guardadas: con ~20 empresas × (cadenas + velas + precios) las 400 de antes se llenaban y se borraban
+        maxGuardadas: 2000,
     });
 
 // cubetaDe: la Trading API (paper-api / api.alpaca.markets) tiene su propio límite; todo lo demás es Data API.

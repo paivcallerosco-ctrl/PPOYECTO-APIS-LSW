@@ -11,6 +11,8 @@ import type { PerfilEmpresa } from '../types/screener';
 import { diasEntre, vencimientos } from '../lib/dates';
 import { EMPRESAS_RESPALDO } from '../lib/empresasRespaldo';
 import { mezclarOperaciones } from '../lib/actividad';
+import { guardarLocal, leerLocal } from '../lib/guardadoLocal';
+import { leerBroker } from '../broker/broker';
 import {
   getActividad, getBarras, getCadena, getCalendario, getEmpresas, getFinanciero, getNombreEmpresa, getNoticias, getOperaciones, getVolatilidad,
 } from '../services/screenerApi';
@@ -25,7 +27,9 @@ export interface EstadoMercado {
 interface Entrada { estado: EstadoMercado; hasta: number }
 
 const TTL_MS = 10 * 60 * 1000;
-const MAX_A_LA_VEZ = 3;
+// Empresas que se descargan a la vez. Eran 3; con 6 Mercado (~20 empresas) carga en la mitad de rondas. No satura a
+// Alpaca: el backend tiene su propia fila (alpacaLimitador.js) que nunca pasa su límite por minuto.
+const MAX_A_LA_VEZ = 6;
 
 const almacen = new Map<string, Entrada>();
 const oyentes = new Set<() => void>();
@@ -88,7 +92,7 @@ type Extras = Pick<DatosReales, 'calendario' | 'actividad' | 'financiero' | 'fin
  * `broker`: si se indica, todo se pide con ESE broker (x-broker) en vez del activo; lo usa useMercadoBroker para
  * calificar en Mercado la columna del otro broker. Sin broker funciona igual que antes.
  */
-export const descargar = async (ticker: string, broker?: string): Promise<{ datos: DatosReales; extras: Promise<Extras> }> => {
+export const descargar = async (ticker: string, broker?: string): Promise<{ datos: DatosReales; extras: Promise<Extras>; detalleActividad: Promise<DatosReales['actividad']> }> => {
   // La lista de empresas (base de datos) se pide al mismo tiempo que las velas: si la base está lenta o caída,
   // la gráfica no la espera (cargarEmpresas nunca falla: sin base usa la lista de respaldo)
   const [velas] = await Promise.all([getBarras(ticker, DIAS_VELAS, undefined, broker), cargarEmpresas()]);
@@ -96,13 +100,16 @@ export const descargar = async (ticker: string, broker?: string): Promise<{ dato
   const hoy = velas[velas.length - 1].fecha;
   const venc = vencimientosBase(hoy);
   let financieroError: string | null = null;
+  // Actividad inusual: el core de actividad solo usa los totales (volumen, put/call), así que la calificación NO espera
+  // las operaciones individuales de cada contrato (bloques, sweeps, odd lots), que pueden tardar decenas de segundos.
+  // Esas llegan después en `detalleActividad` y solo agregan detalle al tooltip y a la tabla.
+  const actividad = getActividad(ticker, undefined, broker).catch(() => null);
+  const detalleActividad: Promise<DatosReales['actividad']> = actividad.then((act) => (act
+    ? getOperaciones(ticker, act.inusuales.map((c) => c.occ), undefined, broker).then((op) => mezclarOperaciones(act, op)).catch(() => null)
+    : null));
   const extras: Promise<Extras> = Promise.all([
     getCalendario(ticker, undefined, broker).catch(() => null),
-    // Actividad inusual y, encima, las operaciones individuales de sus contratos (bloques, sweeps, odd lots).
-    // Si las operaciones fallan, la actividad se queda como estaba.
-    getActividad(ticker, undefined, broker)
-      .then((act) => getOperaciones(ticker, act.inusuales.map((c) => c.occ), undefined, broker).then((op) => mezclarOperaciones(act, op)).catch(() => act))
-      .catch(() => null),
+    actividad,
     getFinanciero(ticker, undefined, broker).catch((e) => { financieroError = motivo(e); return null; }),
   ]).then(([calendario, actividad, financiero]) => ({ calendario, actividad, financiero, financieroError }));
   let noticiasError: string | null = null;
@@ -115,28 +122,60 @@ export const descargar = async (ticker: string, broker?: string): Promise<{ dato
   venc.forEach((v, i) => { if (cadenas[i]) mapa[v] = cadenas[i]!; });
   if (!broker) venc.forEach((v) => cadenasPedidas.add(`${ticker}|${v}`));
   return {
-    datos: { perfil: perfilDe(ticker), velas, noticias, noticiasError, iv, calendario: null, actividad: null, financiero: null, financieroError: null, cargandoExtras: true, cadenas: mapa },
+    datos: { perfil: perfilDe(ticker), velas, noticias, noticiasError, iv, calendario: null, actividad: null, financiero: null, financieroError: null, cargandoExtras: true, cadenas: mapa, descargadoEn: Date.now() },
     extras,
+    detalleActividad,
   };
 };
+
+// Guardado en el navegador (lib/guardadoLocal.ts): clave por broker, porque cada broker tiene sus propios precios
+const claveLocal = (ticker: string) => `${leerBroker()}|${ticker.toUpperCase()}`;
+/** Guarda en el navegador los datos COMPLETOS (con calendario, actividad y fundamentales) hasta que venzan. */
+const guardarCompleto = (ticker: string) => {
+  const e = almacen.get(ticker);
+  const d = e?.estado.datos;
+  if (!d || d.cargandoExtras || !(e!.hasta > Date.now()) || !Number.isFinite(e!.hasta)) return;
+  void guardarLocal(claveLocal(ticker), d, e!.hasta);
+};
+// Empresas a las que se pidió "Reintentar": no se toman del navegador, se descargan de nuevo
+const sinLocal = new Set<string>();
 
 /** Agrega datos que llegaron después a lo que ya está en el almacén. */
 const fusionar = (ticker: string, parcial: Partial<DatosReales>) => {
   const e = almacen.get(ticker);
   if (!e?.estado.datos) return;
   almacen.set(ticker, { ...e, estado: { ...e.estado, datos: { ...e.estado.datos, ...parcial } } });
+  guardarCompleto(ticker);
   avisar();
+};
+
+/** Datos guardados en el navegador y todavía vigentes (null si no hay o si se pidió Reintentar). */
+const desdeNavegador = async (t: string): Promise<{ datos: DatosReales; hasta: number } | null> => {
+  if (sinLocal.delete(t)) return null;
+  const r = await leerLocal<DatosReales>(claveLocal(t));
+  return r && Array.isArray(r.valor?.velas) && r.valor.velas.length >= MIN_VELAS && !r.valor.cargandoExtras ? { datos: r.valor, hasta: r.hasta } : null;
 };
 
 const siguiente = () => {
   while (enCurso.size < MAX_A_LA_VEZ && cola.length) {
     const t = cola.shift()!;
     enCurso.add(t);
-    descargar(t)
-      .then(({ datos, extras }) => {
-        almacen.set(t, { estado: { datos, cargando: false, error: null }, hasta: Date.now() + TTL_MS });
-        completarNombre(t);
-        void extras.then((x) => fusionar(t, { ...x, cargandoExtras: false }));
+    desdeNavegador(t)
+      .then((g) => {
+        // Ya estaba en el navegador: se usa tal cual (mismos datos → misma calificación que cuando se descargó)
+        if (g) {
+          almacen.set(t, { estado: { datos: g.datos, cargando: false, error: null }, hasta: g.hasta });
+          Object.keys(g.datos.cadenas).forEach((v) => cadenasPedidas.add(`${t}|${v}`));
+          completarNombre(t);
+          return;
+        }
+        return descargar(t).then(({ datos, extras, detalleActividad }) => {
+          almacen.set(t, { estado: { datos, cargando: false, error: null }, hasta: Date.now() + TTL_MS });
+          completarNombre(t);
+          // Primero los extras (la luz ya se puede poner); después, si llega, el detalle de operaciones de la actividad
+          void extras.then((x) => { fusionar(t, { ...x, cargandoExtras: false }); return detalleActividad; })
+            .then((act) => { if (act) fusionar(t, { actividad: act }); });
+        });
       })
       // Un error se recuerda solo 1 minuto para poder reintentar pronto
       .catch((e) => { almacen.set(t, { estado: { datos: null, cargando: false, error: motivo(e) }, hasta: Date.now() + 60_000 }); })
@@ -157,7 +196,7 @@ export const pedir = (ticker: string, forzar = false, primero = false) => {
     return;
   }
   if (!forzar && e && (e.estado.cargando || e.hasta > Date.now())) return;
-  if (forzar) [...cadenasPedidas].filter((k) => k.startsWith(`${ticker}|`)).forEach((k) => cadenasPedidas.delete(k));
+  if (forzar) { [...cadenasPedidas].filter((k) => k.startsWith(`${ticker}|`)).forEach((k) => cadenasPedidas.delete(k)); sinLocal.add(ticker); }
   almacen.set(ticker, { estado: CARGANDO, hasta: Infinity });
   if (primero) cola.unshift(ticker); else cola.push(ticker);
   siguiente();

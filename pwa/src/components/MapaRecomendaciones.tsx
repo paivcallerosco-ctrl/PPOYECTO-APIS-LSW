@@ -142,7 +142,7 @@ export default function MapaRecomendaciones({ ticker, tickers, onTicker, onPrepa
     if (!st.datos) return { s: st.error ? semaforo(null, { error: st.error }) : null, ev: null };
     const ev = evaluar(analizar(st.datos), estrategia, cfg, fila.override);
     if (st.datos.cargandoExtras || ev.plan.faltanCadenas.length) return { s: null, ev };
-    return { s: semaforo(ev), ev };
+    return { s: semaforo(ev, { avisoCapital: fila.avisoCapital }), ev };
   };
   const califs = Object.fromEntries(IDS.map((b) => [b, Object.fromEntries(ESTRATEGIAS.map((e) => [e.id, calificar(e.id, b)]))])) as Record<BrokerComparado, Record<StrategyId, Calif>>;
   // Cadenas que falten para el contrato (por ejemplo, un vencimiento semanal), cada una con su broker

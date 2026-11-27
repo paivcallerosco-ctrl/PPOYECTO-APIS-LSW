@@ -41,6 +41,8 @@ export interface DatosReales {
   /** true mientras llegan calendario, actividad y fundamentales (se cargan después de lo principal). */
   cargandoExtras?: boolean;
   cadenas: Record<string, Contrato[]>;
+  /** Cuándo se descargaron (ms). Sirve para avisar si vienen guardados del navegador (lib/guardadoLocal.ts). */
+  descargadoEn?: number;
 }
 
 // MIN_VELAS = 60 [Equipo]: mínimo de días para analizar. La media más larga de la gráfica es la de 50 días;

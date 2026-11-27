@@ -50,6 +50,9 @@ import { leerOCC } from '../utils/occ.js';
 //     que a 30 días y σ ≈ 25 % da 0.8 × 0.25 × 0.287 ≈ 5.7 %; 4 % es un piso barato para filtrar por capital.
 const TOP = 5;
 const FINALISTAS = 10;
+// Si con las 10 primeras no salen 5 recomendadas, se siguen revisando de 4 en 4 hasta MAX_REVISAR [Equipo]
+// (antes, si las 10 fallaban por spread o por IV > HV, la estrategia salía vacía aunque hubiera más candidatas).
+const MAX_REVISAR = 30;
 const CONCURRENCIA = 4;          // cadenas pedidas a la vez
 const MIN_BARRAS = 30;           // para HV de 20 días con holgura
 const TASA_LIBRE_RIESGO = 0.05;
@@ -336,13 +339,13 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
     const rHv = rango(alcanzan, (a) => a.hv_ref);
     const rPark = rango(alcanzan, (a) => a.parkinson20);
     const rLiq = rango(alcanzan, (a) => a.volumen_dolar_20d);
-    const finalistas = [...alcanzan]
+    const ordenadas = [...alcanzan]
         .sort((a, b) => (0.5 * rHv(b) + 0.3 * rPark(b) + 0.2 * rLiq(b)) - (0.5 * rHv(a) + 0.3 * rPark(a) + 0.2 * rLiq(a)))
-        .slice(0, FINALISTAS);
+        .slice(0, MAX_REVISAR);
 
     // PASO 4 · Straddle real de cada finalista (objeto `e`), de 4 en 4 (CONCURRENCIA). Si falla → descartadas con su motivo.
-    
-    const resultados = await enLotes(finalistas, CONCURRENCIA, async (a) => {
+    // Primero las FINALISTAS; si no se juntan TOP que pasen capital y HV > IV, se revisan más (hasta MAX_REVISAR).
+    const revisar = async (a) => {
         try {
             const e = await evaluarFinalista(a, broker);
 
@@ -358,7 +361,16 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
 
             return null;
         }
-    });
+    };
+    // ¿Pasaría los filtros 5a y 5b? (para saber si hay que seguir revisando)
+    const ventajaDe = ({ a, e }) => a.hv_ref / e.ivProm - 1;
+    const pasa = (r) => Boolean(r) && !(poder_compra != null && r.e.prima > poder_compra) && ventajaDe(r) > 0;
+    const resultados = await enLotes(ordenadas.slice(0, FINALISTAS), CONCURRENCIA, revisar);
+    let siguiente = FINALISTAS;
+    while (resultados.filter(pasa).length < TOP && siguiente < ordenadas.length) {
+        resultados.push(...(await enLotes(ordenadas.slice(siguiente, siguiente + CONCURRENCIA), CONCURRENCIA, revisar)));
+        siguiente += CONCURRENCIA;
+    }
 
     // PASO 5a · Con el precio REAL del straddle (e.prima = (call + put) × 100) se revisa otra vez que quepa
     const candidatasConCapital = resultados.filter(Boolean).filter(({ a, e }) => {
@@ -508,7 +520,7 @@ export const recomendarGammaScalping = async ({ universo, spots, barras, poder_c
             + 'opciones con spread angosto y una acción cada vez más movida. Cada empresa trae su contrato, la cobertura inicial '
             + 'y los precios en los que toca rebalancear.',
         acciones_con_datos: acciones.length,
-        finalistas: finalistas.map((a) => a.ticker),
+        finalistas: ordenadas.slice(0, siguiente).map((a) => a.ticker),
         empresas,
         descartadas,
     };

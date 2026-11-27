@@ -344,7 +344,7 @@ export default function StrategyScreenerPage() {
                 return (
                   <button key={e.id} type="button" role="tab" aria-selected={activa} className={`contrato-tab ${activa ? 'on' : ''}`}
                     onClick={() => elegirEstrategia(e.id, tabla)} title={descartada && !tabla ? descartada.motivo : undefined}>
-                    <Semaforo s={semaforo(tabla?.ev ?? null, { descartada: descartada && !tabla ? descartada.motivo : null, error: tabla?.error })} />
+                    <Semaforo s={semaforo(tabla?.ev ?? null, { descartada: descartada && !tabla ? descartada.motivo : null, error: tabla?.error, avisoCapital: tabla?.fila.avisoCapital })} />
                     <i style={{ background: e.color }} />
                     <span className="nom">{e.nombre}</span>
                     {tabla?.ev
@@ -365,7 +365,7 @@ export default function StrategyScreenerPage() {
           {rec.error && <p className="down" style={{ margin: '8px 12px 0', fontSize: 12 }}>No se pudo consultar el recomendador: {rec.error}</p>}
           {/* Semáforo de la estrategia elegida con su motivo (en rojo si no cumple) */}
           {seleccion.ticker === ticker && (() => {
-            const s = semaforo(ev, { descartada: sinContrato?.motivo ?? null });
+            const s = semaforo(ev, { descartada: sinContrato?.motivo ?? null, avisoCapital: seleccion.fila?.avisoCapital });
             return s ? <div className="semaforo-linea" role="status"><Semaforo s={s} detalle /></div> : null;
           })()}
           <div className="contrato-cuerpo">
@@ -386,7 +386,12 @@ export default function StrategyScreenerPage() {
               ? <ScoreBreakdown ev={ev} config={config} />
               : <section className="panel" aria-label="Desglose de la calificación"><p className="muted" style={{ margin: 12, fontSize: 12.5 }}>Aquí aparece cómo se calificó el contrato con los cores.</p></section>}
           </div>
-          {ev && aSel && <ProximosDias plan={ev.plan} calendario={aSel.calendario} />}
+          {ev && aSel && seleccion.fila?.override && (
+            <ProximosDias a={aSel} estrategia={seleccion.estrategia} override={{ ...seleccion.fila.override, ...override }} calendario={aSel.calendario}
+              // Precio esperado de cada día = camino central de la proyección de velas (solo si es la misma empresa de la gráfica)
+              precios={seleccion.ticker === ticker && proyeccion?.velas.length ? Object.fromEntries(proyeccion.velas.map((v) => [v.fecha, v.c])) : null}
+              onUsarStrike={(k) => setOverride((x) => ({ ...x, strikePrincipal: k }))} strikeCentro={seleccion.fila.override.strikePrincipal ?? null} />
+          )}
         </section>}
 
         {a && <Bitacora a={a} visibles={visibles} resaltado={resaltado} onResaltar={setResaltado} />}

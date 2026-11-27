@@ -23,6 +23,11 @@ const TOP_MAX = 20;
 // La del corto (30-45 días) está en pmcc.utils.js porque también la usa rolar.
 // LEAPS: vencimiento entre 365 y 900 días, objetivo 365 [Práctica]: LEAPS = "Long-term Equity AnticiPation Securities", > 1 año.
 const VENTANA_LEAPS = { desde: 365, hasta: 900, objetivo: 365 };
+// Ventana AMPLIA del corto, solo para cuando el optimizador escoge la fecha solo [Equipo]: muchas acciones solo tienen
+// vencimientos MENSUALES y hay semanas en que ninguno cae entre 30 y 45 días (ej. 26-nov: 18-dic = 22 d y 15-ene = 50 d),
+// y el PMCC no encontraba nada. Primero se busca en VENTANA_CORTO (30-45); si no hay fecha con precio, en 21-60 días,
+// la más cercana a 35. El rol de la call corta (pmcc.service.js) sigue usando VENTANA_CORTO sin cambios.
+const VENTANA_CORTO_AMPLIA = { desde: 21, hasta: 60, objetivo: VENTANA_CORTO.objetivo };
 
 // Filtros de candidatos (se pueden cambiar desde el body en "filtros")
 // FILTROS [Práctica / Equipo]: LEAPS delta 0.80 (mín. de pmcc.utils.js, máx. 0.95; arriba de 0.95 es casi como comprar acciones caras);
@@ -62,7 +67,7 @@ const fechaValida = (f, campo) => {
 // Con `vencimiento` pide esa fecha; con `ventana` pide el rango de días y se queda con la fecha que tenga contratos
 // con precio y esté más cerca del objetivo. Regresa { fecha, contratos }.
 // cargarCalls: si no dan fecha, busca dentro de la ventana la fecha con contratos con precio más cercana al objetivo.
-const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales }) => {
+const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales, amplia = null }) => {
     if (Array.isArray(manuales)) {
         return {
             fecha: vencimiento,
@@ -89,9 +94,14 @@ const cargarCalls = async ({ broker, ticker, vencimiento, ventana, manuales }) =
     const fechas = [...new Set(todos.flatMap((c) => (conPrecio(c) ? [c.fecha_vencimiento] : [])))]
         .sort((a, b) => Math.abs(diasHasta(a) - ventana.objetivo) - Math.abs(diasHasta(b) - ventana.objetivo));
 
-    if (!fechas.length) return { fecha: null, contratos: [] };
+    // Sin fechas con precio en la ventana normal: se intenta la amplia (solo si se pidió)
+    if (!fechas.length && amplia) return cargarCalls({ broker, ticker, ventana: amplia });
+    if (!fechas.length) return { fecha: null, contratos: [], alternativas: [] };
 
-    return { fecha: fechas[0], contratos: todos.filter((c) => c.fecha_vencimiento === fechas[0]) };
+    // alternativas = las demás fechas con precio (de la más cercana al objetivo a la más lejana), por si en la primera
+    // ningún contrato pasa delta y spread
+    const alternativas = fechas.map((f) => ({ fecha: f, contratos: todos.filter((c) => c.fecha_vencimiento === f) }));
+    return { fecha: fechas[0], contratos: alternativas[0].contratos, alternativas };
 };
 
 // Normaliza a 0..1 dentro del grupo de combinaciones válidas (invertir = menos es mejor)
@@ -134,26 +144,38 @@ export const optimizar = async (body = {}) => {
     if (!(spot > 0)) throw boom.badGateway('No se pudo obtener el precio del subyacente; mándalo en precio_subyacente.');
 
     const [cadenaShort, cadenaLeaps] = await Promise.all([
-        cargarCalls({ broker, ticker, vencimiento: vencShort, ventana: VENTANA_CORTO, manuales: body.contratos_short }),
+        cargarCalls({ broker, ticker, vencimiento: vencShort, ventana: VENTANA_CORTO, manuales: body.contratos_short, amplia: VENTANA_CORTO_AMPLIA }),
         cargarCalls({ broker, ticker, vencimiento: vencLeaps, ventana: VENTANA_LEAPS, manuales: body.contratos_leaps }),
     ]);
 
-    const callsShort = cadenaShort.contratos;
-    const callsLeaps = cadenaLeaps.contratos;
-    const fechaShort = cadenaShort.fecha;
-    const fechaLeaps = cadenaLeaps.fecha;
-
-    const leaps = candidatos(callsLeaps, {
+    const filtrarLeaps = (calls) => candidatos(calls, {
         min: f.leaps_delta_min, max: f.leaps_delta_max, objetivo: f.leaps_delta_objetivo,
         spreadMax: f.spread_max, limite: f.max_leaps,
         filtroExtra: (c) => c.strike < spot, // el LEAPS debe estar dentro del dinero
     });
-
-    const cortos = candidatos(callsShort, {
+    const filtrarCortos = (calls) => candidatos(calls, {
         min: f.corto_delta_min, max: f.corto_delta_max, objetivo: f.corto_delta_objetivo,
         spreadMax: f.spread_max, limite: f.max_cortos,
         filtroExtra: (c) => c.strike > spot, // el corto debe estar fuera del dinero
     });
+    // Con fechas automáticas: si en la fecha más cercana al objetivo ningún contrato pasa delta y spread, se prueba la
+    // siguiente fecha con precio (antes se rendía con la primera y el PMCC salía vacío con el mercado cerrado).
+    const primeraQueSirve = (cadena, filtrar) => {
+        for (const alt of cadena.alternativas ?? []) {
+            const c = filtrar(alt.contratos);
+            if (c.length) return { fecha: alt.fecha, contratos: alt.contratos, cand: c };
+        }
+        return { fecha: cadena.fecha, contratos: cadena.contratos, cand: filtrar(cadena.contratos) };
+    };
+    const elegidaShort = primeraQueSirve(cadenaShort, filtrarCortos);
+    const elegidaLeaps = primeraQueSirve(cadenaLeaps, filtrarLeaps);
+
+    const callsShort = elegidaShort.contratos;
+    const callsLeaps = elegidaLeaps.contratos;
+    const fechaShort = elegidaShort.fecha;
+    const fechaLeaps = elegidaLeaps.fecha;
+    const leaps = elegidaLeaps.cand;
+    const cortos = elegidaShort.cand;
 
     const resumenDatos = {
         venc_short: fechaShort,
@@ -168,7 +190,7 @@ export const optimizar = async (body = {}) => {
     if (!leaps.length || !cortos.length) {
         throw boom.badData(
             !fechaShort || !fechaLeaps
-                ? 'No hay vencimientos con precio en las ventanas automáticas (corto a 30-45 días, LEAPS a más de 1 año); ¿mercado cerrado?'
+                ? 'No hay vencimientos con precio en las ventanas automáticas (corto a 21-60 días, LEAPS a más de 1 año); ¿mercado cerrado?'
                 : 'No hay candidatos con precio y delta en esos vencimientos (¿mercado cerrado o vencimiento sin contratos?).',
             resumenDatos
         );

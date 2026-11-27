@@ -39,7 +39,17 @@ const c1 = (x: number) => (Math.floor(x * 10) / 10).toFixed(1);
  * Semáforo de una estrategia. ev = su evaluación (null si no hay contrato). descartada = motivo del recomendador
  * cuando no encontró contrato; error = por qué no llegaron los datos. Regresa null mientras todavía se califica.
  */
-export const semaforo = (ev: Evaluacion | null, extra: { descartada?: string | null; error?: string | null } = {}): Semaforo | null => {
+export const semaforo = (ev: Evaluacion | null, extra: { descartada?: string | null; error?: string | null; avisoCapital?: string | null } = {}): Semaforo | null => {
+  const s = semaforoBase(ev, extra);
+  // Contrato que NO cabe en el poder de compra de tu cuenta: nunca verde (el broker rechazaría la orden). Si ya era
+  // amarillo se agrega el aviso; el rojo se queda rojo.
+  if (s && extra.avisoCapital && s.luz !== 'ROJO') {
+    return { luz: 'AMARILLO', titulo: 'Cumple con advertencias', motivo: s.luz === 'VERDE' ? `no cabe en tu cuenta: ${extra.avisoCapital}` : `${s.motivo} · no cabe en tu cuenta: ${extra.avisoCapital}` };
+  }
+  return s;
+};
+
+const semaforoBase = (ev: Evaluacion | null, extra: { descartada?: string | null; error?: string | null } = {}): Semaforo | null => {
   const U = UMBRALES_SEMAFORO;
   if (!ev) {
     if (extra.descartada) return { luz: 'ROJO', titulo: 'No cumple', motivo: extra.descartada };

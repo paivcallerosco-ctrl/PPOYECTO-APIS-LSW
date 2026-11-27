@@ -23,6 +23,8 @@ export interface FilaRecomendada {
   body: Record<string, any> | null;
   /** Por qué la recomienda o por qué no (texto del backend). */
   motivo: string;
+  /** Si el contrato no cabe en el poder de compra de TU cuenta: el aviso del backend (el semáforo baja a amarillo). */
+  avisoCapital?: string | null;
 }
 
 const fecha = (x: unknown): string | null => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x) ? x.slice(0, 10) : null);
@@ -74,6 +76,7 @@ export const filaDeRecomendacion = (estrategia: StrategyId, e: Recomendacion): F
     override,
     body: override ? e.body_para_guardar ?? null : null,
     motivo: `${e.motivo ?? ''}${aviso}`.trim(),
+    avisoCapital: typeof e.aviso_capital === 'string' && e.aviso_capital ? e.aviso_capital : null,
   };
 };
 

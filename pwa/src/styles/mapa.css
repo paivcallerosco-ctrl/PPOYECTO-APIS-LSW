@@ -140,7 +140,10 @@
   content: ''; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%;
   background: #f2f5f9; box-shadow: 0 0 0 2px #0b0e13;
 }
-.mapa-punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f2f5f9; box-shadow: 0 0 0 2px #0b0e13; vertical-align: middle; }
+.mapa-punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f2f5f9; box-shadow: 0 0 0 2px #0b0e13; vertical-align: middle; margin: 0 5px 0 4px; }
+/* Punto del color del semáforo (mismos colores que .semaforo en app.css), con borde claro para verse sobre verde o rojo */
+.mapa-cuadro.reco.reco-VERDE::after, .mapa-punto.reco-VERDE { background: #2fbf71; box-shadow: 0 0 0 2px #0b0e13, 0 0 0 3px #f2f5f9; }
+.mapa-cuadro.reco.reco-AMARILLO::after, .mapa-punto.reco-AMARILLO { background: #f0b429; box-shadow: 0 0 0 2px #0b0e13, 0 0 0 3px #f2f5f9; }
 
 .mreco { flex: 1 1 340px; min-width: 0; max-width: 460px; display: flex; flex-direction: column; }
 .mreco-cab { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }

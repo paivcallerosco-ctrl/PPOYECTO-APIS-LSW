@@ -88,8 +88,9 @@ export default function MapaPage({ onAbrir, config }: Props) {
   const solicitudMapa = useRef<AbortController | null>(null);
   const [ancho, setAncho] = useState(1000);
   const seccionEstrategias = useRef<HTMLDivElement>(null);
-  // Empresas con al menos una recomendación (el panel de la derecha las avisa; el mapa las marca con un punto)
-  const [recomendadas, setRecomendadas] = useState<Set<string>>(new Set());
+  // Empresas que pasan (las mismas que quedan arriba en el panel de la derecha) con su mejor luz: el mapa las marca
+  // con un punto verde o amarillo
+  const [recomendadas, setRecomendadas] = useState<Map<string, 'VERDE' | 'AMARILLO'>>(new Map());
 
   // Preparar contrato: si el broker de la estrategia no es el activo, se cambia (eso recarga la app) y el Screener
   // abre la empresa y la estrategia desde el enlace #/screener?ticker=…&estrategia=…
@@ -190,7 +191,7 @@ export default function MapaPage({ onAbrir, config }: Props) {
       {datos?.aviso_proveedor && <p className="api-msg" role="status">{datos.aviso_proveedor}</p>}
       {datos?.simulado && <p className="api-msg err" role="alert"><b>WEBULL SIMULADO:</b> los precios, porcentajes y volúmenes de este mapa son inventados para pruebas. No tomes decisiones financieras con ellos.</p>}
 
-      <p className="mapa-ayuda muted">Clic en una empresa para preparar su contrato en el Screener · <span className="mapa-punto" aria-hidden="true" /> = tiene recomendación · las estrategias de cada empresa están abajo del mapa.</p>
+      <p className="mapa-ayuda muted">Clic en una empresa para preparar su contrato en el Screener · <span className="mapa-punto reco-VERDE" aria-hidden="true" /> recomendación que cumple · <span className="mapa-punto reco-AMARILLO" aria-hidden="true" /> cumple con advertencias (las mismas del panel de la derecha) · las estrategias de cada empresa están abajo del mapa.</p>
       <div className="mapa-cuerpo">
       <div className="mapa-izq">
       <div className="mapa-lienzo" ref={caja} style={{ height: alto }} onMouseLeave={() => setHover(null)}>
@@ -204,13 +205,14 @@ export default function MapaPage({ onAbrir, config }: Props) {
               const fuente = Math.max(9, Math.min(28, Math.sqrt(area) / 4.2));
               const resaltado = q && c.dato.ticker.startsWith(q);
               const seleccionado = c.dato.ticker === tickerSeleccionado;
-              const conReco = recomendadas.has(c.dato.ticker);
+              const luzReco = recomendadas.get(c.dato.ticker.toUpperCase());
+              const conReco = Boolean(luzReco);
               return (
-                <button key={c.dato.ticker} type="button" className={`mapa-cuadro${resaltado ? ' resaltado' : ''}${seleccionado ? ' seleccionado' : ''}${q && !resaltado ? ' apagado' : ''}${conReco ? ' reco' : ''}`}
+                <button key={c.dato.ticker} type="button" className={`mapa-cuadro${resaltado ? ' resaltado' : ''}${seleccionado ? ' seleccionado' : ''}${q && !resaltado ? ' apagado' : ''}${luzReco ? ` reco reco-${luzReco}` : ''}`}
                   style={{ left: c.x - s.x, top: c.y - s.y, width: Math.max(c.w - 1, 0), height: Math.max(c.h - 1, 0), background: colorDe(ch, tope) }}
                   onClick={() => onAbrir(c.dato.ticker)}
                   onMouseMove={(ev) => { const r = caja.current!.getBoundingClientRect(); setHover({ e: c.dato, x: ev.clientX - r.left, y: ev.clientY - r.top }); }}
-                  aria-label={`${c.dato.ticker} ${c.dato.nombre}: ${pct(ch)} en ${nombrePeriodo}${conReco ? ', tiene recomendación' : ''}. Abrir en el Screener para preparar el contrato`}>
+                  aria-label={`${c.dato.ticker} ${c.dato.nombre}: ${pct(ch)} en ${nombrePeriodo}${conReco ? `, tiene recomendación ${luzReco === 'VERDE' ? 'que cumple' : 'con advertencias'}` : ''}. Abrir en el Screener para preparar el contrato`}>
                   {c.w > 26 && c.h > 16 && <span className="t" style={{ fontSize: fuente }}>{c.dato.ticker}</span>}
                   {c.w > 40 && c.h > 32 && <span className="p" style={{ fontSize: Math.max(9, fuente * 0.62) }}>{pct(ch)}</span>}
                 </button>

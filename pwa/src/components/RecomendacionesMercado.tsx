@@ -34,7 +34,8 @@ interface Props {
   /** Abre el Screener con la empresa y la estrategia (contrato del recomendador precargado). */
   onAbrir: (ticker: string, estrategia: StrategyId) => void;
   /** Avisa al mapa qué empresas tienen recomendación, para marcarlas con un punto. */
-  onTickers?: (tickers: Set<string>) => void;
+  /** Le dice al mapa qué empresas pasan (las mismas que quedan arriba en este panel) y su mejor luz */
+  onTickers?: (luces: Map<string, 'VERDE' | 'AMARILLO'>) => void;
   /** Configuración de los cores del Screener (pesos y encendidos) para que la calificación sea la misma. */
   config?: Record<string, CoreConfig>;
 }
@@ -84,22 +85,17 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
     return () => ctrl.abort();
   }, [version]);
 
-  // Le dice al mapa qué tickers tienen al menos una recomendación
-  useEffect(() => {
-    if (!onTickers) return;
-    const s = new Set<string>();
-    for (const e of ESTRATEGIAS) for (const x of datos?.[e.id]?.empresas ?? []) s.add(x.ticker);
-    onTickers(s);
-  }, [datos]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Empresas que se califican: las 5 de cada estrategia, sin repetir, empezando por la estrategia abierta
   const listaDe = (id: StrategyId) => (datos?.[id]?.empresas ?? []).slice(0, MAXIMO);
   const orden = abierta ? [abierta, ...ESTRATEGIAS.map((e) => e.id).filter((id) => id !== abierta)] : ESTRATEGIAS.map((e) => e.id);
   const tickers = [...new Set(orden.flatMap((id) => listaDe(id).map((x) => String(x.ticker).toUpperCase())))];
   const clave = tickers.join(',');
 
-  // Datos reales de esas empresas (mismo almacén y caché que el Screener; se piden de 3 en 3)
+  // Datos reales de esas empresas (mismo almacén y caché que el Screener; se piden de 6 en 6)
   const mercado = useMercadoVarios(tickers, tickers.length > 0);
+  // Antigüedad de los datos: si vienen guardados del navegador (lib/guardadoLocal.ts) pueden tener unos minutos
+  const masViejo = Math.min(...tickers.map((t) => mercado[t]?.datos?.descargadoEn ?? Infinity));
+  const minutosDatos = Number.isFinite(masViejo) ? Math.floor((Date.now() - masViejo) / 60_000) : 0;
 
   // Contrato en modo EMPRESA de cada una (misma petición y caché que el Screener), de 3 en 3
   useEffect(() => {
@@ -149,7 +145,7 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
     // Todavía llegan datos (financieros, noticias, calendario o la cadena del vencimiento del contrato): la luz se
     // pone hasta que estén completos, para no mostrar un amarillo de "cores sin datos" que luego cambia.
     if (st.datos.cargandoExtras || ev.plan.faltanCadenas.length) return { ev, s: null, texto: 'calificando…', pendiente: true };
-    return { ev, s: semaforo(ev), texto: '' };
+    return { ev, s: semaforo(ev, { avisoCapital: fila.avisoCapital }), texto: '' };
   };
 
   const PEND: Calif = { ev: null, s: null, texto: 'calificando…' };
@@ -165,6 +161,22 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
     const rojas = conC.filter(({ c }) => c.s?.luz === 'ROJO');
     return [e.id, { lista, conC, pasan, pendientes, rojas, terminado: pendientes.length === 0 }];
   })) as Record<StrategyId, { lista: EmpresaRecomendada[]; conC: { x: EmpresaRecomendada; c: Calif }[]; pasan: { x: EmpresaRecomendada; c: Calif }[]; pendientes: { x: EmpresaRecomendada; c: Calif }[]; rojas: { x: EmpresaRecomendada; c: Calif }[]; terminado: boolean }>;
+
+  // Le dice al mapa qué empresas marcar: SOLO las que pasan las reglas y los cores (las mismas que quedan arriba en
+  // este panel), con su mejor luz entre sus estrategias (verde gana a amarillo). Antes se marcaban todas las que
+  // proponía el backend, también las rojas y las que ni se calificaban, y el mapa no coincidía con el panel.
+  const lucesMapa = new Map<string, 'VERDE' | 'AMARILLO'>();
+  for (const e of ESTRATEGIAS) {
+    for (const { x, c } of repartos[e.id].pasan) {
+      const t = String(x.ticker).toUpperCase();
+      const luz = c.s?.luz === 'VERDE' ? 'VERDE' : 'AMARILLO';
+      if (luz === 'VERDE' || !lucesMapa.has(t)) lucesMapa.set(t, luz);
+    }
+  }
+  const claveMapa = [...lucesMapa].map(([t, l]) => `${t}:${l}`).sort().join(',');
+  useEffect(() => {
+    onTickers?.(new Map(lucesMapa));
+  }, [claveMapa]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Luz del encabezado de una estrategia (resumen de sus empresas); null mientras se califica. */
   const luzEstrategia = (id: StrategyId, nombre: string): SemaforoT | null => {
@@ -198,6 +210,11 @@ export default function RecomendacionesMercado({ onAbrir, onTickers, config }: P
         <div>
           <h2>Recomendaciones</h2>
           <p className="muted">Clic en una estrategia para ver sus empresas; clic en una empresa para abrirla en el Screener con el contrato listo.</p>
+          {minutosDatos >= 1 && (
+            <p className="muted" style={{ fontSize: 11.5 }} title="Guardados en tu navegador para cargar al instante; se descargan de nuevo solos a los 10 minutos.">
+              Datos de las empresas de hace {minutosDatos} min.
+            </p>
+          )}
         </div>
         <button type="button" className="ghost" onClick={actualizar} disabled={cargando}>
           {cargando ? 'Consultando…' : 'Actualizar'}

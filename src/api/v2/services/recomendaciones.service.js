@@ -22,7 +22,7 @@ import Etiqueta from '../models/Etiqueta.js';
 import { SP500_FALLBACK } from '../utils/sp500.js';
 import { obtenerUniversoAuto } from './universo.service.js';
 import { etiquetaBroker, getBrokerDatos as getBroker } from './brokers/index.js'; // datos completos + respaldo de Alpaca
-import { obtenerContexto } from '../../../middlewares/contexto.middleware.js';
+import { obtenerContexto, conContexto } from '../../../middlewares/contexto.middleware.js';
 import config from '../../../config/config.js';
 import { recomendarPMCC } from './pmccRecomendar.service.js';
 import { recomendarGammaScalping } from './gammaScalpingRecomendar.service.js';
@@ -31,6 +31,7 @@ import { recomendarRatio } from './ratioRecomendar.service.js';
 import { noticiasPorTicker, efectoEnEstrategia } from './noticias.service.js';
 import { analizarTecnico, efectoTecnicoEnEstrategia } from '../quant/resumenTecnico.js';
 import { BARRAS_INDICADORES, DIAS_CALENDARIO_INDICADORES } from '../quant/parametrosIndicadores.js';
+import { precalentarEmpresas, tickersDelPanel } from './precalentarEmpresas.service.js';
 
 // VIGENCIA [Equipo]: con mercado abierto los datos sirven 5 minutos (los precios se mueven); con mercado cerrado, 60 minutos.
 const MINUTO = 60 * 1000;
@@ -329,8 +330,34 @@ const actualizar = () => {
     return m.enCurso;
 };
 
+// ---------- Precalentado (para que nadie espere el primer cálculo de ~1 minuto) ----------
+// Al arrancar el servidor se calculan las recomendaciones de Alpaca en segundo plano, y mientras alguien las haya
+// pedido en los últimos USO_RECIENTE_MS se vuelven a calcular solas cuando vencen (5 min con mercado abierto, 60 min
+// cerrado). Así, al abrir Mercado, la respuesta sale de memoria al instante. Si nadie las usa, no se gastan peticiones.
+const USO_RECIENTE_MS = 30 * MINUTO;
+let ultimoUso = 0;
+let reloj = null;
+export const precalentarRecomendaciones = () => {
+    if (reloj) return;
+    // Además de las recomendaciones, deja listos los datos de las empresas que va a calificar el panel de Mercado
+    // (precalentarEmpresas.service.js): al abrir Mercado salen de memoria en vez de esperar turno con Alpaca.
+    const enSegundoPlano = () => conContexto({ broker: 'alpaca' }, () => actualizar())
+        .then((r) => precalentarEmpresas(tickersDelPanel(r)))
+        .then((p) => console.log(`recomendaciones: listas en memoria (${p.empresas} empresas precalentadas, ${p.peticiones} consultas, ${p.fallas} fallidas)`))
+        .catch((error) => console.warn(`recomendaciones: falló el precalentado: ${error.message}`));
+    ultimoUso = Date.now();
+    enSegundoPlano();
+    reloj = setInterval(() => {
+        const m = memorias.get('alpaca');
+        const vencida = !m?.memoria || Date.now() >= new Date(m.memoria.proxima_actualizacion).getTime();
+        if (vencida && !m?.enCurso && Date.now() - ultimoUso < USO_RECIENTE_MS) enSegundoPlano();
+    }, MINUTO);
+    reloj.unref?.();
+};
+
 // obtenerLibre: primera vez o ?refrescar=true → espera el cálculo; si ya hay memoria vencida → responde lo guardado y recalcula atrás.
 const obtenerLibre = async (refrescar) => {
+    ultimoUso = Date.now();
     // Primera vez (o refresco pedido): hay que esperar el cálculo
     const m = memoriaDe();
     if (!m.memoria || refrescar) return { ...(await actualizar()), desde_memoria: false };
