@@ -42,21 +42,21 @@ Cada tema está explicado paso a paso en Evernote. **Estas son las notas finales
 
 | # | Nota | Enlace |
 | :--- | :--- | :--- |
-| 1.1 | OpenSpec: desarrollo dirigido por especificaciones | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.2 | Arquitectura del proyecto y cómo levantarlo | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.3 | Autenticación, usuarios y contexto de cada petición | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.4 | Motor F0: Black-Scholes, binomial, IV y multipierna | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.5.1 | The Wheel: la estrategia y su API | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.5.2 | The Wheel: recomendador y flujo en la interfaz | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.5.3 | PMCC: Poor Man's Covered Call | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.5.4 | Ratio Spread y Backspread | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.5.5 | Gamma Scalping | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.5.6 | Coberturas: Protective Put y Collar | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.6.1 | Mercado y recomendaciones | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.6.2 | Screener: análisis de una empresa | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.6.3 | Los 13 cores: cómo se califica un contrato | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.7 | Brokers: Alpaca, Webull e Interactive Brokers | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
-| 1.8 | Seguridad de las órdenes y pruebas | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.1 | OpenSpec: desarrollo dirigido por especificaciones | [Abrir nota](https://share.evernote.com/note/b21fee8c-60e3-1ebc-30cd-2a1e596871c4) |
+| 1.2 | Arquitectura del proyecto y cómo levantarlo | [Abrir nota](https://share.evernote.com/note/ee55ef0f-5707-5651-08a7-3733316d44b0) |
+| 1.3 | Autenticación, usuarios y contexto de cada petición | [Abrir nota](https://share.evernote.com/note/2fc18ce2-ba06-0893-0925-43126d0c642d) |
+| 1.4 | Motor F0: Black-Scholes, binomial, IV y multipierna | [Abrir nota](https://share.evernote.com/note/f24b35d2-8b86-5439-d46b-cc90c3a98678) |
+| 1.5.1 | The Wheel: la estrategia y su API | [Abrir nota](https://share.evernote.com/note/353e16ac-1fbc-163d-6a45-19492b70a534) |
+| 1.5.2 | The Wheel: recomendador y flujo en la interfaz | [Abrir nota](https://share.evernote.com/note/8b2cbffc-16b0-ad53-0f41-54de761f3579) |
+| 1.5.3 | PMCC: Poor Man's Covered Call | [Abrir nota](https://share.evernote.com/note/12823594-5afb-d11a-4c5b-a52ff3e3319d) |
+| 1.5.4 | Ratio Spread y Backspread | [Abrir nota](https://share.evernote.com/note/d07280bc-7a81-7a13-fc06-824187b5c056) |
+| 1.5.5 | Gamma Scalping | [Abrir nota](https://share.evernote.com/note/1ee73031-55df-d867-95ce-1e6c4acbaaf6) |
+| 1.5.6 | Coberturas: Protective Put y Collar | [Abrir nota](https://share.evernote.com/note/3bc01d49-0376-a1b3-0c4c-799a5130e2b7) |
+| 1.6.1 | Mercado y recomendaciones | [Abrir nota](https://share.evernote.com/note/2c66adc2-9e0a-e496-96d8-3d1e6c378f6e) |
+| 1.6.2 | Screener: análisis de una empresa | [Abrir nota](https://share.evernote.com/note/00a0a544-cb27-6023-ab0a-08c228fb8d8c) |
+| 1.6.3 | Los 13 cores: cómo se califica un contrato | [Abrir nota](https://share.evernote.com/note/1d25f0b1-09af-9f1e-acf8-326ab5e8c9e6) |
+| 1.7 | Brokers: Alpaca, Webull e Interactive Brokers | [Abrir nota](https://share.evernote.com/note/1f38e92f-614f-796c-4a8c-4557a7b82443) |
+| 1.8 | Seguridad de las órdenes y pruebas | [Abrir nota](https://share.evernote.com/note/02b562d8-af40-ea65-a1ac-8662a86bc7fa) |
 
 > Para sacar el enlace en Evernote: abre la nota → **Compartir** → **Copiar enlace** (con acceso de lectura) y pégalo en lugar de `PEGA_AQUI_EL_ENLACE_DE_EVERNOTE`.
 
