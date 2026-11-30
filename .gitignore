@@ -18,3 +18,12 @@ Thumbs.db
 # Editor y herramientas locales
 .vscode/
 .claude/settings.local.json
+
+# Entregas, respaldos y archivos generados por herramientas (no son código del proyecto)
+Claude outputs/
+*.zip
+*.rar
+*.bak
+.test-build/
+pwa/.test-build/
+node_modules_win/

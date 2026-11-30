@@ -1,23 +1,121 @@
-## 📊 Evidencia de SDD (Desarrollo guiado por especificaciones)
+# 📈 Options Quant API — Equipo 2 "Balines"
 
-| Componente / API | Implementado con IA | Optimizado Manualmente (Refactor) |
+**Laboratorio de Servicios Web · Ingeniería en Sistemas Computacionales · TecNM campus Tepic · 5A**
+
+API REST (Node.js + Express) y PWA (React + TypeScript) que **recomienda automáticamente las mejores empresas para cuatro
+estrategias de opciones** (The Wheel, PMCC con LEAPS, Ratio Spread / Backspread y Gamma Scalping), califica cada contrato con
+**13 cores** (técnico, volatilidad, noticias, calendario, fundamentales, Monte Carlo, backtest…), proyecta las próximas 2 semanas
+de velas y manda las órdenes a brokers en modo **paper** (Alpaca, Webull e Interactive Brokers).
+
+## 🌎 Overview (English)
+
+*Options Quant API* is a REST API built with Node.js and Express, plus a Progressive Web App built with React and TypeScript.
+It automatically scans about 500 US stocks with listed options and recommends the best candidates for four option strategies:
+**The Wheel** (cash-secured puts and covered calls), the **Poor Man's Covered Call** (a LEAPS call plus a short call),
+**Ratio Spreads / Backspreads**, and **Gamma Scalping** (a long straddle hedged with shares).
+Each suggested contract is scored by 13 independent "cores" (trend, support and resistance, technical indicators, implied vs.
+historical volatility, news, earnings calendar, liquidity, company financials such as the Altman Z-score, a Monte Carlo
+simulation and a historical backtest) and shown with a traffic light: green, yellow or red.
+The app also projects the next two weeks of price candles with a walk-forward backtested model, and evaluates the best entry
+day and strike within the next 15 days. Orders are sent only to paper-trading accounts, with protection against duplicate orders.
+The project was developed with **Spec-Driven Development** (OpenSpec) and is covered by unit, integration and contract tests (Pact).
+
+**Keywords:** options trading · The Wheel · PMCC · LEAPS · ratio spread · backspread · gamma scalping · Black-Scholes ·
+Greeks · implied volatility · Monte Carlo · backtesting · REST API · Express · React · PWA · MongoDB · Supabase · Alpaca · Webull.
+
+## 👥 Equipo
+
+| Integrante | Parte del proyecto |
+| :--- | :--- |
+| Luis | The Wheel (estrategia, recomendador, operación) y posiciones |
+| Erick | PMCC / LEAPS |
+| Ivan | Ratio Spread / Backspread |
+| Kevin | Proyección de velas y resultados de valuación |
+| Sapien | Usuarios (Supabase) |
+| Zaid, Cuate, Silva, Pablo | *(completar con su parte: cores, motor F0, Gamma Scalping, coberturas, etc.)* |
+
+> Completen nombres completos y la parte de cada quien antes de entregar.
+
+## 📒 Notas del proyecto (Evernote)
+
+Cada tema está explicado paso a paso en Evernote. **Estas son las notas finales**; las versiones anteriores se borraron.
+
+| # | Nota | Enlace |
 | :--- | :--- | :--- |
-| **Motor F0** (`valuar.js`) | Fórmulas BS y Binomial básicas. | Se agregaron dividendos (`q`), validación de `p∈[0,1]`, y precisión `cdfNormal`. |
-| **Multi-pierna** (`multipierna.js`) | Cruce de patas CALL/PUT. | Búsqueda de breakevens por bisección, griegas netas y `RangeError` para HTTP 400. |
-| **The Wheel** (`wheel.service.js`) | Estructura de crear/avanzar el ciclo. | Transacciones Mongoose (evita datos huérfanos), costo base ajustado y validación de strikes. |
-| **Gamma Scalping** (`gammaScalping.service.js`) | Endpoint de análisis inicial. | Se validó el body vacío (devolvía 500) y se usó `conMotor` para 400. |
-| **Recomendaciones** (`recomendaciones.service.js`) | Consulta en vivo a Alpaca. | Sistema de caché en memoria (cada 5 min) y filtro por poder de compra. |
-| **Noticias e indicadores** (`noticias.service.js`, `indicadores.js`) | Lectura de noticias e indicadores técnicos. | Clasificación por peso y tono (24 h pesan el doble), efecto por estrategia y validación de RSI/MACD/ADX contra pandas. |
-| **PMCC** (`pmcc.service.js`) | Análisis, optimizador y orden mleg. | Regla ancho > débito acumulado, rol pendiente hasta que Alpaca llena y primas del modelo bloqueadas para ejecutar. |
-| **Ratio Spread** (`ratioSpread*.service.js`) | CRUD de posiciones y patas. | Validación de símbolos OCC contra cada pata y rechazo documentado de patas descubiertas. |
-| **The Wheel: operación** (`wheel.service.js`) | Ejecutar y seguimiento en Alpaca. | Cerrar con la regla del 50 %, rolar con orden mleg y crédito mínimo, detectar asignaciones (OPASN/OPEXP) y costo base con puts rolados. |
-| **Envío sin duplicar** (`ordenSegura.service.js`) | Envío directo de la orden. | Candado atómico en MongoDB + `client_order_id`: comprobado que antes se mandaban 2 órdenes con dos clics. |
-| **Coberturas** (`coberturas.service.js`) | Orden a mercado inmediata. | Rehecho: analizar → BORRADOR → orden límite; exige múltiplos de 100 y las acciones en la cuenta. |
-| **Autenticación y contexto** (`auth.service.js`, `contexto.middleware.js`) | Plan de la Fase 7. | JWT con bcrypt, rutas de escritura protegidas (503 sin secreto), `x-broker` / `x-mode` / `x-database` con AsyncLocalStorage. |
+| 1.1 | OpenSpec: desarrollo dirigido por especificaciones | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.2 | Arquitectura del proyecto y cómo levantarlo | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.3 | Autenticación, usuarios y contexto de cada petición | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.4 | Motor F0: Black-Scholes, binomial, IV y multipierna | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.5.1 | The Wheel: la estrategia y su API | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.5.2 | The Wheel: recomendador y flujo en la interfaz | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.5.3 | PMCC: Poor Man's Covered Call | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.5.4 | Ratio Spread y Backspread | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.5.5 | Gamma Scalping | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.5.6 | Coberturas: Protective Put y Collar | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.6.1 | Mercado y recomendaciones | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.6.2 | Screener: análisis de una empresa | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.6.3 | Los 13 cores: cómo se califica un contrato | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.7 | Brokers: Alpaca, Webull e Interactive Brokers | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
+| 1.8 | Seguridad de las órdenes y pruebas | [Abrir nota](PEGA_AQUI_EL_ENLACE_DE_EVERNOTE) |
 
-# 📈 Options Quant API
+> Para sacar el enlace en Evernote: abre la nota → **Compartir** → **Copiar enlace** (con acceso de lectura) y pégalo en lugar de `PEGA_AQUI_EL_ENLACE_DE_EVERNOTE`.
 
-API RESTful desarrollada en Node.js y Express para la valuación de opciones financieras, gestión de estrategias (The Wheel, PMCC, Ratio Spread, Gamma Scalping) y conexión con el broker **Alpaca** (Paper Trading).
+## 🗂️ Estructura del proyecto
+
+```
+PPOYECTO-APIS-LSW/
+├── src/                          # Backend (Node.js + Express 5, Babel)
+│   ├── index.js                  # Arranque del servidor (puerto 3020) y precalentado de recomendaciones
+│   ├── app.js                    # Express: CORS, límite de peticiones, rutas v1 y v2, Swagger
+│   ├── config/                   # .env, MongoDB (Mongoose) y Supabase
+│   ├── middlewares/              # Contexto (x-broker, x-mode, x-database), token JWT, monitoreo y formato de respuestas
+│   └── api/
+│       ├── v2/                   # ★ API actual (/api/v2)
+│       │   ├── routes/           # Las URLs de cada recurso (el "menú" de la API)
+│       │   ├── controllers/      # Leen la petición y llaman al servicio
+│       │   ├── services/         # Lógica: estrategias, recomendadores, mercado, noticias, órdenes
+│       │   │   └── brokers/      # Adaptadores de Alpaca, Webull (y simulado) e IBKR + fila/memoria de Alpaca
+│       │   ├── quant/            # Matemática pura: Black-Scholes, binomial, IV, multipierna, indicadores
+│       │   ├── models/           # Esquemas de MongoDB (posiciones, PMCC, ratio, gamma, coberturas, IV, empresas…)
+│       │   ├── utils/            # Símbolos OCC, mercado, reglas del PMCC, lista de respaldo del S&P 500
+│       │   └── docs/             # Swagger / OpenAPI
+│       └── v1/                   # Versión anterior (solo /health y /auth); se conserva a propósito (ver LEEME.md)
+├── pwa/                          # Interfaz (React 18 + TypeScript + Vite)
+│   ├── src/
+│   │   ├── pages/                # Mercado (mapa), Screener, Posiciones, Órdenes, Login
+│   │   ├── components/           # Gráfica de velas, panel de cores, semáforo, recomendaciones, tabla de 15 días…
+│   │   ├── lib/                  # Cores, estrategias, Monte Carlo, proyección de velas, entrada a 15 días
+│   │   ├── hooks/                # Descarga y memoria de datos de mercado y recomendaciones
+│   │   ├── services/             # Cliente de la API (screenerApi.ts)
+│   │   └── types/                # Tipos de TypeScript
+│   └── tests/                    # Pruebas de la PWA (npm run pwa:test)
+├── tests/                        # Pruebas del backend: unitarias, integración y contrato (Pact)
+├── openspec/                     # Especificaciones (Spec-Driven Development)
+├── request/                      # Peticiones listas para probar (.http, extensión REST Client)
+├── scripts/                      # Crear usuario, sembrar empresas, limpiar pruebas, Webull simulado
+├── docs/                         # Guías y reportes
+├── pacts/                        # Contratos Pact generados
+├── .github/workflows/            # Pruebas automáticas en cada push (GitHub Actions)
+├── .env.example                  # Plantilla del .env (sin llaves reales)
+└── COMO-CORRER-EL-PROYECTO.md    # Guía de 87 pasos para correrlo desde cero
+```
+
+## ▶️ Cómo correrlo (resumen)
+
+La guía completa, paso a paso (Git, `npm install`, cuentas de MongoDB, Supabase, Alpaca y Webull, `.env`, crear tu cuenta),
+está en **[COMO-CORRER-EL-PROYECTO.md](COMO-CORRER-EL-PROYECTO.md)**.
+
+```powershell
+git clone https://github.com/paivcallerosco-ctrl/PPOYECTO-APIS-LSW.git
+cd PPOYECTO-APIS-LSW
+npm install
+npm run pwa:instalar
+copy .env.example .env      # y llénalo con tus cuentas
+npm run dev                 # terminal 1: backend en http://localhost:3020/api/v2
+npm run pwa                 # terminal 2: PWA en http://localhost:5173
+```
+
+---
 
 ## 🚀 Tecnologías y Arquitectura
 - **Backend:** Node.js 22, Express 5, Babel (ES6).
@@ -38,7 +136,7 @@ API RESTful desarrollada en Node.js y Express para la valuación de opciones fin
    npm install
    ```
 
-2. **Crea tu `.env`** copiando `.env.example` y poniendo tus propios valores.
+2. **Crea tu `.env`** copiando `.env.example` (`copy .env.example .env`) y poniendo tus propios valores.
    **Nunca subas el `.env` al repositorio** (ya está en `.gitignore`) ni pongas llaves reales en `.env.example`.
 
    | Variable | Para qué sirve | Si no la pones |
@@ -157,3 +255,22 @@ El detalle de cada ruta (cuerpo, respuestas y errores) está en Swagger.
 - Un error 500 nunca muestra detalles internos (lo revisa `tests/rutas.unit.test.js`).
 - Las órdenes llevan `client_order_id` y un candado en MongoDB para no mandarse dos veces (Wheel, PMCC, Ratio y Coberturas).
 - Las rutas que guardan o mandan órdenes piden token (`POST /auth`); sin `JWT_SECRET` en el `.env` responden 503, nunca quedan abiertas.
+
+---
+
+## 📊 Evidencia de SDD (Desarrollo guiado por especificaciones)
+
+| Componente / API | Implementado con IA | Optimizado Manualmente (Refactor) |
+| :--- | :--- | :--- |
+| **Motor F0** (`valuar.js`) | Fórmulas BS y Binomial básicas. | Se agregaron dividendos (`q`), validación de `p∈[0,1]`, y precisión `cdfNormal`. |
+| **Multi-pierna** (`multipierna.js`) | Cruce de patas CALL/PUT. | Búsqueda de breakevens por bisección, griegas netas y `RangeError` para HTTP 400. |
+| **The Wheel** (`wheel.service.js`) | Estructura de crear/avanzar el ciclo. | Transacciones Mongoose (evita datos huérfanos), costo base ajustado y validación de strikes. |
+| **Gamma Scalping** (`gammaScalping.service.js`) | Endpoint de análisis inicial. | Se validó el body vacío (devolvía 500) y se usó `conMotor` para 400. |
+| **Recomendaciones** (`recomendaciones.service.js`) | Consulta en vivo a Alpaca. | Memoria por broker (5 min abierto / 60 min cerrado), precalentado al arrancar y aviso de capital por empresa (ya no filtra por el saldo de cada cuenta). |
+| **Noticias e indicadores** (`noticias.service.js`, `indicadores.js`) | Lectura de noticias e indicadores técnicos. | Clasificación por peso y tono (24 h pesan el doble), efecto por estrategia y validación de RSI/MACD/ADX contra pandas. |
+| **PMCC** (`pmcc.service.js`) | Análisis, optimizador y orden mleg. | Regla ancho > débito acumulado, rol pendiente hasta que Alpaca llena y primas del modelo bloqueadas para ejecutar. |
+| **Ratio Spread** (`ratioSpread*.service.js`) | CRUD de posiciones y patas. | Validación de símbolos OCC contra cada pata y rechazo documentado de patas descubiertas. |
+| **The Wheel: operación** (`wheel.service.js`) | Ejecutar y seguimiento en Alpaca. | Cerrar con la regla del 50 %, rolar con orden mleg y crédito mínimo, detectar asignaciones (OPASN/OPEXP) y costo base con puts rolados. |
+| **Envío sin duplicar** (`ordenSegura.service.js`) | Envío directo de la orden. | Candado atómico en MongoDB + `client_order_id`: comprobado que antes se mandaban 2 órdenes con dos clics. |
+| **Coberturas** (`coberturas.service.js`) | Orden a mercado inmediata. | Rehecho: analizar → BORRADOR → orden límite; exige múltiplos de 100 y las acciones en la cuenta. |
+| **Autenticación y contexto** (`auth.service.js`, `contexto.middleware.js`) | Plan de la Fase 7. | JWT con bcrypt, rutas de escritura protegidas (503 sin secreto), `x-broker` / `x-mode` / `x-database` con AsyncLocalStorage. |
