@@ -32,7 +32,8 @@ Greeks · implied volatility · Monte Carlo · backtesting · REST API · Expres
 | Ivan | Ratio Spread / Backspread |
 | Kevin | Proyección de velas y resultados de valuación |
 | Sapien | Usuarios (Supabase) |
-| Zaid, Cuate, Silva, Pablo | *(completar con su parte: cores, motor F0, Gamma Scalping, coberturas, etc.)* |
+| Zaid | Gamma-Scalping (Recomendaciones , ordenes y seguimientos)| 
+|Silva, Pablo | *(completar con su parte: cores, motor F0, coberturas, etc.)* |
 
 > Completen nombres completos y la parte de cada quien antes de entregar.
 
