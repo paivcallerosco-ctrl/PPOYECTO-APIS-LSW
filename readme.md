@@ -24,19 +24,13 @@ The project was developed with **Spec-Driven Development** (OpenSpec) and is cov
 Greeks · implied volatility · Monte Carlo · backtesting · REST API · Express · React · PWA · MongoDB · Supabase · Alpaca · Webull.
 
 ## 👥 Equipo
+Calleros Cortez Pablo
+Duran Castañeda Luis
+Miramontes Huerta Erick
+Rivera Gonzalez Kevin
+Silva Herrera Erick
+Zandoval Jacobo Zaid
 
-| Integrante | Parte del proyecto |
-| :--- | :--- |
-| Calleros Cortez Pablo | *(completar con su parte)* |
-| Duran Castañeda Luis Norberto | The Wheel (estrategia, recomendador, operación) y posiciones |
-| Miramontes Huerta Erick | PMCC / LEAPS |
-| Rivera Gonzalez Kevin | Proyección de velas y resultados de valuación |
-| Sandoval Jacobo Zaid | Gamma Scalping (recomendaciones, órdenes y seguimiento) |
-| Silva Herrera Erick | *(completar con su parte)* |
-| Ivan | Ratio Spread / Backspread |
-| Sapien | Usuarios (Supabase) |
-
-> Falta completar la parte de Pablo y de Erick Silva, y los nombres completos de Ivan y Sapien.
 
 ## 📒 Notas del proyecto (Evernote)
 
