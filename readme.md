@@ -43,6 +43,7 @@ Cada tema está explicado paso a paso en Evernote.
 | 1.3 | Autenticación, usuarios y contexto de cada petición | [Abrir nota](https://share.evernote.com/note/2fc18ce2-ba06-0893-0925-43126d0c642d) |
 | 1.4 | Motor F0: Black-Scholes, binomial, IV y multipierna | [Abrir nota](https://share.evernote.com/note/f24b35d2-8b86-5439-d46b-cc90c3a98678) |
 | 1.5.2 | The Wheel: recomendador y flujo en la interfaz | [Abrir nota](https://share.evernote.com/note/8b2cbffc-16b0-ad53-0f41-54de761f3579) |
+| 1.5.2.1 | Wheel | [Abrir nota](https://share.evernote.com/note/5ddc02e5-6bad-ec36-d67a-259e829a8468) |
 | 1.5.3 | PMCC: Poor Man's Covered Call | [Abrir nota](https://share.evernote.com/note/12823594-5afb-d11a-4c5b-a52ff3e3319d) |
 | 1.5.3.1 | Recomendaciones PMCC: cómo se escogen las mejores empresas | [Abrir nota](https://share.evernote.com/note/f222f230-22dc-b3e1-bcbb-71a9db084d6b) |
 | 1.5.4 | Ratio Spread y Backspread | [Abrir nota](https://share.evernote.com/note/d07280bc-7a81-7a13-fc06-824187b5c056) |
@@ -54,8 +55,7 @@ Cada tema está explicado paso a paso en Evernote.
 | 1.6.3 | Los 13 cores: cómo se califica un contrato | [Abrir nota](https://share.evernote.com/note/1d25f0b1-09af-9f1e-acf8-326ab5e8c9e6) |
 | 1.7 | Brokers: Alpaca, Webull e Interactive Brokers | [Abrir nota](https://share.evernote.com/note/1f38e92f-614f-796c-4a8c-4557a7b82443) |
 | 1.8 | Seguridad de las órdenes y pruebas | [Abrir nota](https://share.evernote.com/note/02b562d8-af40-ea65-a1ac-8662a86bc7fa) |
-| 1.9 | Wheel | [Abrir nota](https://share.evernote.com/note/5ddc02e5-6bad-ec36-d67a-259e829a8468) |
-| 1.10| Cores Monte Carlo y Backtesting | https://share.evernote.com/note/d4b8ad88-b388-510c-93ce-4fa8116a3ee3  |
+| 1.9| Cores Monte Carlo y Backtesting | https://share.evernote.com/note/d4b8ad88-b388-510c-93ce-4fa8116a3ee3  |
 
 ## 🗂️ Estructura del proyecto
 
