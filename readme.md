@@ -30,7 +30,7 @@ Miramontes Huerta Erick
 Rivera Gonzalez Kevin
 Silva Herrera Erick
 Zandoval Jacobo Zaid
-
+Zapien Garcia Roberto
 
 ## 📒 Notas del proyecto (Evernote)
 
@@ -55,7 +55,7 @@ Cada tema está explicado paso a paso en Evernote.
 | 1.7 | Brokers: Alpaca, Webull e Interactive Brokers | [Abrir nota](https://share.evernote.com/note/1f38e92f-614f-796c-4a8c-4557a7b82443) |
 | 1.8 | Seguridad de las órdenes y pruebas | [Abrir nota](https://share.evernote.com/note/02b562d8-af40-ea65-a1ac-8662a86bc7fa) |
 | 1.9 | Wheel | [Abrir nota](https://share.evernote.com/note/5ddc02e5-6bad-ec36-d67a-259e829a8468) |
-
+| 1.10| Cores Monte Carlo y Backtesting | https://share.evernote.com/note/d4b8ad88-b388-510c-93ce-4fa8116a3ee3  |
 
 ## 🗂️ Estructura del proyecto
 
