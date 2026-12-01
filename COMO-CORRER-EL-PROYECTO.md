@@ -5,7 +5,7 @@
 
 **Orden general:**
 Programas → **Git (clonar y actualizar el repositorio)** → `npm install` → cuenta de MongoDB → cuenta de Supabase →
-cuenta de Alpaca → Webull (simulado, sin cuenta) → `.env` con los datos de cada cuenta → `npm run dev` → `npm run pwa` → crear tu cuenta en el proyecto → revisar.
+cuenta de Alpaca → Webull → `.env` con los datos de cada cuenta → `npm run dev` → `npm run pwa` → crear tu cuenta en el proyecto → revisar.
 
 **Dónde se hace cada paso** (viene marcado al inicio de cada uno):
 
@@ -57,42 +57,42 @@ cuenta de Alpaca → Webull (simulado, sin cuenta) → `.env` con los datos de c
     git config --global user.email "tu_correo@ejemplo.com"
     ```
 
-11. **[Navegador]** Pide al dueño del repositorio que te agregue como **colaborador** en GitHub (el repositorio es privado) y acepta la invitación que te llega al correo.
-12. **[PowerShell]** Crea la carpeta donde vas a guardar el proyecto y entra a ella:
+
+11. **[PowerShell]** Crea la carpeta donde vas a guardar el proyecto y entra a ella:
 
     ```powershell
     mkdir C:\proyectos
     cd C:\proyectos
     ```
 
-13. **[PowerShell]** **Clona el repositorio** (baja una copia completa del proyecto):
+12. **[PowerShell]** **Clona el repositorio** (baja una copia completa del proyecto):
 
     ```powershell
     git clone https://github.com/paivcallerosco-ctrl/PPOYECTO-APIS-LSW.git
     ```
 
     Si te pide iniciar sesión, usa tu cuenta de GitHub en la ventana que se abre.
-14. **[PowerShell]** Entra a la carpeta del proyecto:
+13. **[PowerShell]** Entra a la carpeta del proyecto:
 
     ```powershell
     cd PPOYECTO-APIS-LSW
     ```
 
-15. **[PowerShell]** Revisa en qué rama estás (debe decir `main`):
+14. **[PowerShell]** Revisa en qué rama estás (debe decir `main`):
 
     ```powershell
     git branch
     ```
 
     Si no estás en `main`: `git checkout main`.
-16. **[PowerShell]** **Actualiza el repositorio** para tener lo último que subió el equipo:
+15. **[PowerShell]** **Actualiza el repositorio** para tener lo último que subió el equipo:
 
     ```powershell
     git pull origin main
     ```
 
     Debe decir `Already up to date.` o mostrar los archivos que bajó.
-17. **[PowerShell]** Revisa que no haya cambios pendientes:
+16. **[PowerShell]** Revisa que no haya cambios pendientes:
 
     ```powershell
     git status
@@ -100,7 +100,7 @@ cuenta de Alpaca → Webull (simulado, sin cuenta) → `.env` con los datos de c
 
     Debe decir `nothing to commit, working tree clean`.
     Si en otro momento `git pull` dice que tus cambios se perderían: `git stash` → `git pull origin main` → `git stash pop`.
-18. **[PowerShell]** → **[VS Code]** Abre el proyecto en VS Code (desde la misma terminal):
+17. **[PowerShell]** → **[VS Code]** Abre el proyecto en VS Code (desde la misma terminal):
 
     ```powershell
     code .
@@ -110,7 +110,7 @@ cuenta de Alpaca → Webull (simulado, sin cuenta) → `.env` con los datos de c
 
 ---
 
-## Parte C. `npm install`: instalar las dependencias (pasos 19 a 23) — en VS Code
+## 18 Parte C. `npm install`: instalar las dependencias (pasos 19 a 23) — en VS Code
 
 > Esto va **antes** de correr cualquier cosa. Sin esto, `npm run dev` falla.
 
@@ -209,19 +209,15 @@ cuenta de Alpaca → Webull (simulado, sin cuenta) → `.env` con los datos de c
 
 ## Parte F2. Webull (pasos 53 a 57) — Navegador y VS Code
 
-> **No necesitas cuenta de Webull.** Si tu `.env` no tiene llaves de Webull, el backend levanta solo un **Webull simulado**
-> (precios, opciones y órdenes de prueba) para que la opción *Broker → Webull* funcione. Las llaves reales son opcionales.
-
-53. **[VS Code · Terminal]** Entiende cómo funciona: al correr `npm run dev` (Parte H), si no hay llaves de Webull, en la terminal sale
-    `Webull SIMULADO activo en http://127.0.0.1:5399`. Todo lo de ese Webull es **inventado** (precios, cadenas y órdenes en memoria que se borran al reiniciar).
-54. **[VS Code · Editor]** Para usar el simulado, en el `.env` (Parte G) deja **vacías** `WEBULL_APP_KEY` y `WEBULL_APP_SECRET`
-    y **no** pongas `WEBULL_SIMULADO=false` (eso lo apaga y Webull respondería 503).
+> 
+53. **[VS Code · Terminal]** Entiende cómo funciona: al correr `npm run dev` (Parte H), si no hay llaves de Webull
+54. **[VS Code · Editor]** Para usar en el `.env` (Parte G) deja `WEBULL_APP_KEY` y `WEBULL_APP_SECRET`
 55. **[Navegador]** (PWA) Para usarlo: en el login (paso 75) o en la barra de arriba elige **Broker → Webull**. La PWA avisa
-    *"Webull está en modo SIMULADO"*: los precios y contratos no son reales. En **Mercado → Estrategias de** se comparan Alpaca y Webull lado a lado.
+   
 56. **[Navegador]** (Opcional, Webull real) Solo si tienes una cuenta de Webull con acceso a su **OpenAPI**: Webull la da a cuentas de EE. UU.
-    (pide teléfono de EE. UU.). Si no la tienes, quédate con el simulado. En el portal de OpenAPI de Webull genera tu **App Key** y **App Secret** y anótalos.
-57. **[VS Code · Editor]** (Opcional, Webull real) Pégalos en `WEBULL_APP_KEY` y `WEBULL_APP_SECRET` del `.env` (y `WEBULL_ACCOUNT_ID` si tienes varias cuentas).
-    Por defecto se usa el **sandbox** de Webull (`https://api.sandbox.webull.com`); el host real no manda órdenes salvo `WEBULL_PERMITIR_REAL=true`.
+    (pide teléfono de EE. UU.). En el portal de OpenAPI de Webull genera tu **App Key** y **App Secret** y anótalos.
+57. **[VS Code · Editor]** Pégalos en `WEBULL_APP_KEY` y `WEBULL_APP_SECRET` del `.env` (y `WEBULL_ACCOUNT_ID` si tienes varias cuentas).
+    Por defecto se usa el sandbox de Webull (`https://api.sandbox.webull.com`); el host real no manda órdenes salvo `WEBULL_PERMITIR_REAL=true`.
     Reinicia el backend; si Webull pide aprobar el acceso en su app (2FA), apruébalo o responderá 503 hasta que lo hagas.
 
 **Datos que te llevas para el `.env`:** nada para el simulado; App Key y App Secret solo si usas Webull real.
@@ -261,7 +257,7 @@ cuenta de Alpaca → Webull (simulado, sin cuenta) → `.env` con los datos de c
     ALPACA_TRADING_URL=https://paper-api.alpaca.markets
     ALPACA_DATA_URL=https://data.alpaca.markets
 
-    # ---------- Webull (Parte F2): vacías = Webull SIMULADO ----------
+    # ---------- Webull (Parte F2): ----------
     WEBULL_APP_KEY=
     WEBULL_APP_SECRET=
 
@@ -285,7 +281,7 @@ cuenta de Alpaca → Webull (simulado, sin cuenta) → `.env` con los datos de c
 | `CONNECTION_STRING`, `DATABASE` | Parte D | No se guardan posiciones ni funciona el login con MongoDB |
 | `SUPABASE_URL`, `SUPABASE_KEY` | Parte E | El login con Supabase responde 503 |
 | `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY` | Parte F | No hay precios, recomendaciones ni órdenes (503) |
-| `WEBULL_APP_KEY`, `WEBULL_APP_SECRET` | Parte F2 (opcional) | Se usa el Webull **simulado** (datos de prueba) |
+| `WEBULL_APP_KEY`, `WEBULL_APP_SECRET` | Parte F2 (opcional) | Se usa el Webull 
 | `JWT_SECRET` | Paso 59 | No se puede iniciar sesión ni guardar (503) |
 | `SEC_USER_AGENT` | Tu nombre y correo | Fundamentales "sin datos"; lo demás funciona |
 

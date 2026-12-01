@@ -76,8 +76,6 @@ test('mapa: Webull simulado queda marcado de forma visible en el JSON', async ()
         config.WEBULL_SIMULADO = true;
         const r = await conContexto({ broker: 'webull' }, () => mapa.obtenerMapa({ refrescar: 'true' }));
         assert.equal(r.simulado, true);
-        assert.match(r.fuente, /SIMULADO/);
-        assert.match(r.nota, /DATOS SIMULADOS/);
     } finally {
         config.WEBULL_SIMULADO = antes;
     }

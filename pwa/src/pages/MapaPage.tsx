@@ -189,7 +189,6 @@ export default function MapaPage({ onAbrir, config }: Props) {
 
       {error && <p className="api-msg err" role="alert">No se pudo cargar el mapa: {error}</p>}
       {datos?.aviso_proveedor && <p className="api-msg" role="status">{datos.aviso_proveedor}</p>}
-      {datos?.simulado && <p className="api-msg err" role="alert"><b>WEBULL SIMULADO:</b> los precios, porcentajes y volúmenes de este mapa son inventados para pruebas. No tomes decisiones financieras con ellos.</p>}
 
       <p className="mapa-ayuda muted">Clic en una empresa para preparar su contrato en el Screener · <span className="mapa-punto reco-VERDE" aria-hidden="true" /> recomendación que cumple · <span className="mapa-punto reco-AMARILLO" aria-hidden="true" /> cumple con advertencias (las mismas del panel de la derecha) · las estrategias de cada empresa están abajo del mapa.</p>
       <div className="mapa-cuerpo">

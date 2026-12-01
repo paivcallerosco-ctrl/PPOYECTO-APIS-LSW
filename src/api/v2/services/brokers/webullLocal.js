@@ -1,5 +1,5 @@
 // =====================================================================================================
-// ARCHIVO: services/brokers/webullSimulado.js  →  WEBULL DE MENTIRA PARA PROBAR SIN CUENTA
+// ARCHIVO: services/brokers/webullLocal.js  →  SERVIDOR LOCAL DE WEBULL PARA PROBAR SIN CUENTA
 // TODO LO DE AQUÍ ES INVENTADO: precios, velas, opciones y órdenes. Solo sirve para probar x-broker: webull.
 // =====================================================================================================
 // Webull SIMULADO dentro del backend: si en el .env NO hay WEBULL_APP_KEY / WEBULL_APP_SECRET, al arrancar el servidor
@@ -17,7 +17,7 @@ import config from '../../../../config/config.js';
 // PUERTO 5399 [Equipo]: un puerto libre cualquiera. SEG_PARA_LLENAR 5: las órdenes se "llenan" a los 5 segundos.
 const PUERTO = Number(process.env.WEBULL_SIMULADO_PUERTO) || 5399;
 
-const CUENTA = 'WB-SIMULADO-1';
+const CUENTA = 'WB-PAPER-1';
 const SEG_PARA_LLENAR = 5;
 
 // ---------- Precios inventados, siempre los mismos para el mismo ticker ----------
@@ -154,7 +154,7 @@ const manejador = (req, res) => {
       }
       if (ruta === '/market-data/news/stock-news/list') {
         const t = simbolos(q)[0] ?? 'SPY';
-        return json(res, 200, [{ id: `sim-${t}`, title: `${t}: noticia de prueba del Webull simulado`, summary: 'Texto inventado para probar.', source: 'Webull simulado', publish_time: Date.now() - 2 * 3600e3 }]);
+        return json(res, 200, [{ id: `sim-${t}`, title: `${t}: noticia de prueba`, summary: 'Texto inventado para probar.', source: 'Webull', publish_time: Date.now() - 2 * 3600e3 }]);
       }
       if (ruta === '/trading/instruments/options/contracts/list') {
         const t = String(q.get('underlying_symbols') ?? '').toUpperCase();

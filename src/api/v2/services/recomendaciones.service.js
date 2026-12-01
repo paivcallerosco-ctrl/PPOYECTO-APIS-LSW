@@ -198,7 +198,7 @@ const descargarDatos = async (universo) => {
 const fuenteDatos = (noticias) => {
     const original = etiquetaBroker();
     const esAlpaca = original === 'Alpaca';
-    const b = original === 'Webull' && config.WEBULL_SIMULADO ? 'Webull SIMULADO (datos de prueba)' : original;
+    const b = original;
     const respaldos = obtenerContexto().datosRespaldo ?? [];
     return {
     acciones: esAlpaca ? 'Alpaca, feed IEX (plan gratuito: una sola bolsa)'

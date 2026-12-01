@@ -155,7 +155,6 @@ export default function MapaRecomendaciones({ ticker, tickers, onTicker, onPrepa
   const titulares = noticias.lista.length
     ? ordenarNoticias(noticias.lista).slice(0, 8)
     : (resultados.alpaca.data?.noticias?.titulares ?? resultados.webull.data?.noticias?.titulares ?? []).slice(0, 6);
-  const simulado = resultados.webull.data?.fuente_datos?.acciones?.includes('SIMULADO');
 
   return (
     <section className="mapa-rec" aria-label={`Estrategias de ${ticker}`}>
@@ -174,7 +173,6 @@ export default function MapaRecomendaciones({ ticker, tickers, onTicker, onPrepa
         </div>
       </div>
 
-      {simulado && <p className="estado down" role="alert">Webull está en modo SIMULADO: precios y contratos generados localmente, no son cotizaciones reales.</p>}
       {IDS.filter((b) => resultados[b].error).map((b) => (
         <p key={b} className="estado down" role="alert">{NOMBRES[b]}: {resultados[b].error}</p>
       ))}

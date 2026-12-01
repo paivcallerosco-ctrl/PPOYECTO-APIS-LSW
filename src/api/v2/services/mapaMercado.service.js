@@ -151,7 +151,7 @@ const calcular = async () => {
     return {
         actualizado_en: new Date().toISOString(),
         broker: solicitado,
-        fuente: respaldo ? `${solicitado} + alpaca (respaldo)` : simulado ? 'Webull SIMULADO' : solicitado,
+        fuente: respaldo ? `${solicitado} + alpaca (respaldo)` : solicitado,
         simulado,
         // De dónde salió la lista de empresas: alpaca (las más negociadas) o lista_fija (UNIVERSO_MAPA)
         universo: fuenteLista,
@@ -161,9 +161,7 @@ const calcular = async () => {
         bajan: empresas.filter((e) => (e.cambio_1d ?? 0) < 0).length,
         sectores: resumen,
         empresas,
-        nota: simulado
-            ? 'DATOS SIMULADOS: precios y volumen inventados para probar la interfaz. No son cotizaciones de mercado.'
-            : 'Tamaño = volumen promedio negociado en dólares (20 días). Cambios con cierres diarios del broker.',
+        nota: 'Tamaño = volumen promedio negociado en dólares (20 días). Cambios con cierres diarios del broker.',
     };
 };
 

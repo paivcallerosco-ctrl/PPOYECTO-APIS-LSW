@@ -1,6 +1,6 @@
 import app from './app';
 import config from './config/config';
-import './api/v2/services/brokers/webullSimulado'; // sin llaves de Webull → Webull simulado
+import './api/v2/services/brokers/webullLocal'; // sin llaves de Webull → servidor local de Webull
 import { precalentarRecomendaciones } from './api/v2/services/recomendaciones.service';
 app.listen(app.get('port'), () => {
   // Recomendaciones listas en memoria desde que arranca (ver recomendaciones.service.js → precalentarRecomendaciones)
