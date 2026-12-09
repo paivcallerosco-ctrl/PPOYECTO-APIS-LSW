@@ -65,24 +65,24 @@ Recorrido completo de la PWA en el orden en que se usa: entrada, Mercado, Screen
 
 | # | Video | Explica | Enlace |
 | :--- | :--- | :--- | :--- |
-| 1 | Presentación y recorrido completo | Zaid | *(pendiente)* |
-| 2 | Cuenta, inicio de sesión y barra superior | Erick Silva | *(pendiente)* |
+| 1 | Presentación y recorrido completo | — | *(pendiente)* |
+| 2 | Cuenta, inicio de sesión y barra superior | — | *(pendiente)* |
 | 3 | Mapa del mercado | Erick Miramontes | [Ver video](https://drive.google.com/drive/folders/1g7OSizKTuLayT1IltpVZx6ipdL55p8fw?usp=sharing) |
-| 4 | Recomendaciones | Erick Silva | *(pendiente)* |
+| 4 | Recomendaciones | — | *(pendiente)* |
 | 5 | "Estrategias de": Alpaca contra Webull | Erick Miramontes | [Ver video](https://drive.google.com/drive/folders/1NFI2acDnj5Hy5doPdpRov5h1b-lKVwOP?usp=sharing) |
 | 6 | Screener: encabezado | Erick Miramontes | [Ver video](https://drive.google.com/drive/folders/1NFI2acDnj5Hy5doPdpRov5h1b-lKVwOP?usp=sharing) |
-| 7 | Gráfica de velas y capas | Pablo | *(pendiente)* |
-| 8 | Intradía y bitácora de señales | Zaid | [Ver video](https://drive.google.com/file/d/1mi93mM3t5ke7oYHyPgUy1ygP27BKmk9H/view?usp=sharing) |
-| 9 | Actividad de opciones, noticias y calendario | Erick Silva | *(pendiente)* |
+| 7 | Gráfica de velas y capas | — | *(pendiente)* |
+| 8 | Intradía y bitácora de señales | Kevin | [Ver video](https://drive.google.com/file/d/1mi93mM3t5ke7oYHyPgUy1ygP27BKmk9H/view?usp=sharing) |
+| 9 | Actividad de opciones, noticias y calendario | — | *(pendiente)* |
 | 10 | Proyección de 2 semanas | Kevin | [Ver video](https://drive.google.com/file/d/1YJsinWRtzsjrhwm1PtBXwQLo_WKbSd90/view?usp=sharing) |
 | 11 | Los 13 cores y el desglose | Luis | [Ver video](https://drive.google.com/file/d/1WStQhQMcVgA7fcFrvaY6esxLsA6LeOiV/view?usp=drive_link) |
-| 12 | Monte Carlo, Backtest, semáforo y veredicto | Zaid | [Ver video](https://drive.google.com/file/d/1lK9te0qD1i9Wn96L6B0AqjCR4q4aCyfQ/view?usp=drive_link) |
-| 13 | Los próximos 15 días y el Panel operativo | Pablo | [Ver video](https://drive.google.com/file/d/1rqjRgiqCMzE3eQQ2WA4m4RqC-lf5omip/view?usp=drive_link) |
-| 14 | The Wheel completo | Luis | *(pendiente)* |
-| 15 | PMCC completo | Pablo | [Ver video](https://drive.google.com/file/d/1bkpFfDtJyFYYy4QCRBwVSIcJ6oNTocGP/view?usp=sharing) |
-| 16 | Ratio Spread / Backspread completo | Kevin | *(pendiente)* |
-| 17 | Gamma Scalping completo | Kevin | *(pendiente)* |
-| 18 | Posiciones, Órdenes y Usuarios | Luis | *(pendiente)* |
+| 12 | Monte Carlo, Backtest, semáforo y veredicto | — | *(pendiente)* |
+| 13 | Los próximos 15 días y el Panel operativo | — | *(pendiente)* |
+| 14 | The Wheel completo | Luis | [Ver video](https://drive.google.com/file/d/1lK9te0qD1i9Wn96L6B0AqjCR4q4aCyfQ/view?usp=drive_link) |
+| 15 | PMCC completo | Kevin | [Ver video](https://drive.google.com/file/d/1bkpFfDtJyFYYy4QCRBwVSIcJ6oNTocGP/view?usp=sharing) |
+| 16 | Ratio Spread / Backspread completo | — | *(pendiente)* |
+| 17 | Gamma Scalping completo | — | *(pendiente)* |
+| 18 | Posiciones, Órdenes y Usuarios | Luis | [Ver video](https://drive.google.com/file/d/1rqjRgiqCMzE3eQQ2WA4m4RqC-lf5omip/view?usp=drive_link) |
 
 ## 🗂️ Estructura del proyecto
 
