@@ -24,13 +24,14 @@ The project was developed with **Spec-Driven Development** (OpenSpec) and is cov
 Greeks · implied volatility · Monte Carlo · backtesting · REST API · Express · React · PWA · MongoDB · Supabase · Alpaca · Webull.
 
 ## 👥 Equipo
-Calleros Cortez Pablo
-Duran Castañeda Luis
-Miramontes Huerta Erick
-Rivera Gonzalez Kevin
-Silva Herrera Erick
-Zandoval Jacobo Zaid
-Zapien Garcia Roberto
+
+- Calleros Cortez Pablo
+- Duran Castañeda Luis
+- Miramontes Huerta Erick
+- Rivera Gonzalez Kevin
+- Silva Herrera Erick
+- Zandoval Jacobo Zaid
+- Zapien Garcia Roberto
 
 ## 📒 Notas del proyecto (Evernote)
 
@@ -56,6 +57,32 @@ Cada tema está explicado paso a paso en Evernote.
 | 1.7 | Brokers: Alpaca, Webull e Interactive Brokers | [Abrir nota](https://share.evernote.com/note/1f38e92f-614f-796c-4a8c-4557a7b82443) |
 | 1.8 | Seguridad de las órdenes y pruebas | [Abrir nota](https://share.evernote.com/note/02b562d8-af40-ea65-a1ac-8662a86bc7fa) |
 | 1.9| Cores Monte Carlo y Backtesting | https://share.evernote.com/note/d4b8ad88-b388-510c-93ce-4fa8116a3ee3  |
+
+## 🎥 Videos de la interfaz
+
+Recorrido completo de la PWA en el orden en que se usa: entrada, Mercado, Screener, las 4 estrategias, Posiciones y Órdenes
+(videos de 5 minutos en Google Drive).
+
+| # | Video | Explica | Enlace |
+| :--- | :--- | :--- | :--- |
+| 1 | Presentación y recorrido completo | Zaid | *(pendiente)* |
+| 2 | Cuenta, inicio de sesión y barra superior | Erick Silva | *(pendiente)* |
+| 3 | Mapa del mercado | Erick Miramontes | [Ver video](https://drive.google.com/drive/folders/1g7OSizKTuLayT1IltpVZx6ipdL55p8fw?usp=sharing) |
+| 4 | Recomendaciones | Erick Silva | *(pendiente)* |
+| 5 | "Estrategias de": Alpaca contra Webull | Erick Miramontes | [Ver video](https://drive.google.com/drive/folders/1NFI2acDnj5Hy5doPdpRov5h1b-lKVwOP?usp=sharing) |
+| 6 | Screener: encabezado | Erick Miramontes | [Ver video](https://drive.google.com/drive/folders/1NFI2acDnj5Hy5doPdpRov5h1b-lKVwOP?usp=sharing) |
+| 7 | Gráfica de velas y capas | Pablo | *(pendiente)* |
+| 8 | Intradía y bitácora de señales | Zaid | [Ver video](https://drive.google.com/file/d/1mi93mM3t5ke7oYHyPgUy1ygP27BKmk9H/view?usp=sharing) |
+| 9 | Actividad de opciones, noticias y calendario | Erick Silva | *(pendiente)* |
+| 10 | Proyección de 2 semanas | Kevin | [Ver video](https://drive.google.com/file/d/1YJsinWRtzsjrhwm1PtBXwQLo_WKbSd90/view?usp=sharing) |
+| 11 | Los 13 cores y el desglose | Luis | [Ver video](https://drive.google.com/file/d/1WStQhQMcVgA7fcFrvaY6esxLsA6LeOiV/view?usp=drive_link) |
+| 12 | Monte Carlo, Backtest, semáforo y veredicto | Zaid | [Ver video](https://drive.google.com/file/d/1lK9te0qD1i9Wn96L6B0AqjCR4q4aCyfQ/view?usp=drive_link) |
+| 13 | Los próximos 15 días y el Panel operativo | Pablo | [Ver video](https://drive.google.com/file/d/1rqjRgiqCMzE3eQQ2WA4m4RqC-lf5omip/view?usp=drive_link) |
+| 14 | The Wheel completo | Luis | *(pendiente)* |
+| 15 | PMCC completo | Pablo | [Ver video](https://drive.google.com/file/d/1bkpFfDtJyFYYy4QCRBwVSIcJ6oNTocGP/view?usp=sharing) |
+| 16 | Ratio Spread / Backspread completo | Kevin | *(pendiente)* |
+| 17 | Gamma Scalping completo | Kevin | *(pendiente)* |
+| 18 | Posiciones, Órdenes y Usuarios | Luis | *(pendiente)* |
 
 ## 🗂️ Estructura del proyecto
 
