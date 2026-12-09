@@ -65,7 +65,7 @@ Recorrido completo de la PWA en el orden en que se usa: entrada, Mercado, Screen
 
 | # | Video | Explica | Enlace |
 | :--- | :--- | :--- | :--- |
-| 1 | Presentación y recorrido completo | — | *(pendiente)* |
+| 1 | Presentación y recorrido completo | Zaid | [Ver video](https://drive.google.com/file/d/1oOsBlirEGbwWm6dBn3ekd_qYRBO_3_gS/view?usp=sharing) |
 | 2 | Cuenta, inicio de sesión y barra superior | — | *(pendiente)* |
 | 3 | Mapa del mercado | Erick Miramontes | [Ver video](https://drive.google.com/drive/folders/1g7OSizKTuLayT1IltpVZx6ipdL55p8fw?usp=sharing) |
 | 4 | Recomendaciones | — | *(pendiente)* |
@@ -76,12 +76,12 @@ Recorrido completo de la PWA en el orden en que se usa: entrada, Mercado, Screen
 | 9 | Actividad de opciones, noticias y calendario | — | *(pendiente)* |
 | 10 | Proyección de 2 semanas | Kevin | [Ver video](https://drive.google.com/file/d/1YJsinWRtzsjrhwm1PtBXwQLo_WKbSd90/view?usp=sharing) |
 | 11 | Los 13 cores y el desglose | Luis | [Ver video](https://drive.google.com/file/d/1WStQhQMcVgA7fcFrvaY6esxLsA6LeOiV/view?usp=drive_link) |
-| 12 | Monte Carlo, Backtest, semáforo y veredicto | — | *(pendiente)* |
+| 12 | Monte Carlo, Backtest, semáforo y veredicto | Zaid | [Ver video](https://drive.google.com/file/d/1O8_CdJJt_1oiGhuvUqtzD1wmAlYJDHj3/view?usp=sharing) |
 | 13 | Los próximos 15 días y el Panel operativo | — | *(pendiente)* |
 | 14 | The Wheel completo | Luis | [Ver video](https://drive.google.com/file/d/1lK9te0qD1i9Wn96L6B0AqjCR4q4aCyfQ/view?usp=drive_link) |
 | 15 | PMCC completo | Kevin | [Ver video](https://drive.google.com/file/d/1bkpFfDtJyFYYy4QCRBwVSIcJ6oNTocGP/view?usp=sharing) |
 | 16 | Ratio Spread / Backspread completo | — | *(pendiente)* |
-| 17 | Gamma Scalping completo | — | *(pendiente)* |
+| 17 | Gamma Scalping completo | Zaid | [Ver video](https://drive.google.com/file/d/1X0VsGpZsWw0D_X1jB0hv3h0gFhVs-EgG/view?usp=sharing) |
 | 18 | Posiciones, Órdenes y Usuarios | Luis | [Ver video](https://drive.google.com/file/d/1rqjRgiqCMzE3eQQ2WA4m4RqC-lf5omip/view?usp=drive_link) |
 
 ## 🗂️ Estructura del proyecto
